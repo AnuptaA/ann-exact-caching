@@ -909,6 +909,65 @@ class Sim:
             sh = sh[~np.isin(sh, np.concatenate(deep))]
         return int(len(sh))
 
+    def _exchange_marginal(self, pop, pairs, tops, row, cache, cap, phiv, newset):
+        """Exchange loop of the unified scoring (doc 9av): candidates and incumbents are valued by the same measure on the same
+        scoring queries, both against the CURRENT cache state, recomputed after every change.
+          candidate  marginal gain = oracle hits gained by adding its uncached vectors, per new vector
+          incumbent  marginal loss = oracle hits lost by removing the vectors only it holds, per freed vector
+        Each round: the best candidate by gain per vector; while it does not fit, the incumbent with the smallest loss per
+        vector (every incumbent's loss recomputed against the current state, all at once) leaves, but only while that loss
+        is below the candidate's gain per vector; its vectors leave the evaluator. Then the candidate is added (the
+        evaluator caches its vectors). Entries added or grown in this batch are not victims. Budget: cached vectors <= cap."""
+        cache._update_members()
+        cnt = cache._count.copy()                    # entries holding each vector
+        inc = [c for c in cache.entries if c not in cache.shallow]
+        idx = {c: i for i, c in enumerate(inc)}
+        mem = [np.asarray(cache.members(c), dtype=np.int64) for c in inc]
+        mem_vec = np.concatenate(mem) if mem else np.empty(0, dtype=np.int64)
+        mem_own = np.repeat(np.arange(len(inc)), [len(m) for m in mem]) if mem else np.empty(0, dtype=np.int64)
+        elig = np.ones(len(inc), dtype=bool)
+        victims, chosen, diag0 = [], [], None
+        while True:
+            alive = (pop.new_vectors > 0)
+            if not alive.any():
+                break
+            d_hits, _, _ = pop._evaluate_candidates(alive)
+            if diag0 is None:
+                pos = np.flatnonzero(alive & (d_hits > 0))
+                diag0 = {"cand_pairs": int(alive.sum()), "pairs_with_gain": int(len(pos)), "new_misses": len(newset),
+                         "new_misses_with_gain": len({pairs[j][0] for j in pos if pairs[j][0] in newset})}
+            ratio = np.where(alive, phiv * d_hits / np.maximum(pop.new_vectors, 1), -1.0)
+            j = int(np.argmax(ratio))
+            if ratio[j] <= 0:
+                break
+            stop = False
+            while pop.cache_size + int(pop.new_vectors[j]) > cap:
+                ex = (cnt[mem_vec] == 1) & elig[mem_own]
+                own = np.bincount(mem_own[ex], minlength=len(inc))
+                loss = pop.losses_if_removed(mem_vec[ex], mem_own[ex], len(inc))
+                per = np.where(elig & (own > 0), loss / np.maximum(own, 1), np.inf)
+                i = int(np.argmin(per)) if len(per) else -1
+                if i < 0 or not np.isfinite(per[i]) or per[i] >= ratio[j]:
+                    stop = True
+                    break
+                pop._uncache_vectors(mem_vec[ex & (mem_own == i)])
+                cnt[mem[i]] -= 1
+                elig[i] = False
+                victims.append(inc[i])
+            if stop:
+                break
+            res = pop.step(cap)
+            if res is None:
+                break
+            c_sel, K_sel = pairs[res["candidate"]]
+            vecs = tops[row[c_sel], :K_sel]
+            cur = cache.members(c_sel) if c_sel in cache.entries else np.empty(0, dtype=np.int64)
+            cnt[np.setdiff1d(vecs, cur)] += 1
+            chosen.append(c_sel)
+            if c_sel in idx:
+                elig[idx[c_sel]] = False             # grown this batch: not a victim
+        return victims, chosen, diag0 or {}
+
     def _ogreedy_step(self, qb, serve, near, t):
         """Continuous utility-driven maintenance (doc 9ac). After each batch:
           scoring set   the misses of the last --og-span requests BEFORE this batch (fully
@@ -967,6 +1026,12 @@ class Sim:
         self.og_miss = [x for x in self.og_miss if x[0] > t - span]
         past = [x[1] for x in self.og_miss]        # misses of earlier batches only
         self.og_miss.append((t, miss))
+        if getattr(a, "og_cand_audits", False) and self.cal and self.cal[-1][0] == t:
+            # doc 9av: audited hits already paid a full search in the background, so their deep lists are free candidates
+            c_ = self.cal[-1]
+            aud_q = np.asarray(c_[4])[np.asarray(c_[3]) > 1.0]
+            n_aud_q = int(len(np.unique(aud_q)))
+            miss = np.r_[miss, aud_q].astype(miss.dtype)
         new = [int(q) for q in np.unique(miss) if int(q) not in cache.entries]
         # doc 9aq: which misses get the deep top-R search (candidates). The other misses still score candidates
         # (their answers are labeled); only their deep lists are not fetched.
@@ -989,7 +1054,18 @@ class Sim:
         self.cost["new_misses"] = self.cost.get("new_misses", 0) + n_miss_new
         if not past:
             return
-        sq, sw = np.unique(np.concatenate(past), return_counts=True)
+        if getattr(a, "og_score_all", False):
+            # doc 9av: score on every labeled query of the earlier batches, hits included (audited hits weigh 1 / rate), so
+            # the retention slack of the current hits and partial coverage count; strictly earlier than the candidates
+            cs = [c_ for c_ in self.cal if t - span < c_[0] < t]
+            if not cs:
+                return
+            qs_ = np.concatenate([np.asarray(c_[4]) for c_ in cs])
+            ws_ = np.concatenate([np.asarray(c_[3], dtype=float) for c_ in cs])
+            sq, inv_ = np.unique(qs_, return_inverse=True)
+            sw = np.maximum(np.rint(np.bincount(inv_, weights=ws_)), 1).astype(np.int64)
+        else:
+            sq, sw = np.unique(np.concatenate(past), return_counts=True)
         aux = self._aux_memory(new, sq)
         kvals = tuple(K for K in K_VALUES if K <= (K_LIMIT[0] or max(K_VALUES)))
         pairs = [(c, K) for c in new for K in kvals]
@@ -1004,6 +1080,7 @@ class Sim:
                               cache.n_db, k, self.T, score_weights=sw.astype(np.int64))
         cache.prepare()
         pop._cache_vectors(np.asarray(cache.cached_ids, dtype=np.int64))
+        marginal = bool(getattr(a, "og_marginal", False))
         # vector budget for cached vectors: what is left of M after the shell sample, at the current
         # ratio of memory to cached vectors
         n_c = max(cache.n_cached(), 1)
@@ -1092,11 +1169,18 @@ class Sim:
         cache._update_members()
         cnt = cache._count.copy()
         vi, freed, victims, chosen = 0, 0, [], []
-        while True:
+        if marginal:
+            victims, chosen, diag0 = self._exchange_marginal(pop, pairs, tops, row, cache, cap, phiv, set(new))
+        while not marginal:
             alive = (pop.new_vectors > 0)
             if not alive.any():
                 break
             d_hits, _, _ = pop._evaluate_candidates(alive)
+            if "diag0" not in locals():
+                newset = set(new)
+                pos = np.flatnonzero(alive & (d_hits > 0))
+                diag0 = {"cand_pairs": int(alive.sum()), "pairs_with_gain": int(len(pos)), "new_misses": len(newset),
+                         "new_misses_with_gain": len({pairs[j][0] for j in pos if pairs[j][0] in newset})}
             ratio = np.where(alive, rho * phiv * d_hits / np.maximum(pop.new_vectors, 1), -1.0)
             j = int(np.argmax(ratio))
             if ratio[j] <= 0:
@@ -1206,7 +1290,7 @@ class Sim:
                 if c not in row:
                     continue
                 need = pop.cache_size + add_v - (cap + freed)
-                while need > 0 and li < len(lru_order):
+                while need > 0 and li < len(lru_order) and not getattr(a, "og_admit_noevict", False):
                     v = lru_order[li]
                     li += 1
                     if v in gone or v in chosen:
@@ -1244,7 +1328,10 @@ class Sim:
                 if v in cache.entries:
                     cache.remove(v)
                     mem = cache.memory()
-        self.og_log.append({"t": t, "rho": rho, "added": len(pop.selected), "evicted": len(victims), "aux": aux,
+        self.og_log.append({**locals().get("diag0", {}), "free_vectors": int(cap + freed - pop.cache_size),
+                            "cand_audited_hits": locals().get("n_aud_q", 0), "n_new": len(new),
+                            "n_scoring_queries": int(len(sq)), "scoring_weight": int(np.sum(sw)),
+                            "t": t, "rho": rho, "added": len(pop.selected), "evicted": len(victims), "aux": aux,
                             "entries": len(cache.entries), "cached": cache.n_cached(), "shallow": len(cache.shallow)})
 
     # -- database events ---------------------------------------------------
@@ -1710,6 +1797,19 @@ def make_parser():
     ap.add_argument("--og-admit-all", type=int, default=0,
                     help="ogreedy (doc 9av diagnosis): also admit every new miss not chosen by greedy at this K, "
                          "evicting least recently used entries for room (0 = off)")
+    ap.add_argument("--og-admit-noevict", action="store_true",
+                    help="with --og-admit-all: admit the extra misses only while there is free memory (no eviction)")
+    # doc 9av (11-24, Jialin): continuous greedy scores candidates and incumbents the same way, on the same queries. These three
+    # are the default; --no-og-marginal --no-og-score-all --no-og-cand-audits give the earlier algorithm (candidates scored on
+    # past misses only, incumbents by attributed credit x oracle-to-served scale, candidates from misses only)
+    ap.add_argument("--og-marginal", action=argparse.BooleanOptionalAction, default=True,
+                    help="ogreedy: value incumbents by their marginal loss (oracle hits lost if evicted, per freed vector) on the same "
+                         "scoring population and with the same measure as a candidate's marginal gain per new vector")
+    ap.add_argument("--og-score-all", action=argparse.BooleanOptionalAction, default=True,
+                    help="ogreedy: score on the labeled queries of the earlier batches (those 1,000-21,000 requests back): misses "
+                         "(weight 1) and audited hits (weight 1 / audit rate), instead of misses only")
+    ap.add_argument("--og-cand-audits", action=argparse.BooleanOptionalAction, default=True,
+                    help="ogreedy: candidates from the last batch's misses and audited hits (their search already ran)")
     ap.add_argument("--og-split", action="store_true",
                     help="ogreedy: misses of a fixed half of the queries score candidates, the other "
                          "half calibrates (use with --cal-labels maintained: calibration pairs "

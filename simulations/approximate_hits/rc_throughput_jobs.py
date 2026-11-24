@@ -54,6 +54,7 @@ def recording_lines(only):
 
 
 def replay_lines(only, sizes=None, tag=""):
+    suffix = tag
     """One replay per workload over ALL its cache sizes: the backend processes (8, each generating a node-cache list from
     ~100k sample queries, one after another: ~1 h) load once, then every size's arms run; arms are named <arm>@<size> and
     split into replay_final_<w>_b<b>.json by --split (arms none / ours / aker / qvcache, as plot_throughput.py reads)."""
@@ -69,7 +70,7 @@ def replay_lines(only, sizes=None, tag=""):
         out.append(f"sh /tmp/mx/quiet_tp.sh env PYTHONPATH=. .venv-ann/bin/python {Path(__file__).parent}/throughput_replay.py "
                    f"--workload {w} {' '.join(arms)} --clients 16 --backend-procs 8 --n {N_REPLAY[w]} --io-complete --k-deep 128 "
                    f"--index-dir {RES}/backends/{w}/{INDEX_TP[w]} --out {T}/replay_multi_{w}.json > /tmp/mx/replay_multi_{w}.log 2>&1")
-        out.append(f"python3 {Path(__file__).parent}/rc_throughput_jobs.py --split {w} --tag \"{tag}\"")
+        out.append(f"python3 {Path(__file__).parent}/rc_throughput_jobs.py --split {w} --tag \"{suffix}\"")
     return out
 
 

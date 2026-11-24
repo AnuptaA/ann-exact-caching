@@ -51,7 +51,7 @@ LAYOUT = [
     # SPACEV real query log dropped (11-20, Jialin: not used again); the chosen workloads first
     [("MedRAG-Zipf (Proximity; LLM-reworded repeats)", "medrag-ip", "trace", True, [0.0001, 0.0003, 0.001, 0.003]),
      ("TripClick real health-search log", "tripclick-ip", "trace", True),
-     ("DiffusionDB prompts + LAION-10M", "rc-diffusiondb", "trace", True)],   # 11-24: replaces ESCI
+     ("LAION-Prompts (DiffusionDB prompts, LAION-10M)", "rc-diffusiondb", "trace", True)],   # 11-24: replaces ESCI
 ]
 import os as _os
 SHOW_FINAL = bool(_os.environ.get("HEADLINE_FINAL", "1") != "0")   # doc 9at: the final config's line (HEADLINE_FINAL=0 hides it)

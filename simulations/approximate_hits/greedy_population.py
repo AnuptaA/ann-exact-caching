@@ -127,6 +127,9 @@ class _QueryTracker:
     def add_vectors(self, new_v: np.ndarray) -> None:
         np.add.at(self.counts, _gather(self.ptr, self.query_of, new_v), 1)
 
+    def remove_vectors(self, gone_v: np.ndarray) -> None:
+        np.subtract.at(self.counts, _gather(self.ptr, self.query_of, gone_v), 1)
+
     def copy(self) -> "_QueryTracker":
         """Copy sharing the static index arrays; only counts are duplicated."""
         new = copy.copy(self)
@@ -280,6 +283,60 @@ class GreedyPopulator:
             "cache_size": self.cache_size,
             "score_hits": self.score_hits,
         }
+
+    def loss_if_removed(self, vecs: np.ndarray) -> int:
+        """Oracle hits the scoring queries would lose if these cached vectors were removed (the marginal loss; the
+        removal counterpart of a candidate's marginal gain)."""
+        qs = _gather(self.score.ptr, self.score.query_of, np.asarray(vecs, dtype=np.int64))
+        if len(qs) == 0:
+            return 0
+        uq, dec = np.unique(qs, return_counts=True)
+        old = self.score.counts[uq]
+        w = self.score.weights[uq]
+        L = self.k + 1
+        delta = np.rint(np.bincount(old - dec, weights=w, minlength=L)
+                        - np.bincount(old, weights=w, minlength=L)).astype(np.int64)
+        hits2 = int(hits_from_histograms(self.score.histogram() + delta, self.target, self.k)[0])
+        return int(self.score_hits - hits2)
+
+    def losses_if_removed(self, vecs: np.ndarray, owner: np.ndarray, n_groups: int) -> np.ndarray:
+        """Marginal loss of removing each group's vectors, for all groups at once (vectorized like _evaluate_candidates):
+        group g's loss = current oracle hits - oracle hits with the vectors (vecs[owner == g]) removed. Every vector must be
+        cached, and a vector may belong to one group only."""
+        vecs = np.asarray(vecs, dtype=np.int64)
+        owner = np.asarray(owner, dtype=np.int64)
+        out = np.zeros(n_groups, dtype=np.int64)
+        if len(vecs) == 0:
+            return out
+        ptr, qo, n = self.score.ptr, self.score.query_of, self.score.n
+        qs = _gather(ptr, qo, vecs)
+        if len(qs) == 0:
+            return out
+        go = np.repeat(owner, ptr[vecs + 1] - ptr[vecs])
+        uk, dec = np.unique(go * n + qs, return_counts=True)
+        g, q = uk // n, uk % n
+        old = self.score.counts[q]
+        w = self.score.weights[q]
+        L = self.k + 1
+        size = n_groups * L
+        delta = np.rint(np.bincount(g * L + old - dec, weights=w, minlength=size)
+                        - np.bincount(g * L + old, weights=w, minlength=size)).astype(np.int64).reshape(n_groups, L)
+        hits, _ = hits_from_histograms(self.score.histogram()[None, :] + delta, self.target, self.k)
+        return self.score_hits - hits
+
+    def _uncache_vectors(self, gone_v: np.ndarray) -> None:
+        """Remove cached vectors (every one currently cached): the inverse of _cache_vectors."""
+        gone_v = np.asarray(gone_v, dtype=np.int64)
+        self.cached[gone_v] = False
+        self.cache_size -= len(gone_v)
+        self.new_vectors += np.bincount(
+            _gather(self.vc_ptr, self.vc_cand, gone_v), minlength=self.n_cand)
+        np.add.at(self.pair_overlap, _gather(self.vp_ptr, self.vp_pair, gone_v), 1)
+        self.score.remove_vectors(gone_v)
+        self.score_hits = int(hits_from_histograms(
+            self.score.histogram(), self.target, self.k)[0])
+        if self.eval is not None:
+            self.eval.remove_vectors(gone_v)
 
     def _cache_vectors(self, new_v: np.ndarray) -> None:
         self.cached[new_v] = True

@@ -20,7 +20,7 @@ T = RES / "throughput"
 PANELS = [("SPACEV, Zipf 0.6", "spacev-aker-0.6"), ("SPACEV, Zipf 0.99", "spacev-aker-0.99"),
           ("TriviaQA, Zipf 0.6", "triviaqa-ip-0.6"), ("TriviaQA, Zipf 0.99", "triviaqa-ip-0.99"),
           ("MedRAG-Zipf (Proximity)", "medrag-ip"), ("TripClick real health-search log", "tripclick-ip"),
-          ("DiffusionDB prompts + LAION-10M", "rc-diffusiondb")]    # 11-24: replaces ESCI
+          ("LAION-Prompts (DiffusionDB prompts, LAION-10M)", "rc-diffusiondb")]    # 11-24: replaces ESCI
 
 
 def arms(path):
