@@ -21,6 +21,23 @@ SETS = {
     "laion_full": dict(cap=None, cells=[("rc-diffusiondb", b) for b in (0.003, 0.01, 0.03, 0.1)]),
     "other_full": dict(cap=None, cells=[("spacev-aker-0.6", b) for b in (0.01, 0.1)]
                        + [("triviaqa-ip-0.6", b) for b in (0.01, 0.1)]),
+    # diagnostics (doc 9aw): fixed windows and candidate shares, 1% cells
+    "diag": dict(cap=50000, cells=[("rc-diffusiondb", 0.01), ("spacev-aker-0.6", 0.01), ("triviaqa-ip-0.6", 0.01)],
+                 variants=[(f"w{w // 1000}k_c{c}", {"og_window": w, "cand_share": c})
+                           for w in (20000, 1000000) for c in (0.2, 0.5)]),
+    # decoupling (doc 9aw): scoring window vs candidate window, one at the confidence rule, the other all history
+    "decouple": dict(cap=50000, cells=[("rc-diffusiondb", 0.01), ("spacev-aker-0.6", 0.01), ("triviaqa-ip-0.6", 0.01)],
+                     variants=[("sall_crule", {"og_window": 1000000, "og_cand_window": -1}),
+                               ("srule_call", {"og_cand_window": 1000000})]),
+    # validated growth (doc 9aw)
+    "grow": dict(cap=50000, cells=[("rc-diffusiondb", b) for b in (0.003, 0.01, 0.03)]
+                 + [("spacev-aker-0.6", b) for b in (0.01, 0.1)] + [("triviaqa-ip-0.6", b) for b in (0.01, 0.1)],
+                 variants=[("grow_c0.5", {"og_size": "grow", "cand_share": 0.5})]),
+    "grow_laion_full": dict(cap=None, cells=[("rc-diffusiondb", b) for b in (0.003, 0.01, 0.03, 0.1)],
+                            variants=[("grow_c0.5", {"og_size": "grow", "cand_share": 0.5})]),
+    "grow_other_full": dict(cap=None, cells=[("spacev-aker-0.6", b) for b in (0.01, 0.1)]
+                            + [("triviaqa-ip-0.6", b) for b in (0.01, 0.1)],
+                            variants=[("grow_c0.5", {"og_size": "grow", "cand_share": 0.5})]),
 }
 
 
@@ -43,10 +60,12 @@ def main():
                 print(f"# missing {base}", file=sys.stderr)
                 continue
             for mode in a.modes.split(","):
-                out = RES / w / f"repop_{mode}_{capname}_b{b}_s{seed}"
+              for vname, over in S.get("variants", [("", {})]):
+                out = RES / w / (f"repop_{mode}_{capname}_b{b}_s{seed}" + (f"_{vname}" if vname else ""))
                 if (out / "ogreedy.json").exists():
                     continue
                 sets = [f"og_repop={mode}", f"out={out.relative_to(ROOT)}", "tag=", f"seed={seed}"]
+                sets += [f"{k}={v}" for k, v in over.items()]
                 sets.append(f"max_queries={S['cap']}" if S["cap"] else "max_queries=none")
                 cmd = subprocess.run([sys.executable, str(ROOT / "simulations/approximate_hits/rerun_cmd.py"), str(base)]
                                      + sum([["--set", s] for s in sets], []), capture_output=True, text=True,

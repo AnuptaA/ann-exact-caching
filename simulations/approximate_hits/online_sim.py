@@ -1046,6 +1046,116 @@ class Sim:
         return j + 1, {"n_scoring": int(Cn[j]), "p_hat": float(mu[j]), "var": float(var[j]), "half": float(half[j]),
                        "qualified": bool(len(ok))}
 
+    def _nrec_for(self, n_req, t):
+        """Records (whole batches, newest first) covering the last n_req requests (all history if n_req >= t)."""
+        ts = np.array([0] + [h["t"] for h in self.rp_hist])
+        if n_req >= t:
+            return len(self.rp_hist)
+        return int(min(len(self.rp_hist), max(1, int(np.sum(ts[:-1] >= t - n_req)))))
+
+    def _val_Y(self, cnt, w):
+        """Per-request Y = w Z on a validation set: Z = the request's share of the hits-only oracle admission (the
+        retention-T cutoff computed on the set itself; the partial bucket admitted fractionally)."""
+        k, L = self.k, self.k + 1
+        Hw = np.bincount(cnt, weights=w, minlength=L)
+        hits = hits_from_histograms(np.rint(Hw * 100).astype(np.int64)[None, :], self.T, k)[0][0] / 100.0
+        above = np.cumsum(Hw[::-1])[::-1] - Hw
+        adm = np.clip(hits - above, 0, Hw)
+        frac = np.where(Hw > 0, adm / np.maximum(Hw, 1e-12), 0.0)
+        return w * frac[cnt]
+
+    def _repop_select(self, mode, cand_recs, score_recs, cap):
+        """One selection (no change to the cache): candidates from cand_recs' candidate side plus the current entries,
+        scored on score_recs' scoring side. rebuild: greedy from empty; patch: exchange from the current cache."""
+        a, cache, k = self.a, self.cache, self.k
+        D = db_view(self.D)
+        sq_all = np.concatenate([h["sq"] for h in score_recs]) if score_recs else np.empty(0, np.int64)
+        sw_all = np.concatenate([h["sw"] for h in score_recs]) if score_recs else np.empty(0)
+        n_s = sum(h["n_s"] for h in score_recs)
+        cand_q = np.unique(np.concatenate([h["cand"] for h in cand_recs])).astype(np.int64) if cand_recs \
+            else np.empty(0, np.int64)
+        kvals = tuple(K for K in K_VALUES if K <= (K_LIMIT[0] or max(K_VALUES)))
+        inc = {c: K0 for c, K0 in cache.entries.items() if c not in cache.shallow}
+        new = [int(c) for c in cand_q if int(c) not in inc]
+        if mode == "rebuild":
+            pairs = [(c, K) for c in new for K in kvals] + [(c, K) for c in inc for K in kvals]
+        else:
+            pairs = [(c, K) for c in new for K in kvals] + [(c, K) for c, K0 in inc.items() for K in kvals if K > K0]
+        if not len(sq_all) or not pairs:
+            return None
+        sq, inv_ = np.unique(sq_all.astype(np.int64), return_inverse=True)
+        sw = np.maximum(np.rint(np.bincount(inv_, weights=sw_all)), 0).astype(np.int64)
+        cs = np.array(sorted({c for c, _ in pairs}), dtype=np.int64)
+        tops = topk_present(D, cs, max(kvals))
+        row = {int(c): i for i, c in enumerate(cs)}
+        pop = GreedyPopulator([tops[row[c], :K] for c, K in pairs], topk_present(D, sq, k, key="answer"),
+                              cache.n_db, k, self.T, score_weights=sw)
+        sel, order, victims, chosen = {}, [], [], []
+        if mode == "rebuild":
+            while pop.step(cap) is not None:
+                pass
+            for jj in pop.selected:
+                c, K = pairs[jj]
+                if c not in sel:
+                    order.append(c)
+                sel[c] = max(sel.get(c, 0), K)
+        else:
+            cache.prepare()
+            pop._cache_vectors(np.asarray(cache.cached_ids, dtype=np.int64))
+            victims, chosen, _ = self._exchange_marginal(pop, pairs, tops, row, cache, cap, np.ones(len(pairs)), set(new))
+        return {"pop": pop, "pairs": pairs, "new": new, "sel": sel, "order": order, "victims": victims,
+                "chosen": chosen, "n_s": n_s, "n_cand": len(cand_q), "n_sq": int(len(sq_all))}
+
+    def _repop_grow(self, mode, nv, cap):
+        """--og-size grow (doc 9aw): size the selection window by validated improvement.
+          validation  the newest nv records (nv from the confidence rule: their scoring side estimates a cache's oracle
+                      hit rate within +- eps), held out from scoring;
+          trials      selection windows of m = nv, 2 nv, 4 nv, ... older records (and all of them last): candidates from
+                      the candidate side of validation + window, scoring on the window's scoring side;
+          stop        at the first doubling whose cache does not beat the previous one on validation with significance:
+                      paired differences d_i = Y_i(new) - Y_i(old) over the validation requests, one-sided normal lower
+                      bound mean(d) - z_(1-delta) sd(d) / sqrt(n) <= 0.
+        Returns (records in the window: validation + chosen m, diagnostics). Old data that no longer helps (drift) stops
+        the growth by the same test."""
+        a, k = self.a, self.k
+        H = self.rp_hist
+        nv = int(min(nv, len(H) - 1))
+        if nv < 1:
+            return len(H), {"grow_val_records": 0, "grow_tried": [], "grow_chosen": len(H)}
+        val, old = H[-nv:], H[:-nv]
+        D = db_view(self.D)
+        vq = np.concatenate([h["sq"] for h in val]).astype(np.int64)
+        vw = np.concatenate([h["sw"] for h in val])
+        n_val = max(sum(h["n_s"] for h in val), 1)
+        vtop = topk_present(D, vq, k, key="answer") if len(vq) else None
+        sizes, m = [], nv
+        while m < len(old):
+            sizes.append(m)
+            m *= 2
+        sizes.append(len(old))
+        z1 = NormalDist().inv_cdf(1 - a.delta)
+        prevY, best, tried = None, sizes[0], []
+        for m in sizes:
+            R_ = self._repop_select(mode, val + old[-m:], old[-m:], cap)
+            if R_ is None or vtop is None:
+                break
+            Y = self._val_Y(R_["pop"].cached[vtop].sum(axis=1), vw)
+            ent = {"m": int(m), "val_rate": float(Y.sum() / n_val)}
+            if prevY is not None:
+                d = Y - prevY
+                md = d.sum() / n_val
+                vd = max((d ** 2).sum() / n_val - md ** 2, 0.0) * n_val / max(n_val - 1, 1)
+                lb = md - z1 * np.sqrt(vd / n_val)
+                ent.update(diff=float(md), lb=float(lb))
+                tried.append(ent)
+                if lb <= 0:
+                    break
+                best = m
+            else:
+                tried.append(ent)
+            prevY = Y
+        return nv + best, {"grow_val_records": nv, "grow_tried": tried, "grow_chosen": nv + best}
+
     def _repop_step(self, qb, serve, near, t):
         """Periodic repopulation after each batch, the warm-up's procedure on a recent window (doc 9aw):
           window       the fewest recent batches whose scoring side meets the confidence rule (_repop_window);
@@ -1071,54 +1181,41 @@ class Sim:
                                    np.rint(np.asarray(lab[3]) * 100).astype(np.int64), k, self.T) / 100.0 / len(qb)
         self._repop_record(t, len(qb))
         t0 = _t.perf_counter()
-        nrec, wdiag = self._repop_window()
-        win = self.rp_hist[-nrec:]
-        sq_all = np.concatenate([h["sq"] for h in win])
-        sw_all = np.concatenate([h["sw"] for h in win])
-        n_s = sum(h["n_s"] for h in win)
-        cand_q = np.unique(np.concatenate([h["cand"] for h in win])).astype(np.int64)
-        kvals = tuple(K for K in K_VALUES if K <= (K_LIMIT[0] or max(K_VALUES)))
-        inc = {c: K0 for c, K0 in cache.entries.items() if c not in cache.shallow}
-        new = [int(c) for c in cand_q if int(c) not in inc]
-        if mode == "rebuild":
-            pairs = [(c, K) for c in new for K in kvals] + [(c, K) for c in inc for K in kvals]
-        else:
-            pairs = [(c, K) for c in new for K in kvals] + [(c, K) for c, K0 in inc.items() for K in kvals if K > K0]
-        start = self.rp_hist[-nrec - 1]["t"] if len(self.rp_hist) > nrec else 0
-        rec = {"t": t, "mode": mode, "window_batches": nrec, "window_requests": int(t - start), **wdiag,
-               "n_cand_queries": len(cand_q), "n_new_cand": len(new), "n_pairs": len(pairs),
-               "n_scoring_labeled": int(len(sq_all)), "realized_prev": realized}
-        if not len(sq_all) or not pairs:
-            self.og_log.append(rec)
-            return
-        sq, inv_ = np.unique(sq_all, return_inverse=True)
-        sw = np.maximum(np.rint(np.bincount(inv_, weights=sw_all)), 0).astype(np.int64)
-        cs = np.array(sorted({c for c, _ in pairs}), dtype=np.int64)
-        tops = topk_present(D, cs, max(kvals))
-        row = {int(c): i for i, c in enumerate(cs)}
-        pop = GreedyPopulator([tops[row[c], :K] for c, K in pairs], topk_present(D, sq, k, key="answer"),
-                              cache.n_db, k, self.T, score_weights=sw)
         n_c = max(cache.n_cached(), 1)
         per = cache.memory() / n_c
         limit = self.M * (1 - getattr(a, "mini_cache_share", 0.0))
         cap = int(limit / per)
+        H = self.rp_hist
+        self.rp_count = getattr(self, "rp_count", -1) + 1
+        nrule, wdiag = self._repop_window()
+        fixed = getattr(a, "og_window", 0)
+        grow_diag = None
+        if fixed:          # diagnostic: a fixed window of >= og_window requests (whole batches), instead of the rule
+            nrec = self._nrec_for(fixed, t)
+        elif getattr(a, "og_size", "rule") == "grow":
+            if not hasattr(self, "rp_grow_n") or self.rp_count % max(a.og_resize_every, 1) == 0:
+                self.rp_grow_n, grow_diag = self._repop_grow(mode, nrule, cap)
+            nrec = min(self.rp_grow_n, len(H))
+        else:
+            nrec = nrule
+        cw = getattr(a, "og_cand_window", 0)     # diagnostic: candidate window apart from the scoring window
+        ncrec = nrec if cw == 0 else (nrule if cw < 0 else self._nrec_for(cw, t))
+        start = H[-nrec - 1]["t"] if len(H) > nrec else 0
+        cstart = H[-ncrec - 1]["t"] if len(H) > ncrec else 0
+        rec = {"t": t, "mode": mode, "window_batches": nrec, "window_requests": int(t - start), **wdiag,
+               "cand_window_requests": int(t - cstart), "realized_prev": realized}
+        if grow_diag is not None:
+            rec.update(grow_diag)
+        R_ = self._repop_select(mode, H[-ncrec:], H[-nrec:], cap)
+        if R_ is None:
+            self.og_log.append(rec)
+            return
+        pop, pairs = R_["pop"], R_["pairs"]
+        sel, order, victims, chosen, n_s = R_["sel"], R_["order"], R_["victims"], R_["chosen"], R_["n_s"]
+        rec.update({"n_cand_queries": R_["n_cand"], "n_new_cand": len(R_["new"]), "n_pairs": len(pairs),
+                    "n_scoring_labeled": R_["n_sq"]})
         before_e = dict(cache.entries)
         before_v = np.asarray(cache.cached_ids, dtype=np.int64).copy()
-        victims, chosen = [], []
-        if mode == "rebuild":
-            while pop.step(cap) is not None:
-                pass
-            sel = {}
-            order = []
-            for jj in pop.selected:
-                c, K = pairs[jj]
-                if c not in sel:
-                    order.append(c)
-                sel[c] = max(sel.get(c, 0), K)
-        else:
-            pop._cache_vectors(before_v)
-            phiv = np.ones(len(pairs))
-            victims, chosen, _ = self._exchange_marginal(pop, pairs, tops, row, cache, cap, phiv, set(new))
         predicted = pop.score_hits / max(n_s, 1)
         t1 = _t.perf_counter()
         if mode == "rebuild":
@@ -2013,6 +2110,17 @@ def make_parser():
     ap.add_argument("--og-eps", type=float, default=0.05,
                     help="--og-repop rebuild | patch: window = fewest recent batches whose scoring side estimates the current "
                          "cache's oracle hit rate within +- eps (normal approximation, confidence 1 - delta)")
+    ap.add_argument("--og-size", choices=["rule", "grow"], default="rule",
+                    help="--og-repop rebuild | patch: window sizing. rule = the confidence rule (--og-eps) on the scoring "
+                         "side; grow = validated growth (_repop_grow): double the window while the selected cache beats the "
+                         "previous one on held-out recent requests with significance")
+    ap.add_argument("--og-resize-every", type=int, default=5,
+                    help="--og-size grow: re-size the window every this many repopulations (the window slides in between)")
+    ap.add_argument("--og-cand-window", type=int, default=0,
+                    help="--og-repop diagnostic: candidate window in requests apart from the scoring window (0: the same; "
+                         "-1: the confidence rule's window)")
+    ap.add_argument("--og-window", type=int, default=0,
+                    help="--og-repop diagnostic: fixed window of this many requests (whole batches) instead of the rule")
     ap.add_argument("--og-split", action="store_true",
                     help="ogreedy: misses of a fixed half of the queries score candidates, the other "
                          "half calibrates (use with --cal-labels maintained: calibration pairs "
