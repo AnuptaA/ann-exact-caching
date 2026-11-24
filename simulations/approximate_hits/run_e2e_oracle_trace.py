@@ -78,6 +78,13 @@ WORKLOADS = {
     # reworded by a local LLM, over MedRAG's PubMed (NCBI MedCPT embeddings), inner product ->
     # Euclidean (769-d); datasets/medrag/build_workload.py (context doc 9y)
     "medrag-ip": {"base": "medrag-ip-docs.npy", "trace": ["medrag-ip-requests.npy"]},
+    # candidate replacements for TripClick (doc 9av): real query sets, shuffled once, no Zipf / rewording;
+    # datasets/realcand/build_candidates.py
+    "rc-diffusiondb": {"base": "rc-laion-10m.npy", "trace": ["rc-diffusiondb-requests.npy"]},
+    "rc-wildchat": {"base": "sphere-ip-10m.npy", "trace": ["rc-wildchat-requests.npy"]},
+    "rc-nq": {"base": "sphere-ip-10m.npy", "trace": ["rc-nq-requests.npy"]},
+    "rc-t2i": {"base": "rc-t2i-ip-10m.npy", "trace": ["rc-t2i-requests.npy"]},
+    "rc-msmarco": {"base": "rc-msmarco-ip-9m.npy", "trace": ["rc-msmarco-requests.npy"]},
 }
 
 #-------------------------------------------------------------------------------

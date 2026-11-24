@@ -64,7 +64,9 @@ def probe_lines():
             ("triviaqa-aker", "triviaqa-ip-0.6", f"{I}/aker_tqa/index", big),
             # new workloads (11-13, doc 9x / 9y): one DiskANN each (degree 64, build list 100, 256-byte PQ)
             ("tripclick", "tripclick-ip", f"{R}/backends/tripclick-ip/diskann", big),
-            ("medrag", "medrag-ip", f"{R}/backends/medrag-ip/diskann", big)]
+            ("medrag", "medrag-ip", f"{R}/backends/medrag-ip/diskann", big),
+            # candidate workloads (doc 9av): LAION-10M (CLIP text -> image: flat distances, high search lists)
+            ("rc-diffusiondb", "rc-diffusiondb", f"{R}/backends/rc-diffusiondb/diskann", big + [3000, 4000])]
     out = []
     for name, prep, index, eff in jobs:
         if not os.path.exists(f"{index}/ann_disk.index"):
@@ -174,7 +176,7 @@ def main():
     import argparse
     ap = argparse.ArgumentParser()
     ap.add_argument("--v2", action="store_true", help="the first batch (2,000 requests after warm-up)")
-    ap.add_argument("--set", choices=["matrix", "lru_retime", "retime", "sizes", "final", "probe", "new", "v5"], default="matrix",
+    ap.add_argument("--set", choices=["matrix", "lru_retime", "retime", "sizes", "final", "probe", "new", "v5", "rcquiet"], default="matrix",
                     help="lru_retime: LRU again after the empty-search fix (doc 9n); sizes: the extra "
                          "cache sizes 0.3% and 3%, every technique, 1 in 20")
     a = ap.parse_args()
@@ -197,6 +199,11 @@ def main():
         return
     if a.set == "probe":
         print("\n".join(probe_lines()))
+        return
+    if a.set == "rcquiet":      # candidate workloads (doc 9av): node-cache curve + DiskANN-only arm of $RC_ONLY (rc_timing_jobs.py)
+        import os
+        from simulations.approximate_hits.rc_timing_jobs import quiet
+        print("\n".join(quiet(os.environ["RC_ONLY"].split())))
         return
     if a.set == "v5":           # doc 9af: two-stage hit path, base node cache in every arm, audits apart;
         out = []                # the final set's workloads and techniques, plus TripClick and MedRAG

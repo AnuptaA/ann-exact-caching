@@ -11,11 +11,15 @@ from pathlib import Path
 
 RES = "simulations/approximate_hits/results"
 TEMPLATE = f"{RES}/ablation_dyn/tripclick-ip/b0.1/og_R128/ogreedy.json"
-L = {"spacev": 100, "esci1m": 100, "tripclick-ip": 128, "medrag-ip": 128, "triviaqa": 1000}
+L = {"spacev": 100, "esci1m": 100, "tripclick-ip": 128, "medrag-ip": 128, "triviaqa": 1000,
+     "rc-diffusiondb": 512, "rc-nq": 800}          # candidate workloads (doc 9av): DiskANN search lists
 CELLS = {w: [0.003, 0.01, 0.03, 0.1] for w in ("spacev-aker-0.3", "spacev-aker-0.6", "spacev-aker-0.99", "esci1m")}
 CELLS.update({w: [0.003, 0.01, 0.03, 0.1] for w in ("triviaqa-ip-0.3", "triviaqa-ip-0.6", "triviaqa-ip-0.99")})
 CELLS["tripclick-ip"] = [0.003, 0.01, 0.03, 0.1, 0.3]
 CELLS["medrag-ip"] = [0.0001, 0.0003, 0.001, 0.003]
+CELLS["rc-diffusiondb"] = [0.003, 0.01, 0.03]
+CELLS["rc-nq"] = [0.01, 0.03, 0.1]
+MAXQ = {"rc-nq": 50000}      # NQ's backend answers cover the first 50,000 requests first (answers_chunked.py phase A)
 TIMED_SIZES = {"triviaqa": [0.01, 0.1]}           # timing_v6 has only these for TriviaQA
 
 
@@ -48,6 +52,8 @@ def main():
             if tf.exists():
                 d = json.loads(tf.read_text())
                 sets += [f"core_ef1={d['stage1']['ef']}", f"core_ef2={d['stage2']['ef']}"]
+            if w in MAXQ:
+                sets += [f"max_queries={MAXQ[w]}"]
             if which == "timed":
                 lat = f"{RES}/timing_v6/{w}/backend_s50_lat.npy"
                 sets += [f"backend_file={RES}/backends/{w}/diskann.npz", "backend_target=0.95", f"timing_compose={lat}",

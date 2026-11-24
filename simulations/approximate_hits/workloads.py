@@ -83,6 +83,10 @@ _W = [
     Workload("tripclick-ip", "TripClick real health-search log", "tripclick-ip", real_log=True),
     # 0.3% of the 23.9M corpus already holds the working set (doc 9y)
     Workload("medrag-ip", "MedRAG-Zipf (Proximity)", "medrag-ip", budgets=(0.0001, 0.0003, 0.001, 0.003)),
+    # candidate replacements for TripClick (doc 9av): real query sets, shuffled once, no Zipf / rewording
+    Workload("rc-diffusiondb", "DiffusionDB prompts + LAION-10M", "rc-diffusiondb", real_log=True,
+             budgets=(0.003, 0.01, 0.03)),          # 10% of the corpus holds every result of the 100k-request stream
+    Workload("rc-nq", "Natural Questions + SPHERE-10M", "rc-nq", real_log=True, budgets=(0.01, 0.03, 0.1)),
     # backend-recall sensitivity (doc 9ae d)
     Workload("esci1m@0.97", "ESCI, DiskANN recall 0.97", "esci1m", stream="random", backend="esci1m-r97",
              target="0.97", budgets=(0.01, 0.1), group="sensitivity"),

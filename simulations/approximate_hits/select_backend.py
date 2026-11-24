@@ -24,6 +24,8 @@ CANDIDATES = {
        for z in ("0.3", "0.6", "0.99")},
     "tripclick-ip": ["tripclick"],
     "medrag-ip": ["medrag"],
+    "rc-diffusiondb": ["rc-diffusiondb"],
+    "rc-nq": ["triviaqa-base", "triviaqa-aker"],         # NQ queries over the same SPHERE-10M indexes as TriviaQA
 }
 
 

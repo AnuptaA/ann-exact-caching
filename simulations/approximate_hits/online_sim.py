@@ -1189,6 +1189,44 @@ class Sim:
                             pop._cache_vectors(vecs[~pop.cached[vecs]])
                             pop.selected.append(j)
                             chosen.append(c)
+        if getattr(a, "og_admit_all", 0):
+            # doc 9av diagnosis: admit every new miss not chosen above at K = og_admit_all (as LRU does), evicting
+            # least recently used entries (not this batch's choices) to make room
+            Ka = int(a.og_admit_all)
+            lru_order = sorted((c for c in cache.entries if c not in cache.shallow), key=lambda c: cache.last_used.get(c, 0))
+            cache._update_members()
+            cnt = cache._count.copy()
+            for v in victims:
+                cnt[cache.members(v)] -= 1
+            gone = set(victims)
+            li = 0
+            for c in [c for c in new if c not in chosen and c not in cache.entries]:
+                kk = min(Ka, tops.shape[1])
+                add_v = int((~pop.cached[tops[row[c], :kk]]).sum()) if c in row else 0
+                if c not in row:
+                    continue
+                need = pop.cache_size + add_v - (cap + freed)
+                while need > 0 and li < len(lru_order):
+                    v = lru_order[li]
+                    li += 1
+                    if v in gone or v in chosen:
+                        continue
+                    mv = cache.members(v)
+                    own = int((cnt[mv] == 1).sum())
+                    cnt[mv] -= 1
+                    gone.add(v)
+                    victims.append(v)
+                    freed += own
+                    need -= own
+                if need > 0:
+                    break
+                vecs = tops[row[c], :kk]
+                vecs = vecs[~pop.cached[vecs]]
+                pop._cache_vectors(vecs)
+                pairs.append((c, kk))
+                pop.selected.append(len(pairs) - 1)
+                chosen.append(c)
+                self.cost["admit_all"] = self.cost.get("admit_all", 0) + 1
         for v in victims:
             if v in cache.entries:
                 cache.remove(v)
@@ -1669,6 +1707,9 @@ def make_parser():
                     help="ogreedy: also admit fresh misses (no evidence of their own) at the K whose "
                          "hindsight value on this run (earlier misses vs later ones) is best, while it "
                          "beats the victims' credit per vector")
+    ap.add_argument("--og-admit-all", type=int, default=0,
+                    help="ogreedy (doc 9av diagnosis): also admit every new miss not chosen by greedy at this K, "
+                         "evicting least recently used entries for room (0 = off)")
     ap.add_argument("--og-split", action="store_true",
                     help="ogreedy: misses of a fixed half of the queries score candidates, the other "
                          "half calibrates (use with --cal-labels maintained: calibration pairs "
