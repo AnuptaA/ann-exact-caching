@@ -46,7 +46,7 @@ if os.environ.get("TIMING_VERSION") == "timing_v6":        # v6 (doc 9ah): the r
     # 11-20 (Jialin): SPACEV real query log dropped; recall-0.97 sensitivity panels left out of the main plot
     # (TIMING_SENSITIVITY=1 adds them); the chosen workloads first in the last row
     _ORDER = ["spacev-aker-0.3", "spacev-aker-0.6", "spacev-aker-0.99", "triviaqa-ip-0.3", "triviaqa-ip-0.6",
-              "triviaqa-ip-0.99", "medrag-ip", "tripclick-ip", "esci1m"]
+              "triviaqa-ip-0.99", "medrag-ip", "tripclick-ip", "rc-diffusiondb"]   # 11-24: DiffusionDB replaces ESCI
     TRACES = [(_WL[n].title, n) for n in _ORDER]
     if os.environ.get("TIMING_SENSITIVITY"):
         TRACES += [(w.title, w.name) for w in _WL.values() if w.group == "sensitivity"]

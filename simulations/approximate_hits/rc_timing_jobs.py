@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from simulations.approximate_hits import jobs_v6, timing_jobs                      # noqa: E402
 from simulations.approximate_hits.workloads import WORKLOADS, RES                  # noqa: E402
 
-RC = ("rc-diffusiondb", "rc-nq")
+RC = ("rc-diffusiondb",)       # NQ dropped 11-24 (Jialin)
 MAXQ = {"rc-nq": 50000}
 S = "simulations/approximate_hits"
 
@@ -46,7 +46,21 @@ def quiet(only):
             out.append(f"mkdir -p {wl.backend_dir}/logs && [ -f {nc} ] || .venv-ann/bin/python -u {S}/node_cache_curve.py "
                        f"--prep {wl.prep_dir} --stream {wl.stream} --target-recall {wl.target} --wait-quiet 30 --out {nc} "
                        f"> {wl.backend_dir}/logs/node_cache.txt 2>&1")
-        out += timing_jobs.arm_lines(wl.prep, 50, stream=wl.stream, out_root="timing_v5", state_root="timing_v4")
+        arm = RES / "timing_v5" / wl.prep / "backend_s50.json"
+        if not arm.exists():
+            out += timing_jobs.arm_lines(wl.prep, 50, stream=wl.stream, out_root="timing_v5", state_root="timing_v4")
+            continue
+        # arm measured earlier for some cache sizes: add the others (equal-memory arm only; merged by rc_merge_arm.py)
+        import json
+        have = json.loads(arm.read_text())["per_budget"]
+        for b in wl.budgets:
+            st = RES / "timing_v4" / wl.prep / f"state_b{b:g}.npz"
+            if f"{b:g}" in have or not st.exists():
+                continue
+            js = RES / "timing_v5" / wl.prep / f"backend_s50_b{b:g}.json"
+            out.append(f"[ -f {js} ] || .venv-ann/bin/python -u {S}/eval_timing_backend.py --prep {wl.prep_dir} --states {st} "
+                       f"--target-recall {timing_jobs.target_of(wl.prep)} --stream {wl.stream} --sample-every 50 --wait-quiet 30 "
+                       f"--node-cache auto --out {js} > {RES}/timing_v5/{wl.prep}/logs/backend_s50_b{b:g}.txt 2>&1")
     return out
 
 
@@ -61,9 +75,8 @@ def timing(only, n_alt):
             continue
         m = re.search(r"/timing_v6/(rc-[a-z]+)/([^ ]+)_b([0-9.e-]+)/DONE", l)
         tag, b = m.group(2), m.group(3)
-        if not (tag.startswith("qvcache_") or (tag.startswith("aker_") and not tag.startswith("akerpaper_"))):
-            continue
-        comp.append((w, b, tag.split("_")[0], l))
+        fam = tag.split("_")[0] if tag.split("_")[0] in ("qvcache", "aker") else "other_" + tag
+        comp.append((w, b, fam, l))
     seen = {}
     for w, b, fam, l in comp:
         k = (w, b, fam)

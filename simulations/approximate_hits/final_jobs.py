@@ -17,7 +17,7 @@ CELLS = {w: [0.003, 0.01, 0.03, 0.1] for w in ("spacev-aker-0.3", "spacev-aker-0
 CELLS.update({w: [0.003, 0.01, 0.03, 0.1] for w in ("triviaqa-ip-0.3", "triviaqa-ip-0.6", "triviaqa-ip-0.99")})
 CELLS["tripclick-ip"] = [0.003, 0.01, 0.03, 0.1, 0.3]
 CELLS["medrag-ip"] = [0.0001, 0.0003, 0.001, 0.003]
-CELLS["rc-diffusiondb"] = [0.003, 0.01, 0.03]
+CELLS["rc-diffusiondb"] = [0.003, 0.01, 0.03, 0.1]
 CELLS["rc-nq"] = [0.01, 0.03, 0.1]
 MAXQ = {"rc-nq": 50000}      # NQ's backend answers cover the first 50,000 requests first (answers_chunked.py phase A)
 TIMED_SIZES = {"triviaqa": [0.01, 0.1]}           # timing_v6 has only these for TriviaQA

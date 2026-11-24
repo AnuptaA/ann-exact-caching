@@ -18,6 +18,8 @@ from simulations.approximate_hits.workloads import WORKLOADS, RES            # n
 from simulations.approximate_hits.rc_timing_jobs import MAXQ                  # noqa: E402
 
 T = RES / "throughput"
+N_REPLAY = {"rc-diffusiondb": 20000, "rc-nq": 15000}       # requests per arm (the disk delivers ~15k reads/s: ~22 QPS at L 512)
+INDEX_TP = {"rc-diffusiondb": "diskann_tp", "rc-nq": "index_tp"}   # links to the index, 10k node-cache sample queries
 
 
 def picks(name, b):
@@ -51,41 +53,74 @@ def recording_lines(only):
     return out
 
 
-def replay_lines(only):
+def replay_lines(only, sizes=None, tag=""):
+    """One replay per workload over ALL its cache sizes: the backend processes (8, each generating a node-cache list from
+    ~100k sample queries, one after another: ~1 h) load once, then every size's arms run; arms are named <arm>@<size> and
+    split into replay_final_<w>_b<b>.json by --split (arms none / ours / aker / qvcache, as plot_throughput.py reads)."""
     out = []
     for w in only:
         wl = WORKLOADS[w]
-        nodes = wl.node_cache()
-        for b in wl.budgets:
-            p = picks(w, b)
-            arms = ["--arm none", f"--arm ours={RES}/final/{w}/b{b:g}/timed/ogreedy.json"]
-            for k, tag in p.items():
+        arms = ["--arm none"]
+        for b in (sizes or wl.budgets):
+            arms.append(f"--arm ours@{b:g}={RES}/final/{w}/b{b:g}/timed/ogreedy.json")
+            for k, tag in picks(w, b).items():
                 f = next((T / "runs" / w / f"{tag}_b{b:g}").glob("*.json"), None)
-                arms.append(f"--arm {k}={f}")
-            out.append(f"sh /tmp/mx/quiet_tp.sh env PYTHONPATH=. .venv-ann/bin/python {Path(__file__).parent}/throughput_replay.py "
-                       f"--workload {w} {' '.join(arms)} --clients 16 --backend-procs 8 --n 1000000 --io-complete --k-deep 128 "
-                       f"--out {T}/replay_final_{w}_b{b:g}.json > /tmp/mx/replay_final_{w}_b{b:g}.log 2>&1")
-        # DiskANN with the cache's memory as node cache: the base node cache and the equal-memory one (throughput_backend.py)
-        import json
-        nd = json.loads((RES / "timing_v6" / w / "backend_s50.json").read_text())["per_budget"]
-        for b in wl.budgets:
-            n = nd.get(f"{b:g}", {}).get("nodes_cached")
-            for nodes, tag in ((None, "base"), (n, "equal")):
-                if tag == "equal" and not n:
-                    continue
-                o = T / f"nodes_{w}_b{b:g}_{tag}.json"
-                out.append(f"[ -f {o} ] || sh /tmp/mx/quiet_tp.sh env PYTHONPATH=. .venv-ann/bin/python "
-                           f"{Path(__file__).parent}/throughput_backend.py --workload {w} --threads 16 --n 3000 --out {o}"
-                           + (f" --nodes {int(nodes)}" if nodes else "") + f" > /tmp/mx/nodes_{w}_b{b:g}_{tag}.log 2>&1")
+                arms.append(f"--arm {k}@{b:g}={f}")
+        out.append(f"sh /tmp/mx/quiet_tp.sh env PYTHONPATH=. .venv-ann/bin/python {Path(__file__).parent}/throughput_replay.py "
+                   f"--workload {w} {' '.join(arms)} --clients 16 --backend-procs 8 --n {N_REPLAY[w]} --io-complete --k-deep 128 "
+                   f"--index-dir {RES}/backends/{w}/{INDEX_TP[w]} --out {T}/replay_multi_{w}.json > /tmp/mx/replay_multi_{w}.log 2>&1")
+        out.append(f"python3 {Path(__file__).parent}/rc_throughput_jobs.py --split {w} --tag \"{tag}\"")
     return out
+
+
+def node_lines(only, sizes=None):
+    """DiskANN with the cache's memory as node cache (equal memory), closed loop: the replay's none arm with --nodes N."""
+    import json
+    out = []
+    for w in only:
+        wl = WORKLOADS[w]
+        nd = json.loads((RES / "timing_v6" / w / "backend_s50.json").read_text())["per_budget"]
+        for b in (sizes or wl.budgets):
+            n = nd.get(f"{b:g}", {}).get("nodes_cached")
+            if not n:
+                continue
+            o = T / f"replay_final_{w}_node_b{b:g}.json"
+            out.append(f"[ -f {o} ] || sh /tmp/mx/quiet_tp.sh env PYTHONPATH=. .venv-ann/bin/python {Path(__file__).parent}/throughput_replay.py "
+                       f"--workload {w} --arm none --nodes {int(n)} --clients 16 --backend-procs 8 --n {N_REPLAY[w]} --io-complete "
+                       f"--k-deep 128 --index-dir {RES}/backends/{w}/{INDEX_TP[w]} --out {o} > /tmp/mx/replay_node_{w}_b{b:g}.log 2>&1")
+    return out
+
+
+def split(w, tag=""):
+    import json
+    arms = json.loads((T / f"replay_multi_{w}{tag}.json").read_text())
+    none = next(x for x in arms if x["arm"] == "none")
+    for b in WORKLOADS[w].budgets:
+        if not any(x["arm"].endswith(f"@{b:g}") for x in arms):
+            continue
+        sel = [none]
+        for x in arms:
+            if x["arm"].endswith(f"@{b:g}"):
+                sel.append(dict(x, arm=x["arm"].split("@")[0]))
+        (T / f"replay_final_{w}_b{b:g}.json").write_text(json.dumps(sel, indent=1))
+        print('wrote replay_final_%s_b%g.json: %s' % (w, b, [x['arm'] for x in sel]))
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--only", nargs="*", default=["rc-diffusiondb", "rc-nq"])
+    ap.add_argument("--only", nargs="*", default=["rc-diffusiondb"])
     ap.add_argument("--replay", action="store_true")
+    ap.add_argument("--split", default=None, help="split results/throughput/replay_multi_<w><tag>.json into per-size files")
+    ap.add_argument("--tag", default="", help="suffix of the multi-size replay file")
+    ap.add_argument("--sizes", type=float, nargs="*", default=None, help="only these cache sizes (replays)")
+    ap.add_argument("--nodes", action="store_true", help="the equal-memory node-cache replays")
     a = ap.parse_args()
-    print("\n".join(replay_lines(a.only) if a.replay else recording_lines(a.only)))
+    if a.split:
+        return split(a.split, a.tag)
+    if a.nodes:
+        print("\n".join(node_lines(a.only, a.sizes)))
+        return
+    print("\n".join(replay_lines(a.only, a.sizes, a.tag) if a.replay else recording_lines(a.only)))
 
 
 if __name__ == "__main__":

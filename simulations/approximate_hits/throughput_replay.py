@@ -159,6 +159,9 @@ def main():
     ap.add_argument("--n", type=int, default=20000)
     ap.add_argument("--out", default=None)
     ap.add_argument("--nodes", type=int, default=None, help="backend node cache (default: the workload's base node cache)")
+    ap.add_argument("--index-dir", default=None, help="DiskANN index folder (default: the workload's); a folder of links to the "
+                    "index with a shorter ann_sample_data.bin makes the node-cache list generation (8 processes, one after "
+                    "another) take minutes instead of an hour")
     ap.add_argument("--io-complete", action="store_true",
                     help="doc 9as: audited hits of runs logged with --log-served become background searches; misses of "
                          "arms named ours* search with k = --k-deep")
@@ -168,6 +171,8 @@ def main():
     w = get(a.workload)
     info = w.backend_info()
     info["nodes"] = w.node_cache() if a.nodes is None else a.nodes
+    if a.index_dir:
+        info["index_dir"] = a.index_dir
     stream = np.asarray(np.load(w.prep_dir / "streams.npz")[w.stream], dtype=np.int64)
     warm = min(20000, len(stream) // 5)
     post = stream[warm:]
