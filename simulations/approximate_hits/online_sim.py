@@ -609,7 +609,8 @@ class Sim:
         a, rng = self.a, self.rng
         w = self.stream[:a.warmup]
         self.cost["topR"] += len(w)
-        perm = rng.permutation(w)
+        perm_idx = rng.permutation(len(w))          # same draws as rng.permutation(w)
+        perm = np.asarray(w)[perm_idx]
         if getattr(a, "oracle_score", None) is not None:
             # ORACLE probe: greedy scores on stream[START:END] (requests that come later, i.e. it
             # sees the future); candidates = 60% of the warm-up, 20% fit the model, 20% calibrate
@@ -623,6 +624,8 @@ class Sim:
             cut = [0] + [int(round(x * len(w))) for x in np.cumsum(a.warm_split)]
             cut[-1] = len(w)
             cand, score, fit, cal = (perm[cut[i]:cut[i + 1]] for i in range(4))
+        # --og-repop: warm-up positions on the candidate side (the warm-up's candidate split), by stream position
+        self.warm_cand_pos = np.sort(perm_idx[:len(cand)])
         entries, score_hits = greedy_entries(self.D, [(int(c), a.R) for c in cand], score,
                                              np.ones(len(score)), a.f * self.M, self.k, self.T)
         self.cache.replace(entries)
@@ -670,7 +673,8 @@ class Sim:
         """Everything warmup() produced, picklable (the scorer as its coefficients)."""
         return dict(key=self.warm_key(), entries=dict(self.cache.entries), params=self.model.params, lam=self.lam,
                     lam_start=getattr(self, "lam_start", None), fit_q=self.fit_q, cal=self.cal, ref=self.ref,
-                    insample=self.insample, rng=self.rng.bit_generator.state, cost=dict(self.cost))
+                    insample=self.insample, rng=self.rng.bit_generator.state, cost=dict(self.cost),
+                    warm_cand_pos=getattr(self, "warm_cand_pos", None))
 
     def restore_warm(self, prod):
         """Install a warm_product() instead of running warmup(): the same cache, model, cutoff,
@@ -686,6 +690,8 @@ class Sim:
         self.cal, self.ref, self.insample = prod["cal"], prod["ref"], prod["insample"]
         self.rng.bit_generator.state = prod["rng"]
         self.cost = prod["cost"]
+        if prod.get("warm_cand_pos") is not None:
+            self.warm_cand_pos = prod["warm_cand_pos"]
 
     # -- drift tests -------------------------------------------------------
 
@@ -839,7 +845,10 @@ class Sim:
 
     def ogreedy_update(self, qb, serve, near, t):
         """Continuous greedy, then (--og-recent-share > 0) the recency segment."""
-        self._ogreedy_step(qb, serve, near, t)
+        if getattr(self.a, "og_repop", "exchange") != "exchange":
+            self._repop_step(qb, serve, near, t)
+        else:
+            self._ogreedy_step(qb, serve, near, t)
         if getattr(self.a, "og_recent_share", 0.0) > 0:
             self._recent_step(qb, serve, t)
 
@@ -967,6 +976,192 @@ class Sim:
             if c_sel in idx:
                 elig[idx[c_sel]] = False             # grown this batch: not a victim
         return victims, chosen, diag0 or {}
+
+    # -- periodic repopulation (--og-repop rebuild | patch, doc 9aw) -----------------------------------------------------
+
+    def _repop_record(self, t, n_req):
+        """Append this batch to the repopulation history. Each request is assigned once, at random, to the candidate side
+        (probability --cand-share) or the scoring side. Candidate side: its labeled requests (misses; audited hits) are
+        candidate centers (their deep lists are fetched). Scoring side: labeled requests with weight 1 (miss) or 1 / audit
+        rate (audited hit); unaudited hits count as requests with weight 0 (only their number is kept)."""
+        a = self.a
+        if not hasattr(self, "rp_hist"):
+            self.rp_rng = np.random.default_rng(a.seed + 13)
+            self.rp_hist = []
+            w = np.asarray(self.stream[:a.warmup], dtype=np.int64)
+            cpos = getattr(self, "warm_cand_pos", None)
+            side = np.zeros(len(w), bool)
+            if cpos is not None:
+                side[cpos] = True
+            else:
+                side = self.rp_rng.random(len(w)) < a.cand_share
+            for s0 in range(0, len(w), a.batch):      # warm-up: every request labeled (weight 1), in batch-sized records
+                sl = slice(s0, min(s0 + a.batch, len(w)))
+                ws, ss = w[sl], side[sl]
+                self.rp_hist.append({"t": sl.stop, "cand": ws[ss], "sq": ws[~ss],
+                                     "sw": np.ones(int((~ss).sum())), "n_s": int((~ss).sum())})
+        lab = self.cal[-1] if (self.cal and self.cal[-1][0] == t) else None
+        q = np.asarray(lab[4], dtype=np.int64) if lab is not None else np.empty(0, np.int64)
+        wt = np.asarray(lab[3], dtype=float) if lab is not None else np.empty(0)
+        side = self.rp_rng.random(len(q)) < a.cand_share
+        n_unl = max(n_req - len(q), 0)
+        n_unl_s = int(self.rp_rng.binomial(n_unl, 1.0 - a.cand_share)) if n_unl else 0
+        self.rp_hist.append({"t": t, "cand": q[side], "sq": q[~side], "sw": wt[~side],
+                             "n_s": int((~side).sum()) + n_unl_s})
+        self.cost["topR"] += int(side.sum())
+
+    def _repop_window(self):
+        """Smallest window (whole batches back from the newest) whose scoring side estimates the CURRENT cache's oracle hit
+        rate p within +- eps at confidence 1 - delta, under the normal approximation to the mean of Y = w Z (Z: oracle hit
+        of the request under the hits-only mean-retention rule; w its inverse-probability weight; unaudited hits Y = 0):
+        z_(1-delta/2) sqrt(V / n) <= eps. All history (since the start) if no window qualifies.
+        Returns (number of records, diagnostics)."""
+        a, cache, k = self.a, self.cache, self.k
+        H = self.rp_hist[::-1]
+        L = k + 1
+        D = db_view(self.D)
+        hw = np.zeros((len(H), L))
+        hw2 = np.zeros((len(H), L))
+        ns = np.array([h["n_s"] for h in H], dtype=float)
+        cache.prepare()
+        for i, h in enumerate(H):
+            if len(h["sq"]):
+                cnt = cache.cached[topk_present(D, h["sq"], k, key="answer")].sum(axis=1)
+                hw[i] = np.bincount(cnt, weights=h["sw"], minlength=L)
+                hw2[i] = np.bincount(cnt, weights=h["sw"] ** 2, minlength=L)
+        Cw, Cw2, Cn = np.cumsum(hw, 0), np.cumsum(hw2, 0), np.cumsum(ns)
+        SC = 100.0                                       # integer units for hits_from_histograms (weights may be fractional)
+        hits = hits_from_histograms(np.rint(Cw * SC).astype(np.int64), self.T, k)[0] / SC
+        above = np.cumsum(Cw[:, ::-1], 1)[:, ::-1] - Cw   # weight in buckets above b
+        adm = np.clip(hits[:, None] - above, 0, Cw)
+        frac = np.where(Cw > 0, adm / np.maximum(Cw, 1e-12), 0.0)
+        n = np.maximum(Cn, 1)
+        mu = adm.sum(1) / n
+        m2 = (frac * Cw2).sum(1) / n
+        var = np.maximum(m2 - mu ** 2, 0) * n / np.maximum(n - 1, 1)
+        z = NormalDist().inv_cdf(1 - a.delta / 2)
+        half = z * np.sqrt(var / n)
+        ok = np.flatnonzero((half <= a.og_eps) & (Cn > 1))
+        j = int(ok[0]) if len(ok) else len(H) - 1
+        return j + 1, {"n_scoring": int(Cn[j]), "p_hat": float(mu[j]), "var": float(var[j]), "half": float(half[j]),
+                       "qualified": bool(len(ok))}
+
+    def _repop_step(self, qb, serve, near, t):
+        """Periodic repopulation after each batch, the warm-up's procedure on a recent window (doc 9aw):
+          window       the fewest recent batches whose scoring side meets the confidence rule (_repop_window);
+          candidates   the window's candidate-side labeled requests as entries at every K, plus the current entries
+                       (rebuild: at every K; patch: grown to larger K);
+          scoring      the window's scoring-side labeled requests (weight 1 / labeling probability), disjoint from the
+                       candidates by construction (an entry's own request never scores it; repeats of its query do);
+          rebuild      budgeted cost-benefit greedy from an EMPTY cache; the selected set replaces the cache (entries
+                       already cached keep their vectors);
+          patch        from the current cache: the marginal gain / loss exchange (_exchange_marginal).
+        Logs selection time, apply time, churn and predicted / realized oracle hit rates."""
+        import time as _t
+        a, cache, k = self.a, self.cache, self.k
+        mode = a.og_repop
+        D = db_view(self.D)
+        cache.mark_used(near[serve], t)
+        cache.prepare()
+        # realized: this batch was served by the cache selected at the previous repopulation (never used to select it)
+        lab = self.cal[-1] if (self.cal and self.cal[-1][0] == t) else None
+        realized = None
+        if lab is not None and len(lab[4]):
+            realized = oracle_hits(cache, np.asarray(lab[4], dtype=np.int64),
+                                   np.rint(np.asarray(lab[3]) * 100).astype(np.int64), k, self.T) / 100.0 / len(qb)
+        self._repop_record(t, len(qb))
+        t0 = _t.perf_counter()
+        nrec, wdiag = self._repop_window()
+        win = self.rp_hist[-nrec:]
+        sq_all = np.concatenate([h["sq"] for h in win])
+        sw_all = np.concatenate([h["sw"] for h in win])
+        n_s = sum(h["n_s"] for h in win)
+        cand_q = np.unique(np.concatenate([h["cand"] for h in win])).astype(np.int64)
+        kvals = tuple(K for K in K_VALUES if K <= (K_LIMIT[0] or max(K_VALUES)))
+        inc = {c: K0 for c, K0 in cache.entries.items() if c not in cache.shallow}
+        new = [int(c) for c in cand_q if int(c) not in inc]
+        if mode == "rebuild":
+            pairs = [(c, K) for c in new for K in kvals] + [(c, K) for c in inc for K in kvals]
+        else:
+            pairs = [(c, K) for c in new for K in kvals] + [(c, K) for c, K0 in inc.items() for K in kvals if K > K0]
+        start = self.rp_hist[-nrec - 1]["t"] if len(self.rp_hist) > nrec else 0
+        rec = {"t": t, "mode": mode, "window_batches": nrec, "window_requests": int(t - start), **wdiag,
+               "n_cand_queries": len(cand_q), "n_new_cand": len(new), "n_pairs": len(pairs),
+               "n_scoring_labeled": int(len(sq_all)), "realized_prev": realized}
+        if not len(sq_all) or not pairs:
+            self.og_log.append(rec)
+            return
+        sq, inv_ = np.unique(sq_all, return_inverse=True)
+        sw = np.maximum(np.rint(np.bincount(inv_, weights=sw_all)), 0).astype(np.int64)
+        cs = np.array(sorted({c for c, _ in pairs}), dtype=np.int64)
+        tops = topk_present(D, cs, max(kvals))
+        row = {int(c): i for i, c in enumerate(cs)}
+        pop = GreedyPopulator([tops[row[c], :K] for c, K in pairs], topk_present(D, sq, k, key="answer"),
+                              cache.n_db, k, self.T, score_weights=sw)
+        n_c = max(cache.n_cached(), 1)
+        per = cache.memory() / n_c
+        limit = self.M * (1 - getattr(a, "mini_cache_share", 0.0))
+        cap = int(limit / per)
+        before_e = dict(cache.entries)
+        before_v = np.asarray(cache.cached_ids, dtype=np.int64).copy()
+        victims, chosen = [], []
+        if mode == "rebuild":
+            while pop.step(cap) is not None:
+                pass
+            sel = {}
+            order = []
+            for jj in pop.selected:
+                c, K = pairs[jj]
+                if c not in sel:
+                    order.append(c)
+                sel[c] = max(sel.get(c, 0), K)
+        else:
+            pop._cache_vectors(before_v)
+            phiv = np.ones(len(pairs))
+            victims, chosen, _ = self._exchange_marginal(pop, pairs, tops, row, cache, cap, phiv, set(new))
+        predicted = pop.score_hits / max(n_s, 1)
+        t1 = _t.perf_counter()
+        if mode == "rebuild":
+            cache.replace(sel)
+            for c in sel:
+                if before_e.get(c) != sel[c]:
+                    cache.last_used[c] = t
+            trim = order[::-1]
+        else:
+            for v in victims:
+                if v in cache.entries:
+                    cache.remove(v)
+            for jj in pop.selected:
+                c, K = pairs[jj]
+                if cache.entries.get(c, 0) < K:
+                    cache.add(c, K)
+                    cache.last_used[c] = t
+            trim = sorted((c for c in cache.entries if c not in chosen), key=lambda c: cache.last_used.get(c, 0)) + chosen[::-1]
+        mem, n_trim = cache.memory(), 0
+        if mem > limit:     # shell growth: trim the last chosen first
+            for v in trim:
+                if mem <= limit or len(cache.entries) <= 1:
+                    break
+                if v in cache.entries:
+                    cache.remove(v)
+                    n_trim += 1
+                    mem = cache.memory()
+        cache.prepare()
+        t2 = _t.perf_counter()
+        after_v = np.asarray(cache.cached_ids, dtype=np.int64)
+        after_e = dict(cache.entries)
+        v_in = int((~np.isin(after_v, before_v)).sum())
+        v_out = int((~np.isin(before_v, after_v)).sum())
+        inter_v = len(after_v) - v_in
+        pe_b, pe_a = set(before_e.items()), set(after_e.items())
+        rec.update({"select_s": t1 - t0, "apply_s": t2 - t1, "predicted": predicted, "cap": cap,
+                    "added": sum(c not in before_e for c in after_e), "removed": sum(c not in after_e for c in before_e),
+                    "resized": sum(c in before_e and before_e[c] != K for c, K in after_e.items()), "trimmed": n_trim,
+                    "vec_in": v_in, "vec_out": v_out,
+                    "jaccard_entries": len(pe_b & pe_a) / max(len(pe_b | pe_a), 1),
+                    "jaccard_vectors": inter_v / max(len(after_v) + len(before_v) - inter_v, 1),
+                    "entries": len(after_e), "cached": int(len(after_v)), "memory": float(mem)})
+        self.og_log.append(rec)
 
     def _ogreedy_step(self, qb, serve, near, t):
         """Continuous utility-driven maintenance (doc 9ac). After each batch:
@@ -1810,6 +2005,14 @@ def make_parser():
                          "(weight 1) and audited hits (weight 1 / audit rate), instead of misses only")
     ap.add_argument("--og-cand-audits", action=argparse.BooleanOptionalAction, default=True,
                     help="ogreedy: candidates from the last batch's misses and audited hits (their search already ran)")
+    ap.add_argument("--og-repop", choices=["exchange", "rebuild", "patch"], default="exchange",
+                    help="ogreedy (doc 9aw): exchange = the per-batch exchange of the last batch's candidates scored on the "
+                         "1K-21K window; rebuild = reselect the whole cache from empty each batch on an adaptive window, "
+                         "random candidate / scoring split; patch = same window and split, local gain / loss exchange from "
+                         "the current cache")
+    ap.add_argument("--og-eps", type=float, default=0.05,
+                    help="--og-repop rebuild | patch: window = fewest recent batches whose scoring side estimates the current "
+                         "cache's oracle hit rate within +- eps (normal approximation, confidence 1 - delta)")
     ap.add_argument("--og-split", action="store_true",
                     help="ogreedy: misses of a fixed half of the queries score candidates, the other "
                          "half calibrates (use with --cal-labels maintained: calibration pairs "
