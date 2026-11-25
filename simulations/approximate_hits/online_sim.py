@@ -846,6 +846,10 @@ class Sim:
     def ogreedy_update(self, qb, serve, near, t):
         """Continuous greedy, then (--og-recent-share > 0) the recency segment."""
         if getattr(self.a, "og_repop", "exchange") != "exchange":
+            fz = getattr(self.a, "og_freeze_after", 0)
+            if fz and t > fz:                 # diagnostic: the cache stays as it was at request fz (calibration goes on)
+                self.cache.mark_used(near[serve], t)
+                return
             self._repop_step(qb, serve, near, t)
         else:
             self._ogreedy_step(qb, serve, near, t)
@@ -994,7 +998,7 @@ class Sim:
             if cpos is not None:
                 side[cpos] = True
             else:
-                side = self.rp_rng.random(len(w)) < a.cand_share
+                side = self.rp_rng.random(len(w)) < (getattr(a, "og_cand_share", None) or a.cand_share)
             for s0 in range(0, len(w), a.batch):      # warm-up: every request labeled (weight 1), in batch-sized records
                 sl = slice(s0, min(s0 + a.batch, len(w)))
                 ws, ss = w[sl], side[sl]
@@ -1003,9 +1007,10 @@ class Sim:
         lab = self.cal[-1] if (self.cal and self.cal[-1][0] == t) else None
         q = np.asarray(lab[4], dtype=np.int64) if lab is not None else np.empty(0, np.int64)
         wt = np.asarray(lab[3], dtype=float) if lab is not None else np.empty(0)
-        side = self.rp_rng.random(len(q)) < a.cand_share
+        cshare = getattr(a, "og_cand_share", None) or a.cand_share
+        side = self.rp_rng.random(len(q)) < cshare
         n_unl = max(n_req - len(q), 0)
-        n_unl_s = int(self.rp_rng.binomial(n_unl, 1.0 - a.cand_share)) if n_unl else 0
+        n_unl_s = int(self.rp_rng.binomial(n_unl, 1.0 - cshare)) if n_unl else 0
         self.rp_hist.append({"t": t, "cand": q[side], "sq": q[~side], "sw": wt[~side],
                              "n_s": int((~side).sum()) + n_unl_s})
         self.cost["topR"] += int(side.sum())
@@ -1187,18 +1192,19 @@ class Sim:
         cap = int(limit / per)
         H = self.rp_hist
         self.rp_count = getattr(self, "rp_count", -1) + 1
-        nrule, wdiag = self._repop_window()
+        size = getattr(a, "og_size", "fixed")
+        cw = getattr(a, "og_cand_window", 0)     # diagnostic: candidate window apart from the scoring window
+        nrule, wdiag = self._repop_window() if (size != "fixed" or cw < 0) else (None, {})
         fixed = getattr(a, "og_window", 0)
         grow_diag = None
-        if fixed:          # diagnostic: a fixed window of >= og_window requests (whole batches), instead of the rule
-            nrec = self._nrec_for(fixed, t)
-        elif getattr(a, "og_size", "rule") == "grow":
+        if size == "fixed" or (fixed and size == "rule"):   # fixed window: the last og_window requests (whole batches)
+            nrec = self._nrec_for(fixed if fixed else a.cal_span, t)
+        elif size == "grow":
             if not hasattr(self, "rp_grow_n") or self.rp_count % max(a.og_resize_every, 1) == 0:
                 self.rp_grow_n, grow_diag = self._repop_grow(mode, nrule, cap)
             nrec = min(self.rp_grow_n, len(H))
         else:
             nrec = nrule
-        cw = getattr(a, "og_cand_window", 0)     # diagnostic: candidate window apart from the scoring window
         ncrec = nrec if cw == 0 else (nrule if cw < 0 else self._nrec_for(cw, t))
         start = H[-nrec - 1]["t"] if len(H) > nrec else 0
         cstart = H[-ncrec - 1]["t"] if len(H) > ncrec else 0
@@ -1252,6 +1258,8 @@ class Sim:
         inter_v = len(after_v) - v_in
         pe_b, pe_a = set(before_e.items()), set(after_e.items())
         rec.update({"select_s": t1 - t0, "apply_s": t2 - t1, "predicted": predicted, "cap": cap,
+                    "added_ids": [int(c) for c in after_e if c not in before_e],
+                    "removed_ids": [int(c) for c in before_e if c not in after_e],
                     "added": sum(c not in before_e for c in after_e), "removed": sum(c not in after_e for c in before_e),
                     "resized": sum(c in before_e and before_e[c] != K for c, K in after_e.items()), "trimmed": n_trim,
                     "vec_in": v_in, "vec_out": v_out,
@@ -2102,7 +2110,7 @@ def make_parser():
                          "(weight 1) and audited hits (weight 1 / audit rate), instead of misses only")
     ap.add_argument("--og-cand-audits", action=argparse.BooleanOptionalAction, default=True,
                     help="ogreedy: candidates from the last batch's misses and audited hits (their search already ran)")
-    ap.add_argument("--og-repop", choices=["exchange", "rebuild", "patch"], default="exchange",
+    ap.add_argument("--og-repop", choices=["exchange", "rebuild", "patch"], default="patch",
                     help="ogreedy (doc 9aw): exchange = the per-batch exchange of the last batch's candidates scored on the "
                          "1K-21K window; rebuild = reselect the whole cache from empty each batch on an adaptive window, "
                          "random candidate / scoring split; patch = same window and split, local gain / loss exchange from "
@@ -2110,8 +2118,9 @@ def make_parser():
     ap.add_argument("--og-eps", type=float, default=0.05,
                     help="--og-repop rebuild | patch: window = fewest recent batches whose scoring side estimates the current "
                          "cache's oracle hit rate within +- eps (normal approximation, confidence 1 - delta)")
-    ap.add_argument("--og-size", choices=["rule", "grow"], default="rule",
-                    help="--og-repop rebuild | patch: window sizing. rule = the confidence rule (--og-eps) on the scoring "
+    ap.add_argument("--og-size", choices=["fixed", "rule", "grow"], default="fixed",
+                    help="--og-repop rebuild | patch: window sizing. fixed = the last --og-window requests (default: "
+                         "--cal-span, the calibration window); rule = the confidence rule (--og-eps) on the scoring "
                          "side; grow = validated growth (_repop_grow): double the window while the selected cache beats the "
                          "previous one on held-out recent requests with significance")
     ap.add_argument("--og-resize-every", type=int, default=5,
@@ -2119,8 +2128,12 @@ def make_parser():
     ap.add_argument("--og-cand-window", type=int, default=0,
                     help="--og-repop diagnostic: candidate window in requests apart from the scoring window (0: the same; "
                          "-1: the confidence rule's window)")
+    ap.add_argument("--og-freeze-after", type=int, default=0,
+                    help="--og-repop diagnostic: no repopulation after this request (0: never frozen)")
+    ap.add_argument("--og-cand-share", type=float, default=0.5,
+                    help="--og-repop rebuild | patch: share of requests on the candidate side (the rest score)")
     ap.add_argument("--og-window", type=int, default=0,
-                    help="--og-repop diagnostic: fixed window of this many requests (whole batches) instead of the rule")
+                    help="--og-repop rebuild | patch, --og-size fixed: the window in requests (whole batches; 0: --cal-span)")
     ap.add_argument("--og-split", action="store_true",
                     help="ogreedy: misses of a fixed half of the queries score candidates, the other "
                          "half calibrates (use with --cal-labels maintained: calibration pairs "

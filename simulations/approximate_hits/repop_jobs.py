@@ -29,6 +29,10 @@ SETS = {
     "decouple": dict(cap=50000, cells=[("rc-diffusiondb", 0.01), ("spacev-aker-0.6", 0.01), ("triviaqa-ip-0.6", 0.01)],
                      variants=[("sall_crule", {"og_window": 1000000, "og_cand_window": -1}),
                                ("srule_call", {"og_cand_window": 1000000})]),
+    # churn check (doc 9aw): Patch on all history with entry ids logged; the same cache frozen after warm-up / at 35K
+    "churn": dict(cap=50000, cells=[("rc-diffusiondb", 0.01), ("spacev-aker-0.6", 0.01), ("triviaqa-ip-0.6", 0.01)],
+                  variants=[(f"w1000k_c0.5_{n}", {"og_window": 1000000, "cand_share": 0.5, "og_freeze_after": fz})
+                            for n, fz in (("ids", 0), ("freeze20k", 20000), ("freeze35k", 35000))]),
     # validated growth (doc 9aw)
     "grow": dict(cap=50000, cells=[("rc-diffusiondb", b) for b in (0.003, 0.01, 0.03)]
                  + [("spacev-aker-0.6", b) for b in (0.01, 0.1)] + [("triviaqa-ip-0.6", b) for b in (0.01, 0.1)],
