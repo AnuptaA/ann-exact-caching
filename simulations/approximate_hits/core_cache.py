@@ -148,30 +148,38 @@ class CoreCache(Cache):
         if self.core.dead_slots() > 0.3 * max(self.core.n_cached(), 1) and self.core.dead_slots() > 1000:
             self.core.rebuild_index(32)      # frees evicted vectors' slots; rebuilds the graph if there is one
 
-    def _resync_samples(self):
-        """p changed: every entry's sampled shell changes (warm-up, greedy rebuilds)."""
-        ents = list(self.entries)
-        new_range = False
-        if self.qlo is None and self.bits < 32 and self.shell_code != "pq":
-            # the range over the current sample (shell minus cached vectors), before the entries leave the core
-            sid = self.shell_ids()
-            samp = sid[self.D["draw"][sid] < self.p]
-            if len(samp):
-                x = np.asarray(self._db[samp], np.float64)
-                if self.shell_range == "robust":
-                    self.qlo, self.qhi = np.percentile(x, 1, axis=0), np.percentile(x, 99, axis=0)
-                else:
-                    self.qlo, self.qhi = x.min(axis=0), x.max(axis=0)
-                self._rq_c = x.mean(axis=0)          # RaBitQ centroid: the first sample's mean
-                new_range = True
-        for c in ents:
-            self._core_remove(c)
-        if new_range and self.shell_code == "rabitq":
+    def _quant_range(self, sid):
+        """The shell sample's code range (first time only), from the sample at the current p: min / max or robust
+        percentiles. True if it was just set."""
+        if not (self.qlo is None and self.bits < 32 and self.shell_code != "pq"):
+            return False
+        samp = sid[self.D["draw"][sid] < self.p]
+        if not len(samp):
+            return False
+        x = np.asarray(self._db[samp], np.float64)
+        if self.shell_range == "robust":
+            self.qlo, self.qhi = np.percentile(x, 1, axis=0), np.percentile(x, 99, axis=0)
+        else:
+            self.qlo, self.qhi = x.min(axis=0), x.max(axis=0)
+        self._rq_c = x.mean(axis=0)          # RaBitQ centroid: the first sample's mean
+        return True
+
+    def _push_quantizer(self):
+        if self.shell_code == "rabitq":
             # random orthogonal rotation, as ballfit_experiments.RaBitQ (seed 0); the core takes P^T
             P, _ = np.linalg.qr(np.random.default_rng(0).normal(size=(self.dim, self.dim)))
             self.core.set_rabitq(list(map(float, self._rq_c)), np.ascontiguousarray(P.T, dtype=np.float32))
-        elif new_range:   # packed 4-bit codes in the core (identical counts; doc 9ai); other widths stay float32
+        else:   # packed 4-bit codes in the core (identical counts; doc 9ai); other widths stay float32
             self.core.set_quantizer(list(map(float, self.qlo)), list(map(float, self.qhi)), int(self.bits))
+
+    def _resync_samples(self):
+        """p changed after the first fill (database changes, shadow rebuilds): every entry's sampled shell changes."""
+        ents = list(self.entries)
+        new_range = self._quant_range(self.shell_ids())     # before the entries leave the core
+        for c in ents:
+            self._core_remove(c)
+        if new_range:
+            self._push_quantizer()
         for c in ents:
             self._core_add(c)
         self._core_p = self.p
@@ -188,13 +196,14 @@ class CoreCache(Cache):
     def memory(self):
         return float(self.core.memory(self.bits))
 
-    def shell_ids(self):
-        """The shell: union of the entries' shells minus cached vectors (on demand: set_p_to_fill)."""
+    def shell_ids(self, cached=None):
+        """The shell: union of the entries' shells minus cached vectors (on demand: set_p_to_fill). cached: boolean
+        mask of the cached vectors, for when the core does not hold the entries yet (first fill)."""
         if not self.entries:
             return np.empty(0, dtype=np.int64)
         sh = np.unique(np.concatenate([self._ball_shell(int(c))[1] for c in self.entries]))
         sh = sh[sh >= 0]
-        return sh[self._count[sh] == 0]
+        return sh[self._count[sh] == 0] if cached is None else sh[~cached[sh]]
 
     def add(self, c, K, shallow=False):
         if c in self.entries:
@@ -206,18 +215,39 @@ class CoreCache(Cache):
         self._core_remove(c)
         super().remove(c)
 
+    def _fill_p(self, n_cached, n_shell):
+        """Largest sampling rate p (<= 1) such that the cached vectors plus the shell sample fit the budget (a
+        pq sample costs one 4-byte id: 1 / dim of a vector)."""
+        full = n_shell / self.dim if self.shell_code == "pq" else n_shell * self.bits / 32
+        return float(np.clip((self.budget - n_cached) / full, 0.0, 1.0)) if full > 0 else 0.0
+
     def set_p_to_fill(self):
-        if self.shell_code == "pq":              # a sample costs one 4-byte id: (1 / dim) of a vector
-            full = len(self.shell_ids()) / self.dim
-            room = self.budget - self.n_cached()
-            self.p = float(np.clip(room / full, 0.0, 1.0)) if full > 0 else 0.0
-            self._dirty = True
-            if self.p != self._core_p:
-                self._resync_samples()
-            return
-        super().set_p_to_fill()
+        self.p = self._fill_p(self.n_cached(), len(self.shell_ids()))
+        self._dirty = True
         if self.p != self._core_p:
             self._resync_samples()
+
+    def replace(self, entries):
+        """First fill of the empty core (warm-up): the budget is known, so p and the code range follow from the entries'
+        geometry alone, before anything enters the core; every entry is then added once, with its sample. (Adding them
+        without samples and swapping the samples in afterwards removed and re-added every entry, tombstoning and
+        rebuilding the graph over the ball vectors, which the sample never touches.) Later swaps: the base class."""
+        if self.entries or self._core_p is not None:
+            return super().replace(entries)
+        for c, K in entries.items():
+            Cache.add(self, c, K)                    # the Python-side geometry only
+        cached = np.zeros(self.n_db, dtype=bool)
+        for c in self.entries:
+            b = self._ball_shell(int(c))[0]
+            cached[b[b >= 0]] = True
+        sid = self.shell_ids(cached)
+        self.p = self._fill_p(int(cached.sum()), len(sid))
+        self._dirty = True
+        if self._quant_range(sid):
+            self._push_quantizer()
+        for c in list(self.entries):
+            self._core_add(c)
+        self._core_p = self.p
 
     def prepare(self):
         """No array rebuild: the core is current. cached_ids for callers that read it (continuous greedy)."""

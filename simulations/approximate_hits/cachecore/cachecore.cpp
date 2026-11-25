@@ -27,6 +27,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <memory>
@@ -579,7 +580,8 @@ private:
             hnsw_->addPoint(&vstore_[(size_t)items[j].second * d_], (size_t)items[j].first);
             in_graph_[items[j].second] = 1;
         };
-        if (threads_ > 1 && items.size() > 256) {
+        static const bool seq_build = std::getenv("CORE_SEQ_BUILD") != nullptr;      // diagnostic: deterministic sequential build
+        if (threads_ > 1 && items.size() > 256 && !seq_build) {
             py::gil_scoped_release nogil;
             parallel_for((ssize_t)items.size(), threads_, add);
         } else {

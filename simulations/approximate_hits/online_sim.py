@@ -845,11 +845,17 @@ class Sim:
 
     def ogreedy_update(self, qb, serve, near, t):
         """Continuous greedy, then (--og-recent-share > 0) the recency segment."""
+        fz = getattr(self.a, "og_freeze_after", 0)
+        if fz and t > fz:                     # diagnostic: the cache stays as it was at request fz (calibration goes on)
+            self.cache.mark_used(near[serve], t)
+            lab = self.cal[-1] if (self.cal and self.cal[-1][0] == t) else None
+            if lab is not None and len(lab[4]):           # coverage of the frozen cache on this batch (doc 9aw)
+                self.cache.prepare()
+                cov = oracle_hits(self.cache, np.asarray(lab[4], dtype=np.int64),
+                                  np.rint(np.asarray(lab[3]) * 100).astype(np.int64), self.k, self.T) / 100.0 / len(qb)
+                self.og_log.append({"t": t, "frozen": True, "realized_prev": cov})
+            return
         if getattr(self.a, "og_repop", "exchange") != "exchange":
-            fz = getattr(self.a, "og_freeze_after", 0)
-            if fz and t > fz:                 # diagnostic: the cache stays as it was at request fz (calibration goes on)
-                self.cache.mark_used(near[serve], t)
-                return
             self._repop_step(qb, serve, near, t)
         else:
             self._ogreedy_step(qb, serve, near, t)
@@ -940,6 +946,11 @@ class Sim:
         mem_own = np.repeat(np.arange(len(inc)), [len(m) for m in mem]) if mem else np.empty(0, dtype=np.int64)
         elig = np.ones(len(inc), dtype=bool)
         victims, chosen, diag0 = [], [], None
+        tieb = bool(getattr(self.a, "og_evict_tiebreak", False))
+        if tieb:      # per cached vector: total weight of the scoring requests whose top-k holds it
+            sp = pop.score.ptr
+            vw = np.bincount(np.repeat(np.arange(len(sp) - 1), np.diff(sp)), weights=pop.score.weights[pop.score.query_of],
+                             minlength=len(sp) - 1)
         while True:
             alive = (pop.new_vectors > 0)
             if not alive.any():
@@ -960,19 +971,31 @@ class Sim:
                 loss = pop.losses_if_removed(mem_vec[ex], mem_own[ex], len(inc))
                 per = np.where(elig & (own > 0), loss / np.maximum(own, 1), np.inf)
                 i = int(np.argmin(per)) if len(per) else -1
+                if tieb and i >= 0 and np.isfinite(per[i]):
+                    # tie-break (doc 9aw), the add side's secondary key on the evict side: among the incumbents with the
+                    # least hit loss per freed vector, the one whose freed vectors cover the fewest scoring requests' top-k
+                    # (weighted), per freed vector
+                    kl = np.bincount(mem_own[ex], weights=vw[mem_vec[ex]], minlength=len(inc)) / np.maximum(own, 1)
+                    tied = np.flatnonzero(per == per[i])
+                    i = int(tied[np.argmin(kl[tied])])
                 if i < 0 or not np.isfinite(per[i]) or per[i] >= ratio[j]:
                     stop = True
                     break
+                if getattr(self, "_evs", None) is not None:
+                    self._evs.append(("e", int(inc[i]), int(cache.entries.get(inc[i], 0)), float(loss[i]), int(own[i])))
                 pop._uncache_vectors(mem_vec[ex & (mem_own == i)])
                 cnt[mem[i]] -= 1
                 elig[i] = False
                 victims.append(inc[i])
             if stop:
                 break
+            h0_ = pop.score_hits
             res = pop.step(cap)
             if res is None:
                 break
             c_sel, K_sel = pairs[res["candidate"]]
+            if getattr(self, "_evs", None) is not None:
+                self._evs.append(("a", int(c_sel), int(K_sel), float(res["score_hits"] - h0_), int(res["added_vectors"])))
             vecs = tops[row[c_sel], :K_sel]
             cur = cache.members(c_sel) if c_sel in cache.entries else np.empty(0, dtype=np.int64)
             cnt[np.setdiff1d(vecs, cur)] += 1
@@ -1011,8 +1034,17 @@ class Sim:
         side = self.rp_rng.random(len(q)) < cshare
         n_unl = max(n_req - len(q), 0)
         n_unl_s = int(self.rp_rng.binomial(n_unl, 1.0 - cshare)) if n_unl else 0
-        self.rp_hist.append({"t": t, "cand": q[side], "sq": q[~side], "sw": wt[~side],
-                             "n_s": int((~side).sum()) + n_unl_s})
+        rec = {"t": t, "cand": q[side], "sq": q[~side], "sw": wt[~side], "n_s": int((~side).sum()) + n_unl_s}
+        if getattr(a, "og_score_src", "window") == "window-exact" and getattr(self, "_bt", None) is not None:
+            # diagnostic (doc 9aw): every request of the batch on the scoring side with its exact label, weight 1 (the
+            # unaudited hits drawn from a separate generator, so the labeled split is the normal run's)
+            if not hasattr(self, "rp_rng_u"):
+                self.rp_rng_u = np.random.default_rng(a.seed + 17)
+            qb_, sv_, au_, _ = self._bt
+            unl = qb_[sv_ & ~au_]
+            us = self.rp_rng_u.random(len(unl)) >= cshare
+            rec["sq_x"] = np.r_[q[~side], unl[us]].astype(np.int64)
+        self.rp_hist.append(rec)
         self.cost["topR"] += int(side.sum())
 
     def _repop_window(self):
@@ -1109,7 +1141,7 @@ class Sim:
             pop._cache_vectors(np.asarray(cache.cached_ids, dtype=np.int64))
             victims, chosen, _ = self._exchange_marginal(pop, pairs, tops, row, cache, cap, np.ones(len(pairs)), set(new))
         return {"pop": pop, "pairs": pairs, "new": new, "sel": sel, "order": order, "victims": victims,
-                "chosen": chosen, "n_s": n_s, "n_cand": len(cand_q), "n_sq": int(len(sq_all))}
+                "chosen": chosen, "n_s": n_s, "n_cand": len(cand_q), "n_sq": int(len(sq_all)), "sq": sq, "sw": sw}
 
     def _repop_grow(self, mode, nv, cap):
         """--og-size grow (doc 9aw): size the selection window by validated improvement.
@@ -1212,7 +1244,21 @@ class Sim:
                "cand_window_requests": int(t - cstart), "realized_prev": realized}
         if grow_diag is not None:
             rec.update(grow_diag)
-        R_ = self._repop_select(mode, H[-ncrec:], H[-nrec:], cap)
+        src = getattr(a, "og_score_src", "window")
+        score_recs = H[-nrec:]
+        if src == "window-exact":
+            score_recs = [{"sq": h.get("sq_x", h["sq"]), "sw": np.ones(len(h.get("sq_x", h["sq"]))),
+                           "n_s": len(h.get("sq_x", h["sq"]))} for h in score_recs]
+        elif src == "fresh":
+            # diagnostic (doc 9aw): an independent exact sample of the same distribution: requests G..G+W after this batch
+            # (never the ones served in the next G requests), weight 1
+            G, Wf = int(getattr(a, "og_fresh_gap", 10000)), int(getattr(a, "og_fresh_w", 10000))
+            fq = np.asarray(self.stream[t + G:t + G + Wf], dtype=np.int64)
+            if len(fq) < Wf // 2:
+                fq = np.asarray(self.stream[max(0, t - 20000):t], dtype=np.int64)
+            score_recs = [{"sq": fq, "sw": np.ones(len(fq)), "n_s": len(fq)}]
+        self._evs = []
+        R_ = self._repop_select(mode, H[-ncrec:], score_recs, cap)
         if R_ is None:
             self.og_log.append(rec)
             return
@@ -1223,6 +1269,15 @@ class Sim:
         before_e = dict(cache.entries)
         before_v = np.asarray(cache.cached_ids, dtype=np.int64).copy()
         predicted = pop.score_hits / max(n_s, 1)
+        if getattr(a, "og_dump", None):       # doc 9aw diagnostics: cache before, ordered exchange events, scoring set
+            Path(a.og_dump).mkdir(parents=True, exist_ok=True)
+            ev = self._evs or [("x", -1, 0, 0.0, 0)]
+            np.savez(Path(a.og_dump) / f"b{t}.npz", t=t, ent_c=np.array(list(before_e), np.int64),
+                     ent_k=np.array(list(before_e.values()), np.int64), ev_type=np.array([e[0] for e in ev]),
+                     ev_c=np.array([e[1] for e in ev], np.int64), ev_k=np.array([e[2] for e in ev], np.int64),
+                     ev_val=np.array([e[3] for e in ev]), ev_vec=np.array([e[4] for e in ev], np.int64),
+                     sq=np.asarray(R_["sq"], np.int64), sw=np.asarray(R_["sw"], np.int64), n_s=n_s, lam=self.lam)
+        self._evs = None
         t1 = _t.perf_counter()
         if mode == "rebuild":
             cache.replace(sel)
@@ -1289,6 +1344,15 @@ class Sim:
         optimistic gain for candidates sharing them); the next batch scores the real cache."""
         a, cache, k = self.a, self.cache, self.k
         span = a.og_span or a.cal_span
+        # oracle hit rate of the cache in force during this batch, on the batch's labeled requests (misses weight 1, audited
+        # hits 1 / rate): what the cache could answer at the target, whether or not the hit model serves it (logged, doc 9aw)
+        realized = None
+        _lab = self.cal[-1] if (self.cal and self.cal[-1][0] == t) else None
+        if _lab is not None and len(_lab[4]):
+            cache.prepare()
+            realized = oracle_hits(cache, np.asarray(_lab[4], dtype=np.int64),
+                                   np.rint(np.asarray(_lab[3]) * 100).astype(np.int64), k, self.T) / 100.0 / len(qb)
+        self._og_realized = realized
         if not getattr(self, "og_seeded", False):
             # seed both windows with the warm-up requests (all labeled), served by the warm-up cache
             # and cutoff: otherwise the first batches would see ~1,000 requests of credit and evict
@@ -1465,6 +1529,74 @@ class Sim:
             self.og_phi_log.append((t, dict(phi)))
         kof = np.array([K for _, K in pairs])
         phiv = np.array([phi.get(int(K), 1.0) for K in kof])
+        fs_ratio, fs_add, fs_evict, fs_heap = None, False, False, []
+        fs = getattr(a, "og_foresight", "none")
+        if fs != "none" and not marginal and self.lam is not None:
+            # doc 9aw, headroom diagnostic (FORESIGHT, not a policy): score by future served hits, i.e. requests the hit
+            # model would serve at the current lambda among the next --og-foresight-w requests, with the entry added
+            # (candidates: the --og-foresight-top best by coverage gain) or removed (incumbents), tried on the real cache;
+            # only future requests whose backend top-k overlaps the entry's vectors are re-scored; scaled by span / W to the
+            # credits' units. Lazy greedy: the chosen candidate's gain and the next victim's loss are re-evaluated against
+            # the CURRENT cache (changes are applied as they are made) before they are acted on.
+            import heapq
+            W = int(getattr(a, "og_foresight_w", 2000))
+            fut = np.asarray(self.stream[t:t + W], dtype=np.int64)
+            if len(fut):
+                A = topk_present(D, fut, k, key="answer")
+                scale = span / len(fut)
+
+                def affected(vecs):
+                    return np.flatnonzero(np.isin(A, vecs).any(axis=1))
+
+                def n_served(idx):
+                    sc, _, _ = cache.scores(fut[idx], self.model)
+                    return int((sc >= self.lam).sum())
+
+                def fs_gain(j):
+                    c, K = pairs[j]
+                    idx = affected(tops[row[c], :K])
+                    if not len(idx):
+                        return 0.0
+                    before = n_served(idx)
+                    K0, lu = cache.entries.get(c), cache.last_used.get(c)
+                    cache.add(c, K)
+                    after = n_served(idx)
+                    if K0 is None:
+                        cache.remove(c)
+                    else:
+                        cache.add(c, K0)
+                        if lu is not None:
+                            cache.last_used[c] = lu
+                    return scale * (after - before) / max(int(pop.new_vectors[j]), 1)
+
+                def fs_loss(v):
+                    idx = affected(cache.members(v))
+                    if not len(idx):
+                        return 0.0
+                    before = n_served(idx)
+                    K0, lu = cache.entries[v], cache.last_used.get(v)
+                    cache.remove(v)
+                    after = n_served(idx)
+                    cache.add(v, K0)
+                    if lu is not None:
+                        cache.last_used[v] = lu
+                    return scale * (before - after)
+
+                fs_add, fs_evict = fs in ("add", "both"), fs in ("evict", "both")
+                if fs_add:
+                    r0 = np.where(pop.new_vectors > 0, phiv * pop._evaluate_candidates(pop.new_vectors > 0)[0]
+                                  / np.maximum(pop.new_vectors, 1), -1.0)
+                    fs_ratio = np.full(len(pairs), -1.0)
+                    for j in np.argsort(-r0)[:int(getattr(a, "og_foresight_top", 200))]:
+                        if r0[j] <= 0:
+                            break
+                        g = fs_gain(j)
+                        fs_ratio[j] = g if g > 0 else -1.0
+                if fs_evict:
+                    cache._update_members()
+                    for v in [c for c in cache.entries if c not in cache.shallow]:
+                        fs_heap.append((fs_loss(v) / size[v], v))
+                    heapq.heapify(fs_heap)
         # vectors an eviction actually frees: those no other remaining entry holds
         cache._update_members()
         cnt = cache._count.copy()
@@ -1482,11 +1614,42 @@ class Sim:
                 diag0 = {"cand_pairs": int(alive.sum()), "pairs_with_gain": int(len(pos)), "new_misses": len(newset),
                          "new_misses_with_gain": len({pairs[j][0] for j in pos if pairs[j][0] in newset})}
             ratio = np.where(alive, rho * phiv * d_hits / np.maximum(pop.new_vectors, 1), -1.0)
+            if fs_ratio is not None:
+                ratio = np.where(alive, fs_ratio, -1.0)
             j = int(np.argmax(ratio))
             if ratio[j] <= 0:
                 break
+            if fs_add:                                  # lazy greedy: re-evaluate against the current cache
+                g = fs_gain(j)
+                fs_ratio[j] = g if g > 0 else -1.0
+                rest = np.delete(ratio, j)
+                if g <= 0 or (len(rest) and g < rest.max()):
+                    continue
+                ratio[j] = g
             need = pop.cache_size + int(pop.new_vectors[j]) - (cap + freed)
-            while need > 0 and vi < len(order):
+            while need > 0 and fs_evict:                # lazy min-heap of future served loss per freed vector
+                while fs_heap and (fs_heap[0][1] in chosen or fs_heap[0][1] not in cache.entries):
+                    heapq.heappop(fs_heap)
+                if not fs_heap:
+                    break
+                _, v = heapq.heappop(fs_heap)
+                mv = cache.members(v)
+                own = int((cnt[mv] == 1).sum())
+                if own == 0:
+                    continue
+                l = fs_loss(v) / own
+                if fs_heap and l > fs_heap[0][0] + 1e-12:
+                    heapq.heappush(fs_heap, (l, v))
+                    continue
+                if l >= ratio[j]:
+                    heapq.heappush(fs_heap, (l, v))
+                    break
+                cnt[mv] -= 1
+                victims.append(v)
+                freed += own
+                need -= own
+                cache.remove(v)                         # applied now: later evaluations see it
+            while need > 0 and not fs_evict and vi < len(order):
                 v = order[vi]
                 if v in chosen:
                     vi += 1
@@ -1505,17 +1668,29 @@ class Sim:
                 vi += 1
             if need > 0:
                 break
-            if a.og_kcal:
+            if a.og_kcal or fs_ratio is not None:
+                if fs_ratio is not None:
+                    fs_ratio[j] = -1.0
                 # commit j itself (the populator's own step ranks without phi)
                 vecs = pop.cand_v[pop.cand_ptr[j]:pop.cand_ptr[j + 1]]
                 pop._cache_vectors(vecs[~pop.cached[vecs]])
                 pop.selected.append(j)
                 chosen.append(pairs[j][0])
+                if fs_add or fs_evict:
+                    c_, K_ = pairs[j]
+                    if cache.entries.get(c_, 0) < K_:
+                        cache.add(c_, K_)
+                        cache.last_used[c_] = t
                 continue
             res = pop.step(cap + freed)
             if res is None:
                 break
             chosen.append(pairs[res["candidate"]][0])
+            if fs_evict:
+                c_, K_ = pairs[res["candidate"]]
+                if cache.entries.get(c_, 0) < K_:
+                    cache.add(c_, K_)
+                    cache.last_used[c_] = t
         if a.og_fresh:
             # fresh admission (11-15): a new miss has no evidence of its own; its expected value is
             # measured in hindsight on this run: earlier misses of the window, as if admitted at
@@ -1631,7 +1806,7 @@ class Sim:
         self.og_log.append({**locals().get("diag0", {}), "free_vectors": int(cap + freed - pop.cache_size),
                             "cand_audited_hits": locals().get("n_aud_q", 0), "n_new": len(new),
                             "n_scoring_queries": int(len(sq)), "scoring_weight": int(np.sum(sw)),
-                            "t": t, "rho": rho, "added": len(pop.selected), "evicted": len(victims), "aux": aux,
+                            "t": t, "realized_prev": self._og_realized, "rho": rho, "added": len(pop.selected), "evicted": len(victims), "aux": aux,
                             "entries": len(cache.entries), "cached": cache.n_cached(), "shallow": len(cache.shallow)})
 
     # -- database events ---------------------------------------------------
@@ -1957,6 +2132,7 @@ class Sim:
                     self.lru_update(qb, serve, near, t, p_lru)
                     self.cal_stale = True
                 elif method == "ogreedy":
+                    self._bt = (np.asarray(qb), np.asarray(serve, bool), np.asarray(audit, bool), np.asarray(score))
                     self.ogreedy_update(qb, serve, near, t)
                     self.cal_stale = True
                 kind = self.detect(t)
@@ -1974,6 +2150,13 @@ class Sim:
                     self.try_rebuild(t)
                     last_check = t
                 self.calibrate(t)
+                if getattr(a, "og_dump", None) and self.cal:      # doc 9aw diagnostics: calibration composition
+                    cs_ = np.concatenate([c[1] for c in self.cal]); cw_ = np.concatenate([c[3] for c in self.cal])
+                    self.log[-1].update(cal_w=float(cw_.sum()), cal_fast_w=float(cw_[cs_ >= 1e8].sum()),
+                                        fast_served=int((score[serve] >= 1e8).sum()))
+                    Path(a.og_dump).mkdir(parents=True, exist_ok=True)
+                    np.savez(Path(a.og_dump) / f"s{t}.npz", ent_c=np.array(list(cache.entries), np.int64),
+                             ent_k=np.array(list(cache.entries.values()), np.int64))
             if (s - a.warmup) // a.batch % 10 == 0:
                 done = self.log[-1]
                 logger.info(f"{method} t={t}: served {done['served'] / done['n']:.3f} "
@@ -2128,6 +2311,21 @@ def make_parser():
     ap.add_argument("--og-cand-window", type=int, default=0,
                     help="--og-repop diagnostic: candidate window in requests apart from the scoring window (0: the same; "
                          "-1: the confidence rule's window)")
+    ap.add_argument("--og-score-src", choices=["window", "window-exact", "fresh"], default="window",
+                    help="--og-repop diagnostic (doc 9aw): scoring set = the window's labeled scoring side (window); every "
+                         "scoring-side request exactly labeled, weight 1 (window-exact); an independent exact sample of later "
+                         "requests (fresh: --og-fresh-w requests starting --og-fresh-gap after the batch)")
+    ap.add_argument("--og-fresh-gap", type=int, default=10000)
+    ap.add_argument("--og-fresh-w", type=int, default=10000)
+    ap.add_argument("--og-dump", default=None, help="diagnostics: dump each repopulation (cache, events, scoring set) here")
+    ap.add_argument("--og-evict-tiebreak", action=argparse.BooleanOptionalAction, default=False,
+                    help="marginal exchange: break ties in hit loss per freed vector by the freed vectors' weighted top-k "
+                         "coverage of the scoring requests (the add side's secondary key)")
+    ap.add_argument("--og-foresight", choices=["none", "add", "evict", "both"], default="none",
+                    help="legacy exchange, headroom diagnostic (doc 9aw): score candidates (add), incumbents (evict) or both by "
+                         "FUTURE served hits (next --og-foresight-w requests, real hit model at the current lambda)")
+    ap.add_argument("--og-foresight-w", type=int, default=2000)
+    ap.add_argument("--og-foresight-top", type=int, default=200)
     ap.add_argument("--og-freeze-after", type=int, default=0,
                     help="--og-repop diagnostic: no repopulation after this request (0: never frozen)")
     ap.add_argument("--og-cand-share", type=float, default=0.5,
