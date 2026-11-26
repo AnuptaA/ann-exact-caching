@@ -28,8 +28,6 @@ class CoreCache(Cache):
                  ball_ef=64, ball_scan_below=1000, repeat_fast=False, shell_code="sq", insert_ef=40, shell_range="minmax", serve_balls=0,
                  pq_dir=None):
         super().__init__(D, k, R, bits, budget, maintain=maintain)
-        if not np.all(self.D["present"]):
-            raise ValueError("CoreCache: database changes are not supported")
         if not maintain:
             raise ValueError("CoreCache: frozen (unmaintained) balls are not supported")
         from simulations.approximate_hits.cachecore import Core
@@ -79,6 +77,7 @@ class CoreCache(Cache):
         self.last_fast = None
         self.qlo = self.qhi = None           # fixed quantization range of the shell sample
         self._holders = {}                   # vector id -> set of entry centers (LRU use marks)
+        self._parts = {}                     # entry center -> (ball ids, sample ids) as added to the core (database changes, doc 9aw)
         self._core_p = None                  # sampling rate the core's samples were built with
         self._scope_set = None
 
@@ -98,13 +97,17 @@ class CoreCache(Cache):
 
     def _entry_parts(self, c):
         ball, shell = self._ball_shell(int(c))
+        pres = self.D["present"]
         ball = ball[ball >= 0]
+        ball = ball[pres[ball]]                    # only vectors in the database now (inserts join, deletes leave)
         shell = shell[shell >= 0]
+        shell = shell[pres[shell]]
         shell = shell[self.D["draw"][shell] < self.p] if (self.qlo is not None or self.bits >= 32 or self.shell_code == "pq") else shell[:0]
         return ball.astype(np.int64), shell.astype(np.int64)
 
     def _core_add(self, c):
         ball, samp = self._entry_parts(c)
+        self._parts[int(c)] = (ball, samp)
         sv = (np.zeros((0, self.dim), np.float32) if self.shell_code == "pq"
               else np.asarray(self._db[samp], np.float32) if self.shell_code == "rabitq"
               else self._quantize(self._db[samp]))
@@ -129,13 +132,11 @@ class CoreCache(Cache):
         np.add.at(self._count, ball, 1)
 
     def _core_remove(self, c):
+        ball, samp = self._parts.pop(int(c))        # exactly what was added (the database may have changed since)
         if hasattr(self, "_samp_count"):
-            _, samp = self._entry_parts(c)
             if len(samp):
                 su = np.unique(samp)
                 self._samp_count[su] = np.maximum(self._samp_count[su] - 1, 0)
-        ball, _ = self._ball_shell(int(c))
-        ball = ball[ball >= 0].astype(np.int64)
         np.subtract.at(self._count, ball, 1)
         for v in ball.tolist():
             h = self._holders.get(v)
@@ -171,6 +172,25 @@ class CoreCache(Cache):
             self.core.set_rabitq(list(map(float, self._rq_c)), np.ascontiguousarray(P.T, dtype=np.float32))
         else:   # packed 4-bit codes in the core (identical counts; doc 9ai); other widths stay float32
             self.core.set_quantizer(list(map(float, self.qlo)), list(map(float, self.qhi)), int(self.bits))
+
+    def data_changed(self, ids=None):
+        """Inserts / deletes (doc 9aw): the entries whose ranking prefix (ball + shell) holds a changed vector are removed from the
+        core and added again, so a ball keeps exactly the present vectors inside its radius (inserts join, deletes leave) and the
+        graph, refcounts and samples follow. ids: the changed vector ids (None: every entry)."""
+        super().data_changed()
+        if not self.entries:
+            return
+        if ids is None:
+            todo = list(self.entries)
+        else:
+            hit = np.zeros(self.n_db, dtype=bool)
+            hit[np.asarray(ids, dtype=np.int64)] = True
+            todo = [c for c in self.entries if hit[self.D["rank"][c][:self.geo[c][1]]].any()]
+        for c in todo:
+            self._core_remove(c)
+        for c in todo:
+            self._core_add(c)
+        self.n_data_refresh = getattr(self, "n_data_refresh", 0) + len(todo)
 
     def _resync_samples(self):
         """p changed after the first fill (database changes, shadow rebuilds): every entry's sampled shell changes."""

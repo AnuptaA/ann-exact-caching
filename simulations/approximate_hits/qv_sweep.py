@@ -20,6 +20,10 @@ RES = REPO / "simulations/approximate_hits/results/qvcache_real"
 
 
 def run(w, b, name, extra):
+    return _run(w, b, name, extra)
+
+
+def _run(w, b, name, extra):
     out = RES / w / f"b{b}" / "runs"
     if (out / f"{name}.json").exists():
         return
@@ -61,6 +65,8 @@ def main():
     ap.add_argument("--pca", type=int, nargs="*", default=[16])
     ap.add_argument("--buckets", type=int, nargs="*", default=[8])
     ap.add_argument("--summary", action="store_true")
+    ap.add_argument("--max-queries", type=int, default=0, help="stage 1: a prefix of the stream (the run names get a _q<N> suffix)")
+    ap.add_argument("--settle-ms", type=float, default=10.0)
     a = ap.parse_args()
     if a.summary:
         return summary(a.cells)
@@ -68,7 +74,12 @@ def main():
     for c in a.cells:
         w, b = c.split(":")
         for D, m, p, dims, bk in itertools.product(a.D, a.mini, a.p, a.pca, a.buckets):
-            jobs.append((w, b, tag(D, m, p, dims, bk), ["--D", str(D), "--mini", str(m), "--p", str(p), "--pca-dim", str(dims), "--buckets", str(bk)]))
+            extra = ["--D", str(D), "--mini", str(m), "--p", str(p), "--pca-dim", str(dims), "--buckets", str(bk), "--settle-ms", str(a.settle_ms)]
+            name = tag(D, m, p, dims, bk)
+            if a.max_queries:
+                extra += ["--max-queries", str(a.max_queries)]
+                name += f"_q{a.max_queries}"
+            jobs.append((w, b, name, extra))
     with ThreadPoolExecutor(a.workers) as ex:
         list(ex.map(lambda j: run(*j), jobs))
     summary(a.cells)

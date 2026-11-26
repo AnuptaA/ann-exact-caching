@@ -248,7 +248,7 @@ class Cache:
         for c in [c for c in self.entries if c not in entries]:
             self.remove(c)
 
-    def data_changed(self):
+    def data_changed(self, ids=None):
         """The database changed (inserts / deletes): recompute membership."""
         self._members_dirty = self._dirty = True
 
@@ -1910,7 +1910,7 @@ class Sim:
         self.cost["center_checks"] += n_ins * len(self.cache.entries)
         if self.maintained:
             self.cost["label_updates"] += n_ins * sum(len(c[4]) for c in self.cal)
-        self.cache.data_changed()
+        self.cache.data_changed(ids)
         if self.a.method != "lru" and self.cache.memory() > self.M:
             self.cache.set_p_to_fill()
         self.cal_stale = True
@@ -2369,15 +2369,15 @@ def make_parser():
     # doc 9av (11-24, Jialin): continuous greedy scores candidates and incumbents the same way, on the same queries. These three
     # are the default; --no-og-marginal --no-og-score-all --no-og-cand-audits give the earlier algorithm (candidates scored on
     # past misses only, incumbents by attributed credit x oracle-to-served scale, candidates from misses only)
-    ap.add_argument("--og-marginal", action=argparse.BooleanOptionalAction, default=True,
+    ap.add_argument("--og-marginal", action=argparse.BooleanOptionalAction, default=False,
                     help="ogreedy: value incumbents by their marginal loss (oracle hits lost if evicted, per freed vector) on the same "
                          "scoring population and with the same measure as a candidate's marginal gain per new vector")
-    ap.add_argument("--og-score-all", action=argparse.BooleanOptionalAction, default=True,
+    ap.add_argument("--og-score-all", action=argparse.BooleanOptionalAction, default=False,
                     help="ogreedy: score on the labeled queries of the earlier batches (those 1,000-21,000 requests back): misses "
                          "(weight 1) and audited hits (weight 1 / audit rate), instead of misses only")
     ap.add_argument("--og-cand-audits", action=argparse.BooleanOptionalAction, default=True,
                     help="ogreedy: candidates from the last batch's misses and audited hits (their search already ran)")
-    ap.add_argument("--og-repop", choices=["exchange", "rebuild", "patch"], default="patch",
+    ap.add_argument("--og-repop", choices=["exchange", "rebuild", "patch"], default="exchange",
                     help="ogreedy (doc 9aw): exchange = the per-batch exchange of the last batch's candidates scored on the "
                          "1K-21K window; rebuild = reselect the whole cache from empty each batch on an adaptive window, "
                          "random candidate / scoring split; patch = same window and split, local gain / loss exchange from "
@@ -2407,7 +2407,7 @@ def make_parser():
                          "batch; hold = serve nothing for one batch, then calibrate on the post-alarm labels")
     ap.add_argument("--og-every", type=int, default=0,
                     help="exchange only every this many requests (0: every batch), on a random candidate / scoring split of the window")
-    ap.add_argument("--og-credit-mode", choices=["full", "split", "prop"], default="full",
+    ap.add_argument("--og-credit-mode", choices=["full", "split", "prop"], default="split",
                     help="legacy exchange (--no-og-marginal): an entry's served credit counts every served answer vector it holds "
                          "in full (full), the vector's credit is divided equally among the entries holding it (split), or each served hit's "
                          "credit is divided among the entries by how many of its answer vectors each holds (prop)")
