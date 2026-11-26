@@ -109,7 +109,18 @@ def main():
             got = np.asarray(tags, np.int64) - 1            # QVCache returns tags with a +1 offset
             ret[i] = len(set(got.tolist()) & set(np.asarray(top[r][:k], np.int64).tolist())) / k
         elif a.settle_ms:
-            time.sleep(a.settle_ms / 1000.0)
+            # wait for the asynchronous insert of this miss: until the cache's vector count has changed and been still for 2 ms,
+            # at most --settle-ms (misses whose vectors are all cached never change it)
+            n0 = cache.get_number_of_vectors_in_memory_index()
+            t_end = time.time() + a.settle_ms / 1000.0
+            last, t_last, changed = n0, time.time(), False
+            while time.time() < t_end:
+                time.sleep(0.0005)
+                n1 = cache.get_number_of_vectors_in_memory_index()
+                if n1 != last:
+                    last, t_last, changed = n1, time.time(), True
+                elif changed and time.time() - t_last > 0.002:
+                    break
         if i % 5000 == 0:
             print(f"{i} hits {hits[:i + 1].mean():.3f} {time.time() - t0:.0f}s vectors {cache.get_number_of_vectors_in_memory_index()}", flush=True)
     w = int(cell["warmup"])
@@ -121,7 +132,9 @@ def main():
                hit_rate_all=float(hits.mean()))
     Path(a.out).write_text(json.dumps(res))
     np.savez_compressed(Path(a.out).with_suffix(".perq.npz"), hits=hits, ret=ret)
-    print(json.dumps(res))
+    print(json.dumps(res), flush=True)
+    import os
+    os._exit(0)            # the cache's worker threads can hang the interpreter's shutdown (containers that never exited)
 
 
 if __name__ == "__main__":
