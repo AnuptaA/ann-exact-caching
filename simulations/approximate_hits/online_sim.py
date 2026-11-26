@@ -550,6 +550,24 @@ class Sim:
         self.reset_detection()
         self.window = []            # (query, served, audited, audit rate), since the last alarm
 
+    def _og_alarm(self, t):
+        """doc 9aw: an alarm in continuous greedy. Calibration and patching use only the requests of the recent block (the
+        last --drift-queries, the ones the test saw) and later; lambda is held (audit mode: every hit audited for one batch) or
+        nothing is served for one batch (hold mode), then lambda is calibrated on the post-alarm labels."""
+        a = self.a
+        ws = t - a.drift_queries
+        self.win_start = ws
+        self.cal = [c for c in self.cal if c[0] > ws]
+        self.ref = [r for r in self.ref if r[0] > ws]
+        self.audits = [r for r in self.audits if r[0] > ws]
+        self.n_checks = 0
+        if getattr(a, "alarm_mode", "audit") == "hold":
+            self.hold_until = t + a.batch
+        else:
+            self.defer_cal_until = t + a.batch
+        if getattr(a, "og_every", 0) and self.ref:
+            self.ref_sample = np.concatenate([r[1] for r in self.ref])[-a.drift_queries:]    # post-alarm scores, same cache until the next patch
+
     def reset_detection(self):
         """Start calibration and the drift tests afresh (after an alarm or a
         rebuild): only labels arriving from now on are used."""
@@ -571,7 +589,7 @@ class Sim:
     def calibrate(self, t):
         """lambda from the labeled queries of the last --cal-span queries since
         the last reset (weighted normal bound, fixed order)."""
-        lo = t - self.a.cal_span
+        lo = max(t - self.a.cal_span, getattr(self, "win_start", 0))      # doc 9aw: after an alarm only newer labels
         self.cal = [c for c in self.cal if c[0] > lo]
         self.ref = [r for r in self.ref if r[0] > lo]
         self.audits = [r for r in self.audits if r[0] > lo]
@@ -579,6 +597,8 @@ class Sim:
             self.lam = None
             return
         self.since_refresh += 1
+        if t < getattr(self, "defer_cal_until", -1):      # alarm, audit mode: lambda stays while every hit is audited
+            return
         every = getattr(self.a, "maintain_every", 1)
         if self.maintained and self.cal_stale and (self.since_refresh >= every
                                                    or self.cal_stale == "now"):
@@ -734,6 +754,10 @@ class Sim:
             return "retention"
         allsc = np.concatenate([r[1] for r in self.ref]) if self.ref else np.empty(0)
         recent, base = allsc[-a.drift_queries:], allsc[:-a.drift_queries]
+        if getattr(a, "og_every", 0) and getattr(self, "ref_sample", None) is not None:
+            if getattr(self, "_patched_at", None) == t:       # the batch was scored by the cache before this patch
+                return None
+            base = self.ref_sample
         if len(recent) < a.drift_queries or len(base) < a.min_ref:
             return None
         if "score" in tests:
@@ -1323,6 +1347,23 @@ class Sim:
                     "entries": len(after_e), "cached": int(len(after_v)), "memory": float(mem)})
         self.og_log.append(rec)
 
+    def _credit_prop(self, rows):
+        """doc 9aw: per-hit proportional credit. Each served hit carries credit (its answer vectors held by some entry) / k, divided
+        among the entries holding any of its answer vectors in proportion to how many of those vectors each holds."""
+        H, k, cred = self.cache._holders, self.k, {}
+        for row in np.asarray(rows):
+            cnt, covered = {}, 0
+            for v in row.tolist():
+                h = H.get(v)
+                if h:
+                    covered += 1
+                    for c in h:
+                        cnt[c] = cnt.get(c, 0) + 1
+            tot = sum(cnt.values())
+            for c, n in cnt.items():
+                cred[c] = cred.get(c, 0.0) + (covered / k) * n / tot
+        return cred
+
     def _ogreedy_step(self, qb, serve, near, t):
         """Continuous utility-driven maintenance (doc 9ac). After each batch:
           scoring set   the misses of the last --og-span requests BEFORE this batch (fully
@@ -1363,7 +1404,12 @@ class Sim:
             sw_ = (sw0 >= self.lam) if self.lam is not None else np.zeros(len(w), bool)
             hv0 = np.bincount(np.asarray(nw[sw_]).ravel(), minlength=cache.n_db) if sw_.any() else None
             cred0 = {}
-            if hv0 is not None:
+            if hv0 is not None and getattr(a, "og_credit_mode", "full") == "prop":
+                cred0 = self._credit_prop(np.asarray(nw[sw_]))
+            elif hv0 is not None:
+                cache._update_members()
+                if getattr(a, "og_credit_mode", "full") == "split":      # a served vector's credit is shared by the entries holding it
+                    hv0 = hv0 / np.maximum(cache._count, 1)
                 for c in cache.entries:
                     v = hv0[cache.members(c)].sum()
                     if v:
@@ -1377,25 +1423,48 @@ class Sim:
         # credits of this batch
         hv = np.bincount(np.asarray(near[own]).ravel(), minlength=cache.n_db) if own.any() else None
         cred = {}
-        if hv is not None:
+        if hv is not None and getattr(a, "og_credit_mode", "full") == "prop":
+            cred = self._credit_prop(np.asarray(near[own]))
+        elif hv is not None:
+            cache._update_members()
+            if getattr(a, "og_credit_mode", "full") == "split":          # doc 9aw: split credit among the holders
+                hv = hv / np.maximum(cache._count, 1)
             for c in cache.entries:
                 v = hv[cache.members(c)].sum()
                 if v:
                     cred[c] = v / k
         self.og_credit.append((t, cred))
-        self.og_credit = [x for x in self.og_credit if x[0] > t - span]
+        lo_ = max(t - span, getattr(self, "win_start", 0))          # after an alarm: the post-alarm window only
+        self.og_credit = [x for x in self.og_credit if x[0] > lo_]
         miss = qb[~serve]
         if a.og_split:
             miss = miss[og_build_half(miss)]
-        self.og_miss = [x for x in self.og_miss if x[0] > t - span]
+        self.og_miss = [x for x in self.og_miss if x[0] > lo_]
         past = [x[1] for x in self.og_miss]        # misses of earlier batches only
         self.og_miss.append((t, miss))
+        aud_q = np.empty(0, dtype=miss.dtype)
         if getattr(a, "og_cand_audits", False) and self.cal and self.cal[-1][0] == t:
             # doc 9av: audited hits already paid a full search in the background, so their deep lists are free candidates
             c_ = self.cal[-1]
             aud_q = np.asarray(c_[4])[np.asarray(c_[3]) > 1.0]
             n_aud_q = int(len(np.unique(aud_q)))
             miss = np.r_[miss, aud_q].astype(miss.dtype)
+        every = getattr(a, "og_every", 0)
+        if every:
+            # doc 9aw: patch every --og-every requests, not every batch. The batches in between only keep the credits and the
+            # window's misses / audited hits. At a patch the window's labeled requests (misses, audited hits) are split at
+            # random: one half proposes candidates, the other half's misses score them (nothing is earlier than the window).
+            self.og_aud = [x for x in getattr(self, "og_aud", []) if x[0] > lo_] + [(t, aud_q)]
+            if (t - a.warmup) % every != 0:
+                return
+            if not hasattr(self, "og_rng_cad"):
+                self.og_rng_cad = np.random.default_rng(a.seed + 19)
+            Mq = np.concatenate([x[1] for x in self.og_miss])
+            Aq = np.concatenate([x[1] for x in self.og_aud])
+            ms = self.og_rng_cad.random(len(Mq)) < 0.5
+            as_ = self.og_rng_cad.random(len(Aq)) < 0.5
+            miss = np.r_[Mq[ms], Aq[as_]].astype(Mq.dtype)
+            past = [Mq[~ms]]
         new = [int(q) for q in np.unique(miss) if int(q) not in cache.entries]
         # doc 9aq: which misses get the deep top-R search (candidates). The other misses still score candidates
         # (their answers are labeled); only their deep lists are not fetched.
@@ -1477,8 +1546,8 @@ class Sim:
         # estimated from the LABELED requests (misses, weight 1; audited hits, weight 1 / audit
         # rate), never from unaudited hits' retention (a first version used every request's
         # retention from the log: unavailable to a real cache)
-        recent = [b for b in self.log if b["t"] > t - span]
-        labs = [c for c in self.cal if c[0] > t - span]
+        recent = [b for b in self.log if b["t"] > lo_]
+        labs = [c for c in self.cal if c[0] > lo_]
         ins = getattr(self, "insample", None) or {}
         n0 = ins.get("n_score", 0)
         n_req = sum(b["n"] for b in recent)
@@ -1803,6 +1872,15 @@ class Sim:
                 if v in cache.entries:
                     cache.remove(v)
                     mem = cache.memory()
+        if every:
+            self._patched_at = t
+            lo2 = max(t - every, getattr(self, "win_start", 0))
+            pool = np.asarray(self.stream[max(lo2, 0):t], dtype=np.int64)
+            if len(pool):
+                if not hasattr(self, "og_rng_ref"):
+                    self.og_rng_ref = np.random.default_rng(a.seed + 23)
+                pick = self.og_rng_ref.choice(pool, min(a.min_ref, len(pool)), replace=False)
+                self.ref_sample = cache.scores(pick, self.model)[0]
         self.og_log.append({**locals().get("diag0", {}), "free_vectors": int(cap + freed - pop.cache_size),
                             "cand_audited_hits": locals().get("n_aud_q", 0), "n_new": len(new),
                             "n_scoring_queries": int(len(sq)), "scoring_weight": int(np.sum(sw)),
@@ -2021,6 +2099,8 @@ class Sim:
                     sc, Xs, ns = cache.scores(qs, self.model)
                     sv = (sc >= self.lam if self.lam is not None and cache.n_cached() >= self.k
                           else np.zeros(len(qs), bool))
+                    if s < getattr(self, "hold_until", 0):          # alarm, zero-risk mode: serve nothing until calibrated
+                        sv = np.zeros(len(qs), bool)
                     if self.mini is not None:
                         # doc 9as: exact repeats in the mini cache are served its stored backend answer, outside the
                         # hit model; they count as hits at every cutoff (FAST_SCORE), as the main cache's fast path.
@@ -2102,7 +2182,8 @@ class Sim:
                              # cumulative vectors read for the cache (ball members; shell samples, core only), doc 9as
                              "fetched": int(cache.vectors_fetched), "samp_fetched": int(getattr(cache, "samp_fetched", 0)),
                              "samp_new": int(getattr(cache, "samp_new", 0)),
-                             "events": n_ev, "audit_rate": rate})
+                             "events": n_ev, "audit_rate": rate,
+                             "held": bool(s < getattr(self, "hold_until", 0))})
             if getattr(a, "pool_stats", False):
                 self.log[-1].update({f"pool_{k_}": v_ for k_, v_ in self._pool.items()})
             if "initial" in self.D:
@@ -2138,7 +2219,10 @@ class Sim:
                 kind = self.detect(t)
                 if kind:
                     self.events.append({"t": t, "event": "alarm", "kind": kind})
-                    self.reset_detection()
+                    if method == "ogreedy":
+                        self._og_alarm(t)
+                    else:
+                        self.reset_detection()
                     self.window = []
                     last_alarm = last_check = t
                     pending = [t + d for d in a.alarm_checks]
@@ -2318,6 +2402,15 @@ def make_parser():
     ap.add_argument("--og-fresh-gap", type=int, default=10000)
     ap.add_argument("--og-fresh-w", type=int, default=10000)
     ap.add_argument("--og-dump", default=None, help="diagnostics: dump each repopulation (cache, events, scoring set) here")
+    ap.add_argument("--alarm-mode", choices=["audit", "hold"], default="audit",
+                    help="continuous greedy after an alarm (doc 9aw): audit = serve at the old lambda with every hit audited for one "
+                         "batch; hold = serve nothing for one batch, then calibrate on the post-alarm labels")
+    ap.add_argument("--og-every", type=int, default=0,
+                    help="exchange only every this many requests (0: every batch), on a random candidate / scoring split of the window")
+    ap.add_argument("--og-credit-mode", choices=["full", "split", "prop"], default="full",
+                    help="legacy exchange (--no-og-marginal): an entry's served credit counts every served answer vector it holds "
+                         "in full (full), the vector's credit is divided equally among the entries holding it (split), or each served hit's "
+                         "credit is divided among the entries by how many of its answer vectors each holds (prop)")
     ap.add_argument("--og-evict-tiebreak", action=argparse.BooleanOptionalAction, default=False,
                     help="marginal exchange: break ties in hit loss per freed vector by the freed vectors' weighted top-k "
                          "coverage of the scoring requests (the add side's secondary key)")
@@ -2362,7 +2455,7 @@ def make_parser():
                          "(greedy only; lru always recalibrates only)")
     ap.add_argument("--oracle-cal", action="store_true",
                     help="reference: every query is labeled for calibration at no cost")
-    ap.add_argument("--stream", choices=["random", "shift", "trace", "multishift"],
+    ap.add_argument("--stream", choices=["random", "shift", "trace", "multishift", "shiftA", "shiftB"],
                     default="shift")
     ap.add_argument("--data-change", choices=["none", "churn", "drift"], default="none",
                     help="database inserts / deletes (online_prepare_data.py)")
@@ -2532,6 +2625,14 @@ def main():
     args = make_parser().parse_args()
     K_LIMIT[0] = args.max_ball_k
     D, streams = load(args.prep, args)
+    if args.stream in ("shiftA", "shiftB"):       # doc 9aw: one phase of the shift stream alone (stationary oracle)
+        ph_ = streams["phase_shift"] if "phase_shift" in streams.files else streams["phase"]
+        sA = {k: streams[k] for k in streams.files}
+        sA[args.stream] = streams["shift"][ph_ == (0 if args.stream == "shiftA" else 1)]
+
+        class _S(dict):
+            files = property(lambda self_: list(self_.keys()))
+        streams = _S(sA)
     if args.warmup is None:         # from the FULL stream (--max-queries truncates it for the states)
         args.warmup = min(20000, len(streams[args.stream]) // 5)
     stream = streams[args.stream][:args.max_queries]
