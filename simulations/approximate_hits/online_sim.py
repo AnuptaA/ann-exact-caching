@@ -2278,6 +2278,11 @@ class Sim:
                              "backend_recall_sum": float(b_rec.sum()),
                              "ret_hist": np.bincount(np.rint(y * self.k).astype(int),
                                                      minlength=self.k + 1).tolist(),
+                             # 11-27: retention histogram of the served hits only, and the audited hits' retention sum (spread of
+                             # served retention, for sizing the debt budget)
+                             "served_ret_hist": np.bincount(np.rint(y[serve] * self.k).astype(int),
+                                                            minlength=self.k + 1).tolist(),
+                             "audited_retention_sum": float(y[audit].sum()),
                              "audited_served": int(audit.sum()),
                              "lambda": self.lam, "memory": cache.memory(),
                              "cached": cache.n_cached(), "entries": len(cache.entries),

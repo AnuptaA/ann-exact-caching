@@ -8,6 +8,7 @@ Commands are rebuilt from the recorded arguments of earlier runs (rerun_cmd.py),
   untimed    the same, seed 1, untimed
   data       data drift (informed updates), SPACEV / TriviaQA Zipf 0.6 at 1%: shell burst and gradual; benign targeted / outside
   steady     steady-state cost: the six final_check cells with the debt technique
+  oracle     the drift figure's oracle line (stationary stream of each phase's mix), current core
 
   python3 simulations/approximate_hits/debt_jobs.py timed|untimed|data|steady > /tmp/mx/debt_<group>.txt
 """
@@ -73,7 +74,17 @@ def steady():
             for w, b in cells]
 
 
+def oracle():
+    """the drift figure's oracle line (the same policy on a stationary stream of each phase's mix) with the current core"""
+    out = []
+    for w, _ in DRIFT:
+        for ph in ("A", "B"):
+            src = f"{RES}/drift_v4/{w}/oracle/or{ph}_s0/ogreedy.json"
+            out.append(line(src, f"{RES}/drift_v5/{w}/oracle/or{ph}_s0", []))
+    return out
+
+
 if __name__ == "__main__":
     g = sys.argv[1]
-    lines = {"timed": lambda: drift(True), "untimed": lambda: drift(False), "data": data, "steady": steady}[g]()
+    lines = {"timed": lambda: drift(True), "untimed": lambda: drift(False), "data": data, "steady": steady, "oracle": oracle}[g]()
     print("\n".join(lines))
