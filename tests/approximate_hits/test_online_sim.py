@@ -285,6 +285,31 @@ def test_apply_events_updates_presence_and_costs():
     assert sim.apply_events(20) == 3 and not D["present"][dele].any()
 
 
+def test_update_probe_counts_inserts_inside_outer_radius():
+    """The update-cost probe (11-27) times the real cache's search for affected entries: (insert, entry) pairs whose distance is
+    within the entry's outer radius (its R-th present vector), brute force; it must find exactly those pairs."""
+    D = _dyn_data()
+    ins = np.flatnonzero(~D["present"])[:25]
+    D["events"] = {"t": np.full(len(ins), 5), "id": ins, "insert": np.ones(len(ins), bool)}
+    sim = _sim(D, R=40, method="greedy")
+    for c in (0, 1, 2):
+        sim.cache.add(c, 10)
+    assert sim.apply_events(6) == len(ins)
+    r = sim._update_probe()
+    assert r["probe_inserts"] == len(ins) and r["probe_centers"] == 3
+    assert r["probe_s"] >= 0 and r["probe_cpu_s"] >= 0
+    lo = hi = 0
+    for c in (0, 1, 2):
+        ps = sim.cache.geo[c][1]
+        far = D["rank"][c][ps - 1]
+        r2 = ((D["q"][c] - D["db"][far]) ** 2).sum()
+        d2 = ((D["db"][ins] - D["q"][c]) ** 2).sum(axis=1)
+        lo += int((d2 <= r2 - 1e-4).sum())                # float32 rounding: pairs on the boundary may go either way
+        hi += int((d2 <= r2 + 1e-4).sum())
+    assert lo <= r["probe_pairs"] <= hi and hi > 0
+    assert sim._update_probe() == {}                     # consumed: one probe per batch of updates
+
+
 def test_retention_alarm_fires_only_on_low_retention():
     D = _data()
     sim = _sim(D, target=0.9)

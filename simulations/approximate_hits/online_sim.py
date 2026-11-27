@@ -915,9 +915,15 @@ class Sim:
             self._repop_step(qb, serve, near, t)
         else:
             import time as _t
-            _m0 = _t.perf_counter()
+            _m0, _mc0 = _t.perf_counter(), _t.process_time()
+            self._og_diag = (0.0, 0.0)
             self._ogreedy_step(qb, serve, near, t)
-            self.cost.setdefault("maint", []).append({"t": int(t), "repop_s": _t.perf_counter() - _m0})     # 11-26: maintenance wall time
+            # 11-26: maintenance wall time (repop_s); 11-27: also CPU seconds of the process (repop_cpu_s: immune to SIGSTOP pauses by
+            # quiet_tp.sh, counts every BLAS thread), and the share of both spent on the logged-only oracle diagnostic (diag_*), which
+            # a real cache would not run: cache work = repop - diag
+            self.cost.setdefault("maint", []).append({"t": int(t), "repop_s": _t.perf_counter() - _m0,
+                                                      "repop_cpu_s": _t.process_time() - _mc0,
+                                                      "diag_s": self._og_diag[0], "diag_cpu_s": self._og_diag[1]})
         if getattr(self.a, "og_recent_share", 0.0) > 0:
             self._recent_step(qb, serve, t)
 
@@ -1423,12 +1429,15 @@ class Sim:
         # oracle hit rate of the cache in force during this batch, on the batch's labeled requests (misses weight 1, audited
         # hits 1 / rate): what the cache could answer at the target, whether or not the hit model serves it (logged, doc 9aw)
         realized = None
+        import time as _t
+        _d0, _dc0 = _t.perf_counter(), _t.process_time()      # 11-27: this diagnostic is not cache work; its time is logged apart
         _lab = self.cal[-1] if (self.cal and self.cal[-1][0] == t) else None
         if _lab is not None and len(_lab[4]):
             cache.prepare()
             realized = oracle_hits(cache, np.asarray(_lab[4], dtype=np.int64),
                                    np.rint(np.asarray(_lab[3]) * 100).astype(np.int64), k, self.T) / 100.0 / len(qb)
         self._og_realized = realized
+        self._og_diag = (_t.perf_counter() - _d0, _t.process_time() - _dc0)
         if not getattr(self, "og_seeded", False):
             # seed both windows with the warm-up requests (all labeled), served by the warm-up cache
             # and cutoff: otherwise the first batches would see ~1,000 requests of credit and evict
@@ -1991,6 +2000,7 @@ class Sim:
         pres = self.D["present"]
         pres[ids[ins]] = True
         pres[ids[~ins]] = False
+        self._last_ins = np.asarray(ids[ins], dtype=np.int64)      # 11-27: for the update-cost probe (_update_probe)
         self.ev_i = j
         n_ins = int(ins.sum())
         self.cost["center_checks"] += n_ins * len(self.cache.entries)
@@ -2017,6 +2027,37 @@ class Sim:
                 self.cache.set_p_to_fill()
         self.cal_stale = True
         return j - sl.start
+
+    def _update_probe(self, chunk=8192):
+        """11-27: what finding the affected entries costs a real cache. The simulator finds them by looking the changed ids up in each
+        entry's precomputed ranking (data_changed), which a real cache cannot do. A real cache computes the distance from every
+        inserted vector to every entry's center and compares it with the entry's outer radius (its R-th present vector: the edge of
+        its shell). This times exactly that, brute force in chunks, with the vectors already in memory (an insert arrives with its
+        vector; loading them from the simulator's memmap is not timed). Deletes need no distances (an id -> entries map), so they are
+        not probed. Returns wall and CPU seconds and the (insert, entry) pairs found inside an outer radius."""
+        ins = getattr(self, "_last_ins", None)
+        cache = self.cache
+        if ins is None or not len(ins) or not cache.entries or not hasattr(cache, "geo"):
+            return {}
+        import time as _t
+        cs = np.fromiter(cache.entries.keys(), dtype=np.int64, count=len(cache.entries))
+        C = np.ascontiguousarray(np.asarray(self.D["q"][cs], np.float32))
+        c_sq = (C * C).sum(axis=1)
+        last = np.array([self.D["rank"][c][max(cache.geo[c][1], 1) - 1] for c in cs.tolist()], dtype=np.int64)
+        V = np.asarray(self.D["db"][last], np.float32)
+        r2 = ((C - V) ** 2).sum(axis=1)          # entry metadata (one float each), kept by a real cache; not timed
+        wall = cpu = 0.0
+        pairs = 0
+        for lo in range(0, len(ins), chunk):
+            X = np.ascontiguousarray(np.asarray(self.D["db"][ins[lo:lo + chunk]], np.float32))
+            w0, c0 = _t.perf_counter(), _t.process_time()
+            d = sq_dist(X, C, c_sq)
+            pairs += int((d <= r2[None, :]).sum())
+            wall += _t.perf_counter() - w0
+            cpu += _t.process_time() - c0
+        self._last_ins = None
+        return {"probe_s": wall, "probe_cpu_s": cpu, "probe_inserts": int(len(ins)), "probe_centers": int(len(cs)),
+                "probe_pairs": pairs}
 
     # -- main loop ---------------------------------------------------------
 
@@ -2155,10 +2196,13 @@ class Sim:
             qb = self.stream[s:s + a.batch]
             t = s + len(qb)
             import time as _t
-            _u0 = _t.perf_counter()
+            _u0, _uc0 = _t.perf_counter(), _t.process_time()
             n_ev = self.apply_events(s)
             if n_ev:            # 11-26: cost of applying database updates (presence, cache upkeep), per batch with events
-                self.cost.setdefault("updates", []).append({"t": int(t), "events": int(n_ev), "s": _t.perf_counter() - _u0})
+                rec = {"t": int(t), "events": int(n_ev), "s": _t.perf_counter() - _u0, "cpu_s": _t.process_time() - _uc0}
+                if getattr(a, "update_probe", True):
+                    rec.update(self._update_probe())
+                self.cost.setdefault("updates", []).append(rec)
             reset_frac = getattr(a, "reset_on_change", 0)
             if reset_frac and n_ev >= reset_frac * len(self.D["db"]):
                 # a known large change: calibrate only on labels from now on
@@ -2395,9 +2439,10 @@ class Sim:
                     self.try_rebuild(t)
                     last_check = t
                 import time as _t
-                _c0 = _t.perf_counter()
+                _c0, _cc0 = _t.perf_counter(), _t.process_time()
                 self.calibrate(t)
                 self.cost.setdefault("calib_s", []).append(_t.perf_counter() - _c0)
+                self.cost.setdefault("calib_cpu_s", []).append(_t.process_time() - _cc0)      # 11-27: CPU seconds (immune to pauses)
                 if getattr(a, "og_dump", None) and self.cal:      # doc 9aw diagnostics: calibration composition
                     cs_ = np.concatenate([c[1] for c in self.cal]); cw_ = np.concatenate([c[3] for c in self.cal])
                     self.log[-1].update(cal_w=float(cw_.sum()), cal_fast_w=float(cw_[cs_ >= 1e8].sum()),
@@ -2665,6 +2710,9 @@ def make_parser():
                          "before the cache stops serving, recalibrates on fresh queries and restarts (0 = off)")
     ap.add_argument("--debt-max-aim", type=float, default=0.99,
                     help="debt technique: the retention target calibration aims at when the debt reaches the budget")
+    ap.add_argument("--update-probe", action=argparse.BooleanOptionalAction, default=True,
+                    help="11-27: per batch with inserts, time the real cache's search for affected entries (distance from every "
+                         "inserted vector to every entry center, brute force; cost['updates'] probe_*). Timing only, no effect on results")
     ap.add_argument("--freeze-lambda-at", type=int, default=0,
                     help="reference runs: stop recalibrating lambda after this request (0 = never)")
     ap.add_argument("--audit-target", type=int, default=30,
