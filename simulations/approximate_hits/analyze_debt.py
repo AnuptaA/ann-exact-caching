@@ -9,7 +9,10 @@ Per run:
   shortfall         sum over batches of (0.9 - batch retention) x hits, where positive: hits' worth of missing retention, in "hits"
                     (100 hits at 0.8 = 10)
   stops / held      batches the cache served nothing (debt reached the budget, or a hold)
-  max debt          largest debt reached (budget 60)
+  max debt          largest debt reached (budget 60), as the technique measured it from audits
+  true debt         the same running total from every hit's true retention (batch granularity, reset at a held batch): what the
+                    promise "between two stops, total damage <= budget" is about; for runs without the technique, what it would
+                    have been
 
   python3 simulations/approximate_hits/analyze_debt.py drift|data|steady
 """
@@ -48,14 +51,22 @@ def stats(t, n, s, rs, held, debt, m=None):
     ret_b = np.where(s > 0, rs / np.maximum(s, 1), np.nan)
     ok = m & (s >= 20)
     short = np.clip(T - ret_b, 0, None) * s
+    # true debt: the same running total the debt technique estimates from audits, from every hit's true retention, at batch
+    # granularity: D = max(0, D + sum over the batch's hits of (T - retention)); its largest value
+    d_, dmax = 0.0, 0.0
+    for i in np.flatnonzero(m):
+        d_ = max(0.0, d_ + T * s[i] - rs[i])
+        dmax = max(dmax, d_)
+        if held[i]:
+            d_ = 0.0
     return {"hit": S / max(N, 1), "ret": rs[m].sum() / max(S, 1), "low": int((ok & (ret_b < T)).sum()),
             "low85": int((ok & (ret_b < 0.85)).sum()), "short": float(np.nansum(short[ok])), "held": int((m & held).sum()),
-            "max_debt": float(debt[m].max()) if m.any() else 0.0, "batches": int(m.sum())}
+            "max_debt": float(debt[m].max()) if m.any() else 0.0, "true_debt": dmax, "batches": int(m.sum())}
 
 
 def fmt(x):
     return (f"hit {100 * x['hit']:5.1f}%  ret {x['ret']:.3f}  low {x['low']:2d} (<.85: {x['low85']:2d})  short {x['short']:6.1f}  "
-            f"held {x['held']:2d}  maxdebt {x['max_debt']:5.1f}")
+            f"held {x['held']:2d}  maxdebt {x['max_debt']:5.1f}  truedebt {x['true_debt']:6.1f}")
 
 
 def phases(w, st, t):
