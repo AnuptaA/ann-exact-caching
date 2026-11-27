@@ -26,10 +26,13 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 RES = Path("simulations/approximate_hits/results")
-TIMED = RES / "drift_v5_timed"
+import os as _os
+# 11-27: the current design's runs (age-aware credit): drift_v6_timed none / debt; DRIFT_ROOT=drift_v5_timed for the earlier ones
+TIMED = RES / _os.environ.get("DRIFT_ROOT", "drift_v6_timed")
 BASE = RES / "drift_base"
-OURS = [("none", "ours, recalibration only", "#7F7F7F", "-", 1.2), ("debt", "ours, debt technique", "#D55E00", "-", 2.0),
-        ("hold", "ours, score alarm + hold", "#CC79A7", "--", 1.2)]
+OURS = ([("none", "ours, recalibration only", "#7F7F7F", "-", 1.2), ("debt", "ours, debt technique", "#D55E00", "-", 2.0),
+         ("hold", "ours, score alarm + hold", "#CC79A7", "--", 1.2)] if TIMED.name == "drift_v5_timed" else
+        [("none", "ours, recalibration only", "#7F7F7F", "-", 1.2), ("debt", "ours + debt technique", "#D55E00", "-", 2.0)])
 BASELINES = [("aker", "Aker (adaptive thresholds)", "#0072B2", "-"), ("prox", "Proximity+", "#56B4E9", "-"),
              ("qvcache", "QVCache (official)", "#009E73", "-")]
 CELLS = [("spacev-aker-0.6", "multishift", "SPACEV Zipf 0.6 (multishift)"), ("triviaqa-ip-0.6", "shift", "TriviaQA Zipf 0.6 (shift)"),
@@ -101,13 +104,15 @@ def baseline(w, st, mode, back_ms):
 
 
 def oracle(w, ph):
-    for top in ("drift_v5", "drift_v4"):
+    """the oracle run (stationary stream of the phase's mix, its own warm-up): (t, hit rate per batch), or None"""
+    order = ("drift_v6", "drift_v5", "drift_v4") if TIMED.name != "drift_v5_timed" else ("drift_v5", "drift_v4")
+    for top in order:
         rs = [json.loads((Path(d) / "ogreedy.json").read_text()) for d in sorted(glob.glob(str(RES / top / w / "oracle" / f"or{ph}_s*")))
               if (Path(d) / "DONE").exists()]
         if rs:
             hit = np.mean([[b["served"] / b["n"] for b in r["log"]] for r in rs], axis=0)
             t = np.array([b["t"] for b in rs[0]["log"]])
-            return float(hit[t > t.max() - 15000].mean())
+            return t, hit
     return None
 
 
@@ -160,7 +165,15 @@ def main():
                 "B" if (st == "multishift" and p == 2) or (st == "shift" and p == 1) else None)
             o = oracle(w, key) if key else None
             if o is not None:
-                ax[0, c].hlines(100 * o, starts[p], starts[p + 1], color="black", lw=2, label="oracle ours (stationary)" if p == 0 else None)
+                # 11-27: the oracle's own trajectory, aligned so that both have seen the same number of the phase's queries
+                # (the oracle's first logged batch comes after its 20K-query warm-up on that mix)
+                to, ho = o
+                x = starts[p] + to
+                m = x <= starts[p + 1]
+                if m.any():
+                    first = not any(l.get_label().startswith("oracle") for l in ax[0, c].lines)
+                    ax[0, c].plot(x[m], 100 * ho[m], color="black", lw=1.6, ls="-",
+                                  label="oracle ours (fresh cache on this phase's mix, same queries seen)" if first else None)
         for k in range(4):
             for s0 in starts[1:-1]:
                 ax[k, c].axvline(s0, color="k", ls=":", lw=0.8)

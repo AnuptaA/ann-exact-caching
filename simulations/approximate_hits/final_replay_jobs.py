@@ -29,6 +29,17 @@ REPLAY = ("sh /tmp/mx/quiet_tp.sh env PYTHONPATH=. .venv-ann/bin/python simulati
           "--workload {w} {arms} --clients 16 --backend-procs 8 --n {n} --io-complete --k-deep {R} {extra} --out {out} > {log} 2>&1")
 N = 1000000          # every recorded query after the warm-up (--n caps it; 11-27: --n 20000 for a quick first version)
 TAG = "v2"
+# 11-27: index folders whose ann_sample_data.bin keeps 5,000 points (make_tp_index_dirs.py): the node cache is built in minutes instead
+# of about an hour per replay; same node count
+B_ = "simulations/approximate_hits/results/backends"
+TP_INDEX = {"spacev-aker-0.6": f"{B_}/spacev10m/diskann_tp5k", "spacev-aker-0.99": f"{B_}/spacev10m/diskann_tp5k",
+            "triviaqa-ip-0.6": f"{B_}/index_study/aker_tqa/index_tp5k", "triviaqa-ip-0.99": f"{B_}/index_study/aker_tqa/index_tp5k",
+            "medrag-ip-100k": f"{B_}/medrag-ip/diskann_tp5k", "rc-diffusiondb": f"{B_}/rc-diffusiondb/diskann_tp5k"}
+USE_TP = False
+
+
+def idx_opt(w):
+    return f"--index-dir {TP_INDEX[w]}" if USE_TP and w in TP_INDEX else ""
 
 
 def exists(f):
@@ -49,7 +60,7 @@ def final(ours_root, ours_sub="timed", ours2_sub=None):
             if exists(f):
                 arms.append(f"--arm {name}={f}")
         out = f"{T}/replay_{TAG}_{w}_b{b:g}.json"
-        print(f"[ -f {ours} ] && [ ! -f {out} ] && " + REPLAY.format(w=w, arms=" ".join(arms), R=R, extra="", out=out, n=N,
+        print(f"[ -f {ours} ] && [ ! -f {out} ] && " + REPLAY.format(w=w, arms=" ".join(arms), R=R, extra=idx_opt(w), out=out, n=N,
                                                                      log=f"/tmp/mx/replay_{TAG}_{w}_b{b:g}.log"))
 
 
@@ -67,7 +78,7 @@ def drift(root=f"{RES}/drift_v5_timed", variants=("none", "debt", "hold")):
             arms.append(f"--arm qvcache={qv}")
         out = f"{d}/replay.json"
         print(f"[ ! -f {out} ] && " + REPLAY.format(w=w, arms=" ".join(arms), R=R, out=out, log=f"/tmp/mx/replay_drift_{w}.log",
-                                                    extra=f"--stream-name {st} --per-batch 1000", n=N))
+                                                    extra=f"--stream-name {st} --per-batch 1000 {idx_opt(w)}", n=N))
 
 
 if __name__ == "__main__":
@@ -80,6 +91,7 @@ if __name__ == "__main__":
     ap.add_argument("--variants", nargs="+", default=["none", "debt", "hold"])
     ap.add_argument("--n", type=int, default=1000000, help="queries replayed per arm (11-27: 20000 for a quick first version)")
     ap.add_argument("--tag", default="v2", help="output name: results/throughput/replay_<tag>_<w>_b<b>.json")
+    ap.add_argument("--tp-index", action="store_true", help="use the 5,000-point-sample index folders (fast node-cache build)")
     a = ap.parse_args()
-    N, TAG = a.n, a.tag
+    N, TAG, USE_TP = a.n, a.tag, a.tp_index
     final(a.ours_root, a.ours_sub, a.ours2_sub) if a.group == "final" else drift(a.drift_root, a.variants)
