@@ -95,7 +95,12 @@ Status: DONE / RUNNING / TODO / LATER.
 6. **Steady-state cost of the debt technique:** DONE 11-27 (`final_check_debt` vs `final_check`, six cells, seed 0, stationary
    streams): hit rate -0.2 to -2.3 points (mean -1.3), retention +0.006 to +0.008, one needless stop in 6 x 80 batches (TriviaQA
    0.99 1%). Cause: single low-retention audited hits push the debt up by 20-37 within a batch (max debt 13-38 with budget 60), and
-   the rising aim tightens the next batch's threshold. Ablation without the rising aim: QUEUED (`debt_jobs.py flat`).
+   the rising aim tightens the next batch's threshold. Ablation without the rising aim (stop only, `debt_jobs.py flat`): DONE
+   except TriviaQA drift. Stop-only stops needlessly in the cells with a thin retention margin (MedRAG 0.1%: 2 stops, 74.4% vs
+   77.2% with the rising aim; SPACEV 0.99 1%: 3 stops, 53.4 vs 55.2; TriviaQA 0.99 1%: 4 stops, 57.2 vs 62.3) and is free elsewhere
+   (LAION 1%, SPACEV 0.6 1% / 10%: = no debt). On LAION drift it lets the true damage reach 65 (> the budget of 60: the promise is on
+   the audit-measured damage, max 44 there, and the true damage can exceed it by the sampling error) vs 37 with the rising aim.
+   So the rising aim earns its cost: fewer needless stops and true damage kept well under the budget.
 7. **MedRAG 100K vs 10K:** DONE (ours, QVCache, Aker; the difference is the rewording LLM, see Scope).
 8. **Postgres / pgvector latency and throughput** (as in the Aker paper): TODO. Aker's repo has docker scaffolding (PG 16.2 +
    pgvector 0.8.0, Aker-integrated images); QVCache has a pgvector backend. Arms: vanilla pgvector, Aker and Proximity+ (server
