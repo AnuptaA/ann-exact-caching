@@ -41,8 +41,8 @@ STYLE = {"aker_paper": ("Aker, paper default (a_T .25, a_L 1.1)", "#0072B2", "D"
          "aker": ("Aker (adaptive thresholds), tuned to the target", "#0072B2", "D", 1.6),
          "proximity": ("Proximity+ (fixed global threshold), tuned to the target", "#56B4E9", "v", 1.6),
          "qvcache": ("QVCache (official code, deterministic build), tuned to the target", "#009E73", "s", 1.6),
-         "ours_final": ("Ours (calibrated hit test, continuous greedy, final config)", "#E69F00", "*", 2.4),
-         "ours_cand": (_CAND_LABEL, "#D55E00", "o", 2.4)}
+         "ours_final": (_os0.environ.get("HEADLINE_OURS_LABEL", "Ours (calibrated hit test, continuous greedy, final config)"), "#D55E00", "o", 2.4),
+         "ours_cand": (_CAND_LABEL, "#E69F00", "*", 1.8)}
 JITTER = {"ours_final": 1.02, "ours_cand": 0.97, "ours": 1.0, "ours_drift": 1.04, "ours_online": 0.97, "lru": 0.93, "aker": 1.07, "proximity": 1.10, "qvcache": 1.14, "aker_paper": 1.07, "qvcache_paper": 1.14}     # x offsets (log axis)
 # (title, prep, stream, uses real Aker?)
 # 11-27: the chosen workloads only (Jialin, 11-26: TriviaQA, SPACEV, MedRAG, LAION-Prompts; Zipf 0.6 and 0.99 for TriviaQA and

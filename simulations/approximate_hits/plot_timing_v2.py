@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Timing figure, current design (11-27; results/latest/timing.png): mean latency per query against cache size, one panel per workload,
+"""Timing figure, current design (11-27; results/latest/timing.png): speedup in mean latency per query over DiskANN alone against
+cache size, one panel per workload,
 in front of the same tuned DiskANN (recall@10 0.95). Every system is composed the same way from its own timed run: latency of a query
 = its measured cache-path time + (if it is a miss) DiskANN's mean measured time for the workload.
 
@@ -26,7 +27,7 @@ PANELS = [("SPACEV, Zipf 0.6", "spacev-aker-0.6"), ("SPACEV, Zipf 0.99", "spacev
           ("TriviaQA, Zipf 0.99", "triviaqa-ip-0.99"), ("MedRAG-Zipf 100K", "medrag-ip-100k")]
 STYLE = {"ours": ("Ours (age-aware credit)", "#D55E00", "o", "-"), "ours_debt": ("Ours + debt technique", "#E69F00", "*", "-"),
          "aker": ("Aker (adaptive thresholds)", "#0072B2", "D", "-"), "prox": ("Proximity+", "#56B4E9", "v", "-"),
-         "qvcache": ("QVCache (official)", "#009E73", "s", "-"), "free": ("Ours if deciding and serving were free", "#D55E00", "", ":")}
+         "qvcache": ("QVCache (official)", "#009E73", "s", "-"), "free": ("Ours if deciding and serving were free: 1 / (1 - hit rate)", "#D55E00", "", ":")}
 
 
 def load(f):
@@ -83,29 +84,34 @@ def main():
             continue
         bs = sorted(d)
         back = d[bs[0]]["backend"]
-        ax.axhline(back, color="gray", ls="--", lw=1.2, label="DiskANN alone")
+        ax.axhline(1.0, color="gray", ls="--", lw=1.2, label="DiskANN alone (1x)")
         for key, (lab, col, mk, ls) in STYLE.items():
-            pts = [(b, d[b][key]["mean"]) for b in bs if key in d[b]]
+            pts = [(b, back / d[b][key]["mean"]) for b in bs if key in d[b]]
             if pts:
                 ax.plot([p[0] for p in pts], [p[1] for p in pts], color=col, marker=mk or None, ls=ls, lw=1.8 if key == "ours" else 1.3,
                         label=lab, ms=6)
         ax.set_xscale("log")
+        ax.set_yscale("log")
         ax.set_xticks(bs)
         ax.set_xticklabels([f"{100 * b:g}%" for b in bs], fontsize=8)
         ax.minorticks_off()
-        ymax = max([back] + [d[b][k]["mean"] for b in bs for k in STYLE if k in d[b]])
-        ax.set_ylim(0, ymax * 1.12)
+        ymax = max([1.0] + [back / d[b][k]["mean"] for b in bs for k in STYLE if k in d[b]])
+        ymin = min([1.0] + [back / d[b][k]["mean"] for b in bs for k in STYLE if k in d[b]])
+        ax.set_ylim(ymin * 0.9, ymax * 1.25)
+        ticks = [t_ for t_ in (0.8, 0.9, 1, 1.25, 1.5, 2, 3, 5, 10, 20, 50) if ymin * 0.9 <= t_ <= ymax * 1.25]
+        ax.set_yticks(ticks)
+        ax.set_yticklabels([f"{t_:g}x" for t_ in ticks], fontsize=8)
         ax.set_title(title, fontsize=10, loc="left", fontweight="bold")
         ax.grid(alpha=0.25, lw=0.5)
         if i % 3 == 0:
-            ax.set_ylabel("mean latency per query (ms)")
+            ax.set_ylabel("speedup over DiskANN alone (mean latency)")
         for b in bs:                                   # our hit rate under each size
-            ax.annotate(f"{100 * d[b]['ours']['hit']:.0f}%", (b, d[b]["ours"]["mean"]), xytext=(0, -12), textcoords="offset points",
-                        ha="center", fontsize=7, color=STYLE["ours"][1])
+            ax.annotate(f"{100 * d[b]['ours']['hit']:.0f}%", (b, back / d[b]["ours"]["mean"]), xytext=(0, -12),
+                        textcoords="offset points", ha="center", fontsize=7, color=STYLE["ours"][1])
     h, l = axes[0, 0].get_legend_handles_labels()
     fig.legend(h, l, loc="lower center", ncol=4, fontsize=8.5, frameon=False)
-    fig.suptitle("Mean latency per query, single client, in front of DiskANN (recall@10 0.95); cache-path time measured per query "
-                 "(loaded machine), misses charged DiskANN's mean time. Numbers under our points: our hit rate.", fontsize=9.5, y=0.995)
+    fig.suptitle("Speedup in mean latency per query over DiskANN alone (recall@10 0.95), single client; cache-path time measured per "
+                 "query (loaded machine), misses charged DiskANN's mean time. Numbers under our points: our hit rate.", fontsize=9.5, y=0.995)
     fig.tight_layout(rect=(0, 0.06, 1, 0.97))
     out = RES / "latest" / "timing.png"
     fig.savefig(out, dpi=120)
