@@ -112,8 +112,31 @@ def timed_debt():
     return out
 
 
+def ablate():
+    """ablations of the v6 design (age-aware credit, no debt) on the six final_check cells, seed 0, one switch each; reference:
+    final_check_agesplit. -> results/ablate_v6/<variant>/<w>/<b>
+      nomini     no mini cache (exact-repeat second tier; final config: 2% of the budget)
+      noadmit    misses are not admitted into free memory (only by the utility greedy)
+      noshell    no shell sample: its 15% of the budget goes to balls (f = 1); the intruder feature then has no sample (constant)
+      k20        every entry holds 20 vectors (no larger balls; continuous greedy only chooses which queries)
+      nocal      no recalibration: the hit threshold stays at its warm-up value
+      noaudcand  audited hits are not candidates (only misses)"""
+    cells = [("triviaqa-ip-0.99", "b0.01"), ("rc-diffusiondb", "b0.01"), ("medrag-ip-100k", "b0.001"), ("spacev-aker-0.6", "b0.01"),
+             ("spacev-aker-0.6", "b0.1"), ("spacev-aker-0.99", "b0.01")]
+    out = []
+    for w, b in cells:
+        src = f"{RES}/final_check/{w}/{b}/ogreedy.json"
+        import json
+        warm = json.load(open(src))["args"]["warmup"]
+        var = {"nomini": ["mini_cache_share=0"], "noadmit": ["og_admit_all=0"], "noshell": ["f=1.0"], "k20": ["max_ball_k=20"],
+               "nocal": [f"freeze_lambda_at={warm}"], "noaudcand": ["og_cand_audits=False"]}
+        for v, fl in var.items():
+            out.append(line(src, f"{RES}/ablate_v6/{v}/{w}/{b}", fl))
+    return out
+
+
 if __name__ == "__main__":
     g = sys.argv[1]
     print("\n".join({"timed": timed, "drift": drift, "oracle": oracle, "steady": steady, "data": data,
                      "headline_debt0": lambda: headline_debt(0), "headline_debt1": lambda: headline_debt(1),
-                     "timed_debt": timed_debt}[g]()))
+                     "timed_debt": timed_debt, "ablate": ablate}[g]()))
