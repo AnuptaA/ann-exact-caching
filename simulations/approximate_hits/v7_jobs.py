@@ -16,6 +16,7 @@ Exact-backend groups (own 4-bit shell samples):
 DiskANN-backed groups (shell samples on DiskANN's in-memory PQ codes, after the PQ check; --pq-f = the balls' share of the budget):
   timed <variant> --pq-f F    the 20 timed cells -> results/final_v7[_noaudcand]/<w>/b<b>/timed
   drift <variant> --pq-f F    the four drift streams, timed seed 0 and untimed seed 1 -> results/drift_v7[_noaudcand](_timed)/...
+  oracle <variant> --pq-f F   the drift figure's oracle line -> results/drift_v7[_noaudcand]/<w>/oracle/or{A,B}_s0
 
   python3 simulations/approximate_hits/v7_jobs.py headline audcand 0 > /tmp/mx/v7_headline_audcand_s0.txt
 """
@@ -104,17 +105,27 @@ def drift(variant, f):
     return out
 
 
+def oracle(variant, f):
+    """the drift figure's oracle line (the same policy on a stationary stream of each phase's mix). 11-27: with the drift runs' backend
+    (DiskANN answers); the v4 / v6 oracle runs used the exact backend for TriviaQA, LAION and SPACEV (MedRAG: DiskANN), so their line
+    was not quite comparable with the drift runs."""
+    return [line(f"{RES}/drift_v4/{w}/oracle/or{ph}_s0/ogreedy.json", f"{root('drift_v7', variant)}/{w}/oracle/or{ph}_s0",
+                 V7 + VARIANT[variant] + pq(w, f) + [f"backend_file={RES}/backends/{w}/diskann.npz", "backend_target=0.95"])
+            for w, _ in DRIFT for ph in ("A", "B")]
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("group", choices=["headline", "tsweep", "data", "timed", "drift"])
+    ap.add_argument("group", choices=["headline", "tsweep", "data", "timed", "drift", "oracle"])
     ap.add_argument("variant", choices=list(VARIANT))
     ap.add_argument("seed", nargs="?", type=int, default=0)
     ap.add_argument("--pq-f", type=float, default=None)
     a = ap.parse_args()
-    if a.group in ("timed", "drift") and a.pq_f is None:
+    if a.group in ("timed", "drift", "oracle") and a.pq_f is None:
         ap.error("timed / drift need --pq-f (from the PQ check)")
     g = {"headline": lambda: headline(a.variant, a.seed), "tsweep": lambda: tsweep(a.variant), "data": lambda: data(a.variant),
-         "timed": lambda: timed(a.variant, a.pq_f), "drift": lambda: drift(a.variant, a.pq_f)}[a.group]
+         "timed": lambda: timed(a.variant, a.pq_f), "drift": lambda: drift(a.variant, a.pq_f),
+         "oracle": lambda: oracle(a.variant, a.pq_f)}[a.group]
     print("\n".join(g()))
 
 
