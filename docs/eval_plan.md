@@ -105,9 +105,10 @@ Status: DONE / RUNNING / TODO / LATER.
 10. **Vary k** (1, 5, 10, 20, 50, 100): TODO. SPACEV / TriviaQA at 1% and 10%, MedRAG 100K at 0.1%; DiskANN search list per k;
     baselines retuned per k (QVCache initializes thresholds only for k in {1, 5, 10, 100}).
 11. **Sweep of the target T** (e.g. 0.8, 0.85, 0.9, 0.95): baselines first. Aker / Proximity+: RUNNING 11-27 (`aker_tune.py --target
-    T`, T = 0.8 / 0.85 / 0.95, the six 1% cells (MedRAG 0.1%); runs shared across targets in `aker_v2`). QVCache: TODO, needs new
-    prefix-grid points near each target's crossing (its grid was refined around 0.9 only: e.g. SPACEV 0.6 1% has nothing between
-    retention 0.80 and 0.87); `qv_det_final.py --target` is ready. Ours: after the population decision (14).
+    T`, T = 0.8 / 0.85 / 0.95, the six 1% cells (MedRAG 0.1%); runs shared across targets in `aker_v2`). QVCache: QUEUED after
+    Aker on cores 44-47 (`qv_det_refine.py --target T --passes 2` adds bisection points along D at each target's crossing, then
+    `qv_det_final.py --target T --top 2` -> `qvcache_det/<w>/b<b>/final_T<T>.json`; its grid was refined around 0.9 only: e.g.
+    SPACEV 0.6 1% had nothing between retention 0.80 and 0.87). Ours: after the population decision (14).
     Aker tuning gap found and fixed 11-27: on SPACEV 0.99 the adaptive mode's grid topped out at an initial-threshold fraction of
     0.25 with retention 0.92-0.95; extending it (`aker_tune.py` now extends past either end of the grid) raises Aker's adaptive mode
     by 1-2 points (1%: 32.5 -> 34.3%; 10%: 43.1 -> 44.8%), still below Proximity+ (35.8 / 46.0%); its timed runs were redone.
