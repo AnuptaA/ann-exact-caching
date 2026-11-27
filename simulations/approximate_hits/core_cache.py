@@ -12,7 +12,7 @@ calibration, drift tests) run unchanged on it.
 Differences to Cache, by design:
   - the shell sample's quantization range (per dimension) is fixed when the sample is first filled (the
     warm-up) instead of recomputed at every prepare(); identical while the cache is static
-  - database changes (inserts / deletes) are not supported (the data-change experiments use Cache)
+  - database changes (inserts / deletes): entries are updated in place (data_changed, 11-26)
 Run with .venv-core (Python 3.11): the core is built for it (cachecore/build.sh).
 """
 import numpy as np
@@ -174,10 +174,11 @@ class CoreCache(Cache):
             self.core.set_quantizer(list(map(float, self.qlo)), list(map(float, self.qhi)), int(self.bits))
 
     def data_changed(self, ids=None):
-        """Inserts / deletes (doc 9aw): the entries whose ranking prefix (ball + shell) holds a changed vector are removed from the
-        core and added again, so a ball keeps exactly the present vectors inside its radius (inserts join, deletes leave) and the
-        graph, refcounts and samples follow. ids: the changed vector ids (None: every entry)."""
-        super().data_changed()
+        """Inserts / deletes (doc 9aw, 11-26): the entries whose ranking prefix (ball + shell) holds a changed vector get their geometry
+        recomputed (a ball keeps K present vectors, so its radius shrinks when vectors join and grows when they leave) and are
+        updated IN PLACE in the core: only the vectors that joined or left the ball / sample touch refcounts, the graph and the sample
+        pool. ids: the changed vector ids (None: every entry)."""
+        Cache.data_changed(self)
         if not self.entries:
             return
         if ids is None:
@@ -187,22 +188,69 @@ class CoreCache(Cache):
             hit[np.asarray(ids, dtype=np.int64)] = True
             todo = [c for c in self.entries if hit[self.D["rank"][c][:self.geo[c][1]]].any()]
         for c in todo:
-            self._core_remove(c)
-        for c in todo:
-            self._core_add(c)
+            self.regeo(c)
+            self._core_update(c)
         self.n_data_refresh = getattr(self, "n_data_refresh", 0) + len(todo)
 
+    def check(self):
+        """Consistency of the Python bookkeeping with the core (debug: CORE_CHECK=1)."""
+        n_py = int((self._count > 0).sum())
+        n_core = int(self.core.n_cached())
+        assert n_py == n_core, f"cached vectors: python {n_py}, core {n_core}"
+        for c in list(self.entries)[:200]:
+            ball, samp = self._entry_parts(c)
+            ob, osamp = self._parts[int(c)]
+            assert set(ball.tolist()) == set(ob.tolist()) and set(samp.tolist()) == set(osamp.tolist()), f"entry {c} out of date"
+        return n_core
+
+    def _core_update(self, c):
+        """Move the entry's ball and sample in the core from what was added (self._parts) to what they are now (geometry, presence, p)."""
+        old_ball, old_samp = self._parts[int(c)]
+        ball, samp = self._entry_parts(c)
+        ba, br = np.setdiff1d(ball, old_ball), np.setdiff1d(old_ball, ball)
+        sa, sr = np.setdiff1d(samp, old_samp), np.setdiff1d(old_samp, samp)
+        sv = (np.zeros((0, self.dim), np.float32) if self.shell_code == "pq"
+              else np.asarray(self._db[sa], np.float32) if self.shell_code == "rabitq" else self._quantize(self._db[sa]))
+        self.core.update_entry(int(c), float(self.geo[c][2]), ba, np.asarray(self._db[ba], np.float32), br, sa, sv, sr)
+        for v in ba.tolist():
+            self._holders.setdefault(v, set()).add(int(c))
+        for v in br.tolist():
+            h = self._holders.get(v)
+            if h is not None:
+                h.discard(int(c))
+                if not h:
+                    del self._holders[v]
+        fresh = np.unique(ba[self._count[ba] == 0]) if len(ba) else ba
+        self._fetched += len(fresh)
+        np.add.at(self._count, ba, 1)
+        np.subtract.at(self._count, br, 1)
+        if hasattr(self, "_samp_count") and self.shell_code != "pq":
+            if len(sa):
+                self._samp_count[np.unique(sa)] += 1
+            if len(sr):
+                su = np.unique(sr)
+                self._samp_count[su] = np.maximum(self._samp_count[su] - 1, 0)
+        self._parts[int(c)] = (ball, samp)
+        if self.core.dead_slots() > 0.3 * max(self.core.n_cached(), 1) and self.core.dead_slots() > 1000:
+            self.core.rebuild_index(32)
+
     def _resync_samples(self):
-        """p changed after the first fill (database changes, shadow rebuilds): every entry's sampled shell changes."""
+        """p changed after the first fill (database changes, shadow rebuilds): the entries' sampled shells change. The sample is
+        draw < p, so only the vectors whose draw lies between the old and new p move: updated in place per entry (11-26; it used to
+        remove and re-add every entry). A new quantizer range (first sample only) re-codes everything."""
         ents = list(self.entries)
         new_range = self._quant_range(self.shell_ids())     # before the entries leave the core
-        for c in ents:
-            self._core_remove(c)
         if new_range:
+            for c in ents:
+                self._core_remove(c)
             self._push_quantizer()
-        for c in ents:
-            self._core_add(c)
+            for c in ents:
+                self._core_add(c)
+        else:
+            for c in ents:
+                self._core_update(c)
         self._core_p = self.p
+        self.core.set_sample_rate(float(self.p))
 
     # -- Cache interface ------------------------------------------------------------------
     # bookkeeping kept incrementally (Cache recomputes it from every entry after any change, which per-request
@@ -235,6 +283,9 @@ class CoreCache(Cache):
         self._core_remove(c)
         super().remove(c)
 
+    def regeo(self, c):
+        Cache.add(self, c, self.entries[c], shallow=c in self.shallow)      # the Python-side geometry only; the core is updated in place
+
     def _fill_p(self, n_cached, n_shell):
         """Largest sampling rate p (<= 1) such that the cached vectors plus the shell sample fit the budget (a
         pq sample costs one 4-byte id: 1 / dim of a vector)."""
@@ -265,6 +316,7 @@ class CoreCache(Cache):
         self._dirty = True
         if self._quant_range(sid):
             self._push_quantizer()
+        self.core.set_sample_rate(float(self.p))
         for c in list(self.entries):
             self._core_add(c)
         self._core_p = self.p

@@ -231,6 +231,11 @@ class Cache:
             self.frozen[c] = (row[:pe][pres[:pe]], row[pe:ps][pres[pe:ps]])
         self._members_dirty = self._dirty = True
 
+    def regeo(self, c):
+        """11-26: database changes keep an entry's ball at K present vectors (and its ball + shell at R): the ball's radius shrinks when
+        vectors join and grows when they leave, instead of keeping the radius and letting the ball grow without bound."""
+        self.add(c, self.entries[c], shallow=c in self.shallow)
+
     def remove(self, c):
         self.entries.pop(c)
         self.geo.pop(c)
@@ -407,7 +412,8 @@ class Cache:
                         cnt[i] = (d2s < nr[i] ** 2).sum()
             else:
                 cnt = (sq_dist(q, self.sv, self.sv_sq) < (nr ** 2)[:, None]).sum(axis=1)
-            X[s:s + m, -1] = np.log1p(cnt)
+            # 11-26: the estimated number of intruders, count / p (as the core); unknown without a sample (p ~ 0): large
+            X[s:s + m, -1] = np.log1p(cnt / self.p if self.p > 1e-3 else 1e4)
         return X, near
 
     def retention(self, qidx):
@@ -570,6 +576,27 @@ class Sim:
         if getattr(a, "og_every", 0) and self.ref:
             self.ref_sample = np.concatenate([r[1] for r in self.ref])[-a.drift_queries:]    # post-alarm scores, same cache until the next patch
 
+    def cal_target(self):
+        """11-27 debt technique (--debt-budget B > 0): the retention target calibration aims at rises with the measured shortfall
+        (debt): T with no debt, --debt-max-aim at the budget, linear in between. Without the technique: T."""
+        B = getattr(self.a, "debt_budget", 0.0)
+        if B <= 0:
+            return self.T
+        hi = getattr(self.a, "debt_max_aim", 0.99)
+        return self.T + (hi - self.T) * min(getattr(self, "debt", 0.0) / B, 1.0)
+
+    def debt_stop(self, t):
+        """11-27 debt technique: the measured shortfall reached the budget. The cache serves nothing in the next batch (every query is
+        a miss, so every query is labeled), and calibration and repopulation then use only queries from after the stop; the debt
+        restarts at zero."""
+        self.win_start = t
+        self.cal = [c for c in self.cal if c[0] > t]
+        self.ref = [r for r in self.ref if r[0] > t]
+        self.audits = [r for r in self.audits if r[0] > t]
+        self.n_checks = 0
+        self.hold_until = t + self.a.batch
+        self.debt = 0.0
+
     def reset_detection(self):
         """Start calibration and the drift tests afresh (after an alarm or a
         rebuild): only labels arriving from now on are used."""
@@ -624,7 +651,7 @@ class Sim:
         s = np.concatenate([c[1] for c in self.cal])
         y = np.concatenate([c[2] for c in self.cal])
         w = np.concatenate([c[3] for c in self.cal])
-        self.lam = select_weighted(s, y, w, threshold_grid(s), self.T, self.a.delta,
+        self.lam = select_weighted(s, y, w, threshold_grid(s), self.cal_target(), self.a.delta,
                                    start=getattr(self, "lam_start", None)) \
             if len(s) >= 2 else None
 
@@ -1251,7 +1278,7 @@ class Sim:
         self._repop_record(t, len(qb))
         t0 = _t.perf_counter()
         n_c = max(cache.n_cached(), 1)
-        per = cache.memory() / n_c
+        per = max(cache.memory() / n_c, 1.0 / a.f)      # 11-26: the shell sample keeps its reserve: balls take at most f of the budget
         limit = self.M * (1 - getattr(a, "mini_cache_share", 0.0))
         cap = int(limit / per)
         H = self.rp_hist
@@ -1525,7 +1552,7 @@ class Sim:
         # vector budget for cached vectors: what is left of M after the shell sample, at the current
         # ratio of memory to cached vectors
         n_c = max(cache.n_cached(), 1)
-        per = cache.memory() / n_c
+        per = max(cache.memory() / n_c, 1.0 / a.f)      # 11-26: the shell sample keeps its reserve: balls take at most f of the budget
         # doc 9ar: with a recency segment, greedy keeps to (1 - share) x M; vectors held only by shallow entries
         # are the segment's (greedy's cap counts every cached vector)
         share = getattr(a, "og_recent_share", 0.0)
@@ -1922,6 +1949,21 @@ class Sim:
             self.cache.data_changed(ids)
         if self.a.method != "lru" and self.cache.memory() > self.M:
             self.cache.set_p_to_fill()
+        if __import__("os").environ.get("CORE_CHECK") and hasattr(self.cache, "check"):
+            logger.info(f"CORE_CHECK after updates: {self.cache.check()} cached vectors, {len(self.cache.entries)} entries, p {self.cache.p:.3f}")
+        # 11-26: memory is never over budget while serving: if the updates made the balls overshoot (less sharing between entries),
+        # the least recently used entries leave at once (the next greedy step then re-optimizes), keeping the shell's reserve
+        if self.a.method == "ogreedy" and n_ins:
+            mini_share = getattr(self.a, "mini_cache_share", 0.0)
+            ball_cap = self.a.f * self.M * (1 - mini_share)
+            if self.cache.n_cached() > ball_cap:
+                order = sorted(self.cache.entries, key=lambda c: self.cache.last_used.get(c, 0))
+                for c in order:
+                    if self.cache.n_cached() <= ball_cap:
+                        break
+                    self.cache.remove(c)
+                    self.cost["evicted_after_update"] = self.cost.get("evicted_after_update", 0) + 1
+                self.cache.set_p_to_fill()
         self.cal_stale = True
         return j - sl.start
 
@@ -1973,6 +2015,8 @@ class Sim:
         cache.sync(self.model)
         x = np.ascontiguousarray(np.asarray(self.D["q"][q], np.float32))
         lam = self.lam if (self.lam is not None and cache.n_cached() >= self.k) else float("inf")
+        if t < getattr(self, "hold_until", 0):        # 11-27 fix: a hold (zero-risk alarm, debt stop) also holds timed runs
+            lam = float("inf")
         a0 = _t.perf_counter()
         r = cache.core.lookup(x, float(lam), int(cache.ef1), int(cache.ef2))
         dt = _t.perf_counter() - a0
@@ -2055,6 +2099,7 @@ class Sim:
         last_check = a.warmup
         pending = []                # scheduled post-alarm rebuild checks (times)
         hits_prev = None
+        self.debt = 0.0             # 11-27 debt technique: measured shortfall since the last stop (--debt-budget)
         for s in range(a.warmup, len(self.stream), a.batch):
             qb = self.stream[s:s + a.batch]
             t = s + len(qb)
@@ -2090,7 +2135,7 @@ class Sim:
                 qs = qb[u0:u0 + step]
                 if timed:
                     q0 = int(qs[0])
-                    if self.mini is not None and q0 in self.mini:
+                    if self.mini is not None and q0 in self.mini and not (s < getattr(self, "hold_until", 0)):
                         self.mini.move_to_end(q0)
                         # doc 9as: a mini-cache hit (hash lookup; its time recorded as measured, ~1 us)
                         import time as _t
@@ -2133,6 +2178,8 @@ class Sim:
                                 self.mini.move_to_end(q_)
                             elif not sv[i_]:
                                 self._mini_admit(q_)
+                        if s < getattr(self, "hold_until", 0):      # a hold (alarm zero-risk mode, debt stop) also stops the mini cache
+                            th[:] = False
                         self._tparts.append(th)
                         if th.any():
                             sc = np.where(th, 1e9, sc)
@@ -2178,6 +2225,42 @@ class Sim:
                 # adaptive: aim at `target` audits per batch when hits are few
                 rate = float(np.clip(target / max(hits_prev, 1), rate, 1.0))
             audit = serve & (rng.random(len(qb)) < rate)
+            held_now = bool(s < getattr(self, "hold_until", 0))
+            B_ = getattr(a, "debt_budget", 0.0)
+            if B_ > 0 and method != "static":
+                # 11-27 debt technique. Each audited hit adds (T - its retention) / audit rate to the debt (an unbiased estimate of the
+                # shortfall of the hits it stands for); the debt never goes below zero. In stream order: once the debt is within one
+                # worst-case charge (T / minimum audit rate) of the budget, the rest of the batch is not served (those queries become
+                # misses: the backend answers them and they are labeled), and the cache stops (debt_stop). So the debt never exceeds
+                # the budget.
+                wmax = self.T / max(a.audit_rate, 1e-9)
+                d_ = self.debt
+                stop_i = None
+                for i_ in np.flatnonzero(audit):
+                    d_ = max(0.0, d_ + (self.T - float(y[i_])) / rate)
+                    if d_ > B_ - wmax:
+                        stop_i = int(i_)
+                        break
+                if stop_i is None:
+                    self.debt = d_
+                else:
+                    conv = serve & (np.arange(len(qb)) > stop_i)
+                    serve = serve & ~conv
+                    audit = audit & ~conv
+                    if self.timing is not None and self.timing["every"] == 1 and conv.any():
+                        # timed runs: the converted requests were timed as hits; charge them the backend's time
+                        T_ = self.timing
+                        base_ = len(T_["hit"]) - len(qb)
+                        comp_ = T_["compose"]
+                        for i2 in np.flatnonzero(conv):
+                            jj, pos_ = base_ + int(i2), s + int(i2) - a.warmup
+                            if jj >= 0:
+                                T_["hit"][jj] = False
+                                T_["lat"][jj] = T_["dt"][jj] + (float(comp_[pos_]) if 0 <= pos_ < len(comp_)
+                                                                else float(np.mean(comp_)))
+                    self.events.append({"t": int(s + stop_i), "event": "debt_stop", "debt": float(d_),
+                                        "unserved_rest": int(conv.sum())})
+                    self.debt_stop(t)
             hits_prev = int(serve.sum())
             if self.mini is not None:
                 # mini cache upkeep: audited hits got the backend's answer too (misses were admitted at lookup)
@@ -2202,7 +2285,8 @@ class Sim:
                              "fetched": int(cache.vectors_fetched), "samp_fetched": int(getattr(cache, "samp_fetched", 0)),
                              "samp_new": int(getattr(cache, "samp_new", 0)),
                              "events": n_ev, "audit_rate": rate,
-                             "held": bool(s < getattr(self, "hold_until", 0))})
+                             "held": held_now,
+                             "debt": float(getattr(self, "debt", 0.0)), "aim": float(self.cal_target())})
             if getattr(a, "pool_stats", False):
                 self.log[-1].update({f"pool_{k_}": v_ for k_, v_ in self._pool.items()})
             if "initial" in self.D:
@@ -2512,6 +2596,11 @@ def make_parser():
     ap.add_argument("--alarm-level", type=float, default=None,
                     help="fixed per-check false-alarm level (default: delta_alarm "
                          "spread over checks, no accumulation)")
+    ap.add_argument("--debt-budget", type=float, default=0.0,
+                    help="11-27 debt technique: budget of measured shortfall (sum over audited hits of (T - retention) / audit rate) "
+                         "before the cache stops serving, recalibrates on fresh queries and restarts (0 = off)")
+    ap.add_argument("--debt-max-aim", type=float, default=0.99,
+                    help="debt technique: the retention target calibration aims at when the debt reaches the budget")
     ap.add_argument("--freeze-lambda-at", type=int, default=0,
                     help="reference runs: stop recalibrating lambda after this request (0 = never)")
     ap.add_argument("--audit-target", type=int, default=30,

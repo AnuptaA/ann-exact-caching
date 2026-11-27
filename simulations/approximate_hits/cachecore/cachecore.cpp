@@ -96,6 +96,7 @@ public:
         mu_ = mu; sd_ = sd; coef_ = coef; b_ = b;
     }
     void set_shell_balls(int n) { shell_balls_ = n; }
+    void set_sample_rate(double p) { sample_p_ = p; }
 
     // Shell samples as packed 4-bit codes (doc 9ai): sample values are lo + c * step per dimension (the
     // simulator's b-bit quantization); stored as two codes per byte instead of the decoded float32 values,
@@ -314,6 +315,52 @@ public:
             ++c_deleted_;
             if (c_deleted_ > 1000 && c_deleted_ > ec_.size() / 2) rebuild_center_index();
         }
+    }
+
+    // 11-26: change an entry in place (database inserts / deletes, a new sampling rate): the ball / sample ids that joined
+    // (with their vectors) and left, the new radius. Only the differences touch refcounts, the graph and the sample pool.
+    void update_entry(i64 c, double radius,
+                      py::array_t<i64, py::array::c_style | py::array::forcecast> ball_add,
+                      py::array_t<float, py::array::c_style | py::array::forcecast> ball_add_vecs,
+                      py::array_t<i64, py::array::c_style | py::array::forcecast> ball_rem,
+                      py::array_t<i64, py::array::c_style | py::array::forcecast> shell_add,
+                      py::array_t<float, py::array::c_style | py::array::forcecast> shell_add_vecs,
+                      py::array_t<i64, py::array::c_style | py::array::forcecast> shell_rem) {
+        auto it = crow_.find(c);
+        if (it == crow_.end()) throw std::invalid_argument("no such entry");
+        int r = it->second;
+        radius_[r] = std::max(radius, EPS);
+        add_cached(ball_add, ball_add_vecs);
+        add_samples(shell_add, shell_add_vecs);
+        auto BA = ball_add.unchecked<1>();
+        for (ssize_t j = 0; j < BA.shape(0); ++j) { eball_[r].push_back(BA(j)); holders_[BA(j)].push_back(c); }
+        auto BR = ball_rem.unchecked<1>();
+        for (ssize_t j = 0; j < BR.shape(0); ++j) {
+            i64 v = BR(j);
+            auto& eb = eball_[r];
+            auto pos = std::find(eb.begin(), eb.end(), v);
+            if (pos == eb.end()) throw std::invalid_argument("ball vector not in entry");
+            *pos = eb.back(); eb.pop_back();
+            auto& h = holders_[v];
+            h.erase(std::find(h.begin(), h.end(), c));
+            if (h.empty()) holders_.erase(v);
+            drop_vector(v);
+        }
+        auto SA = shell_add.unchecked<1>();
+        for (ssize_t j = 0; j < SA.shape(0); ++j) eshell_ids_[r].push_back(SA(j));
+        auto SR = shell_rem.unchecked<1>();
+        for (ssize_t j = 0; j < SR.shape(0); ++j) {
+            i64 v = SR(j);
+            auto& es = eshell_ids_[r];
+            auto pos = std::find(es.begin(), es.end(), v);
+            if (pos == es.end()) throw std::invalid_argument("sample not in entry");
+            *pos = es.back(); es.pop_back();
+            drop_sample(v);
+        }
+        eslot_[r].resize(eball_[r].size());
+        for (size_t j = 0; j < eball_[r].size(); ++j) eslot_[r][j] = vslot_.at(eball_[r][j]);
+        eshell_[r].resize(eshell_ids_[r].size());
+        for (size_t j = 0; j < eshell_ids_[r].size(); ++j) eshell_[r][j] = sslot_.at(eshell_ids_[r][j]);
     }
 
     void center_insert(i64 c, const float* v) {
@@ -810,7 +857,9 @@ private:
             for (int s : sl) if (!scached_[s] && sample_d2(x, qp, s) < nr2) ++cnt;
         }
         r.intruders = cnt;
-        r.features[N_FEAT - 1] = std::log1p((double)cnt);
+        // 11-26: the feature is the ESTIMATED number of intruders, count / p (a sample of rate p), so it does not move when the sampling
+        // rate does; without a sample (p ~ 0) the number is unknown: a large value (pessimistic)
+        r.features[N_FEAT - 1] = std::log1p(sample_p_ > 1e-3 ? (double)cnt / sample_p_ : 1e4);
         double t3 = now_s();
         double sc = model_score(r.features);
         r.score = sc;
@@ -1001,6 +1050,7 @@ private:
     std::vector<std::vector<int>> eslot_;       // eball_ as vector slots (union serving)
 
     std::vector<std::vector<int>> eshell_;
+    double sample_p_ = 1.0;           // sampling rate of the shell sample (the intruder estimate is count / sample_p_)
     std::vector<std::vector<i64>> eshell_ids_;
     std::vector<double> used_;
     std::unordered_map<i64, std::vector<i64>> holders_;
@@ -1029,6 +1079,7 @@ PYBIND11_MODULE(_cachecore, m) {
              py::arg("graph") = true)
         .def("set_model", &Core::set_model)
         .def("set_shell_balls", &Core::set_shell_balls)
+        .def("set_sample_rate", &Core::set_sample_rate)
         .def("set_quantizer", &Core::set_quantizer)
         .def("set_ball_mode", &Core::set_ball_mode, py::arg("mode"), py::arg("m") = 64, py::arg("ef") = 64,
              py::arg("scan_below") = 0)
@@ -1045,6 +1096,8 @@ PYBIND11_MODULE(_cachecore, m) {
         .def("add_entry", &Core::add_entry, py::arg("c"), py::arg("center"), py::arg("radius"), py::arg("ball"),
              py::arg("ball_vecs"), py::arg("shell"), py::arg("shell_vecs"), py::arg("t") = 0.0)
         .def("remove_entry", &Core::remove_entry)
+        .def("update_entry", &Core::update_entry, py::arg("c"), py::arg("radius"), py::arg("ball_add"), py::arg("ball_add_vecs"),
+             py::arg("ball_rem"), py::arg("shell_add"), py::arg("shell_add_vecs"), py::arg("shell_rem"))
         .def("has_entry", &Core::has_entry)
         .def("mark_used", &Core::mark_used)
         .def("set_used", &Core::set_used)
