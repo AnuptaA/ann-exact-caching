@@ -177,6 +177,12 @@ Status: DONE / RUNNING / TODO / LATER.
     SPACEV 0.99 1% 56.0 / 56.4 / 55.4; TriviaQA 0.99 1% 64.6 / 66.9 / 65.6. So age-aware credit + the debt technique beats the
     current default's hit rate in most cells and adds the damage bound. Also queued: headline with age-aware credit + debt
     (`final_agesplit_debt`, seeds 0 / 1) and its timed runs (`final_agesplit/<w>/b<b>/timed_debt`).
+    11:00: seed 1 of age-aware credit repeats seed 0 within 1 point in every finished cell (e.g. TriviaQA 0.6 1% 27.3 / 26.5, 3%
+    38.3 / 38.1, MedRAG 0.01% 40.9 / 40.1, LAION 0.3% 26.7 / 26.1). With the debt technique added (seed 0, 10 cells so far) the
+    headline costs 0-1.8 points, except MedRAG 0.3% (96.7 -> 93.5): one needless stop at query 92K (the measured debt crossed the
+    stop line inside a batch while the true damage never exceeded 11), after which calibration restarts on few labels and serves
+    less for the rest of the run (last quarter 89.9 vs 96.3). Served hits' retention there: mean 0.917, sd 0.161, 4.8% of hits at
+    0.5 or below.
 
 LATER: why LRU beats ours at TriviaQA 0.6 10% (memory full, entries 2.3x LRU's); audited hits in the score; a longer final phase in
 the multishift stream; concurrent lookups (the replay has one cache thread).

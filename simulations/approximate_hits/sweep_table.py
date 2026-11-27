@@ -13,7 +13,8 @@ from pathlib import Path
 import numpy as np
 
 RES = Path("simulations/approximate_hits/results")
-VARS = [("final", "old core"), ("final_split", "split"), ("final_credfull", "full"), ("final_agesplit", "age+split")]
+VARS = [("final", "old core"), ("final_split", "split"), ("final_credfull", "full"), ("final_agesplit", "age+split"),
+        ("final_agesplit_debt", "age+split+debt")]
 
 
 def stats(f):
