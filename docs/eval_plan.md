@@ -155,6 +155,11 @@ Status: DONE / RUNNING / TODO / LATER.
     split vs full credit vs age-aware split credit, seeds 0 and 1 (`final_split/`, `final_credfull/`, `final_agesplit/`; slowest
     cells first: TriviaQA 0.6 at 3% takes ~10 h). Both candidates also on the four drift streams (`drift_v5/<w>/<stream>/
     {credfull,agesplit}[_debt]_s0`, queued after the debt runs). Decision needed from Jialin.
+    First round-3 results (08:40, seed 0, hit % / last-quarter hit %; `sweep_table.py`): age-aware split credit is the best variant
+    in every finished cell and fixes the collapse: TriviaQA 0.6 0.3% 9.1 -> 16.8, 1% 15 -> 27.3, 3% 22.0 -> 38.3 (baselines
+    27-28%), 10% unchanged (57); MedRAG 0.01% 32-34 -> 40.9, 0.03% 52.8 -> 58.4, 0.1% 78.4 -> 80.1; LAION 0.3% 20.7 -> 26.7;
+    TriviaQA 0.99 3% 70.7 -> 73.5; all with retention >= 0.9. Full credit is close but below it everywhere. The fixed runs are
+    also 4-8x faster (TriviaQA 0.6 3%: ~1.3 h instead of ~10 h: the collapse made every batch's maintenance slow).
 
 LATER: why LRU beats ours at TriviaQA 0.6 10% (memory full, entries 2.3x LRU's); audited hits in the score; a longer final phase in
 the multishift stream; concurrent lookups (the replay has one cache thread).
