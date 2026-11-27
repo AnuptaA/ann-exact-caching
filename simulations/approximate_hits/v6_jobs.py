@@ -87,6 +87,33 @@ def data():
     return out
 
 
+def headline_debt(seed):
+    """the headline with the age-aware credit AND the debt technique (budget 60): final_agesplit_debt/<w>/b<b>/headline_s<seed>"""
+    out = []
+    slow = {("triviaqa-ip-0.6", "b0.03"): 0, ("triviaqa-ip-0.6", "b0.1"): 1, ("triviaqa-ip-0.6", "b0.01"): 2,
+            ("triviaqa-ip-0.6", "b0.003"): 3, ("triviaqa-ip-0.99", "b0.03"): 4, ("rc-diffusiondb", "b0.003"): 5}
+    cells = [(f.split("/")[-4], f.split("/")[-3]) for f in glob.glob(f"{RES}/final/*/b*/headline/ogreedy.json")]
+    cells = sorted([c for c in cells if c[0] != "medrag-ip"], key=lambda c: (slow.get(c, 99), c))
+    for w, b in cells:
+        out.append(line(f"{RES}/final/{w}/{b}/headline/ogreedy.json", f"{RES}/final_agesplit_debt/{w}/{b}/headline_s{seed}",
+                        [f"debt_budget={BUDGET}", f"seed={seed}"]))
+    return out
+
+
+def timed_debt():
+    """timed headline cells with the age-aware credit and the debt technique -> final_agesplit/<w>/b<b>/timed_debt"""
+    out = []
+    slow = ["triviaqa-ip-0.6", "triviaqa-ip-0.99", "rc-diffusiondb"]
+    fs = [f for f in glob.glob(f"{RES}/final/*/b*/timed/ogreedy.json") if f.split("/")[-4] != "medrag-ip"]
+    fs.sort(key=lambda f: (slow.index(f.split("/")[-4]) if f.split("/")[-4] in slow else 9, f))
+    for f in fs:
+        w, b = f.split("/")[-4], f.split("/")[-3]
+        out.append(line(f, f"{RES}/final_agesplit/{w}/{b}/timed_debt", [f"debt_budget={BUDGET}"]))
+    return out
+
+
 if __name__ == "__main__":
     g = sys.argv[1]
-    print("\n".join({"timed": timed, "drift": drift, "oracle": oracle, "steady": steady, "data": data}[g]()))
+    print("\n".join({"timed": timed, "drift": drift, "oracle": oracle, "steady": steady, "data": data,
+                     "headline_debt0": lambda: headline_debt(0), "headline_debt1": lambda: headline_debt(1),
+                     "timed_debt": timed_debt}[g]()))

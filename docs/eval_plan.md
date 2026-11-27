@@ -3,7 +3,7 @@
 Living checklist of the experiments the paper needs, their status, and the decisions behind them. Update it when an experiment
 starts, finishes, or a decision changes. Details and history: `docs/approximate_cache_hits_context.md`.
 
-Last updated: 2026-11-27 08:00 UTC (overnight run).
+Last updated: 2026-11-27 10:30 UTC (overnight run).
 
 ## Scope (decided)
 
@@ -170,6 +170,13 @@ Status: DONE / RUNNING / TODO / LATER.
     cells (`final_agesplit/<w>/b<b>/timed`), drift timed seed 0 + untimed seed 1 without / with the debt technique
     (`drift_v6_timed`, `drift_v6`), oracle (`drift_v6/<w>/oracle`), steady-state debt cost (`final_check_agesplit[_debt]`), shell
     burst data runs (`data_v6`).
+    v6 results so far (seed 0): drift, hit % / true damage, current default -> age-aware, without / with the debt technique:
+    TriviaQA shift 23.0/10 -> 33.2/15, with debt 32.0/4; LAION 35.2/108 -> 40.9/186, with debt 38.8/24; MedRAG 79.1/26 -> 82.8/22,
+    with debt 81.0/8; SPACEV 16.4/4 -> 18.4/7, with debt 18.0/9. Steady state (six final_check cells), split / age / age + debt:
+    MedRAG 0.1% 78.5 / 80.1 / 78.3; LAION 1% 38.9 / 43.4 / 40.5; SPACEV 0.6 1% 18.6 / 20.1 / 19.7, 10% 46.6 / 46.6 / 45.2;
+    SPACEV 0.99 1% 56.0 / 56.4 / 55.4; TriviaQA 0.99 1% 64.6 / 66.9 / 65.6. So age-aware credit + the debt technique beats the
+    current default's hit rate in most cells and adds the damage bound. Also queued: headline with age-aware credit + debt
+    (`final_agesplit_debt`, seeds 0 / 1) and its timed runs (`final_agesplit/<w>/b<b>/timed_debt`).
 
 LATER: why LRU beats ours at TriviaQA 0.6 10% (memory full, entries 2.3x LRU's); audited hits in the score; a longer final phase in
 the multishift stream; concurrent lookups (the replay has one cache thread).
