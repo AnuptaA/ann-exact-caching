@@ -28,6 +28,8 @@ import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpecFromSubplotSpec
 
 RES = Path("simulations/approximate_hits/results")
+import os as _os0
+_CAND_LABEL = _os0.environ.get("HEADLINE_OURS2_LABEL", "Ours, candidate design")
 T, TOL = 0.9, 0.01
 BUDGETS = [0.003, 0.01, 0.03, 0.1]
 STYLE = {"aker_paper": ("Aker, paper default (a_T .25, a_L 1.1)", "#0072B2", "D", 1.1),
@@ -39,8 +41,9 @@ STYLE = {"aker_paper": ("Aker, paper default (a_T .25, a_L 1.1)", "#0072B2", "D"
          "aker": ("Aker (adaptive thresholds), tuned to the target", "#0072B2", "D", 1.6),
          "proximity": ("Proximity+ (fixed global threshold), tuned to the target", "#56B4E9", "v", 1.6),
          "qvcache": ("QVCache (official code, deterministic build), tuned to the target", "#009E73", "s", 1.6),
-         "ours_final": ("Ours (calibrated hit test, continuous greedy, final config)", "#E69F00", "*", 2.4)}
-JITTER = {"ours_final": 1.02, "ours": 1.0, "ours_drift": 1.04, "ours_online": 0.97, "lru": 0.93, "aker": 1.07, "proximity": 1.10, "qvcache": 1.14, "aker_paper": 1.07, "qvcache_paper": 1.14}     # x offsets (log axis)
+         "ours_final": ("Ours (calibrated hit test, continuous greedy, final config)", "#E69F00", "*", 2.4),
+         "ours_cand": (_CAND_LABEL, "#D55E00", "o", 2.4)}
+JITTER = {"ours_final": 1.02, "ours_cand": 0.97, "ours": 1.0, "ours_drift": 1.04, "ours_online": 0.97, "lru": 0.93, "aker": 1.07, "proximity": 1.10, "qvcache": 1.14, "aker_paper": 1.07, "qvcache_paper": 1.14}     # x offsets (log axis)
 # (title, prep, stream, uses real Aker?)
 # 11-27: the chosen workloads only (Jialin, 11-26: TriviaQA, SPACEV, MedRAG, LAION-Prompts; Zipf 0.6 and 0.99 for TriviaQA and
 # SPACEV; MedRAG 100K is the version used). Dropped: Zipf 0.3, TripClick, MedRAG 10K.
@@ -159,10 +162,19 @@ def collect(prep, stream, budget, real_aker):
     # until the hit ratio stops improving meaningfully, here: < 5% relative gain to the next D)
     # doc 9at: the final-config sweep (results/final/<prep>/b<size>/headline, one seed); shown only where it ran
     out["ours_final"] = None
-    runs_f = [sim_stats(RES / "final" / prep / f"b{budget:g}" / d / "ogreedy.json") for d in ("headline", "headline_s1")]
+    root = _os.environ.get("HEADLINE_OURS", "final")     # 11-27: e.g. final_agesplit (sub-folders headline_s0 / headline_s1)
+    subs = ("headline", "headline_s1") if root == "final" else ("headline_s0", "headline_s1")
+    runs_f = [sim_stats(RES / root / prep / f"b{budget:g}" / d / "ogreedy.json") for d in subs]
     runs_f = [x for x in runs_f if x]
     if runs_f and SHOW_FINAL:
         out["ours_final"] = pick([candidate("final", runs_f)])
+    out["ours_cand"] = None
+    root2 = _os.environ.get("HEADLINE_OURS2")           # 11-27: a candidate design next to the current one
+    if root2:
+        runs_c = [sim_stats(RES / root2 / prep / f"b{budget:g}" / d / "ogreedy.json") for d in ("headline_s0", "headline_s1")]
+        runs_c = [x for x in runs_c if x]
+        if runs_c:
+            out["ours_cand"] = pick([candidate("cand", runs_c)])
     out["aker_paper"] = None
     f = RES / "aker_real" / prep / f"trace_b{budget:g}" / "at0.25_d0.json"
     if real_aker and f.exists():
@@ -198,7 +210,7 @@ def draw_panel(fig, outer, title, data, ymax_pad=1.18, speedup_axis=False, first
     ax = fig.add_subplot(inner[0])
     st = fig.add_subplot(inner[1], sharex=ax)
     techs = ("aker_paper", "qvcache_paper", "qvcache", "aker", "proximity", "ours_online", "ours", "ours_final") if SHOW_LEGACY \
-        else ("qvcache", "aker", "proximity", "ours_final")
+        else ("qvcache", "aker", "proximity", "ours_final", "ours_cand")
     for tech in techs:
         label, col, mk, lw = STYLE[tech]
         paper = tech.endswith("_paper")
@@ -269,8 +281,9 @@ def main():
             title, prep, stream, real = cell[:4]
             data = {b: collect(prep, stream, b, real) for b in (cell[4] if len(cell) > 4 else BUDGETS)}
             draw_panel(fig, outer[r, c], title, data, speedup_axis=(c == 2), first_col=(c == 0))
-    order = (["ours_final"] if SHOW_FINAL else []) + (["ours", "ours_online", "aker", "proximity", "aker_paper", "qvcache",
-                                                       "qvcache_paper"] if SHOW_LEGACY else ["aker", "proximity", "qvcache"])
+    order = (["ours_final"] if SHOW_FINAL else []) + (["ours_cand"] if _os.environ.get("HEADLINE_OURS2") else []) + \
+        (["ours", "ours_online", "aker", "proximity", "aker_paper", "qvcache", "qvcache_paper"] if SHOW_LEGACY
+         else ["aker", "proximity", "qvcache"])
     handles = [plt.Line2D([], [], color=STYLE[t][1], marker=STYLE[t][2], lw=STYLE[t][3], ms=7, label=STYLE[t][0],
                           ls=(0, (5, 2.5)) if t.endswith("_paper") else "-") for t in order]
     handles += [plt.Line2D([], [], color="k", marker="o", ls="none", mfc="white", mew=1.6,
