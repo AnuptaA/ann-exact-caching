@@ -12,6 +12,7 @@ between the largest value that meets the target and the next larger one that doe
 
   python3 simulations/approximate_hits/aker_real/aker_tune.py spacev-aker-0.6:0.01 ... [--workers 8] [--first-core 0]
   python3 simulations/approximate_hits/aker_real/aker_tune.py --summary CELL ...
+  11-27, sweep of the target T: --target 0.8 --rounds 4 [--no-pin] (same result folder; the runs are per setting)
 """
 import os
 import re
@@ -29,6 +30,8 @@ PY = ".venv-ann/bin/python"
 HOME = Path.home()
 B = f"{HOME}/third_party/boost-install/lib:{HOME}/third_party/faiss-install/lib64"
 TARGET = 0.9
+ROUNDS = 3
+NO_PIN = False
 PROX_GRID = [0.005, 0.01, 0.02, 0.03, 0.05, 0.07, 0.1, 0.15, 0.2, 0.3]
 INIT_GRID = [0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.25]
 ALPHA_T = [0.25, 0.1, 0.5]
@@ -58,7 +61,7 @@ def run_one(prep, b, series, x, core):
         env["AKER_SHIM"] = "libakershim_init.so"
         env["AKER_INIT_FRAC"] = str(x)
         cmd = common + ["--alpha-tighten", str(at), "--alpha-loosen", "1.1"]
-    cmd = ["taskset", "-c", str(core)] + cmd
+    cmd = (["nice", "-n", "19"] if NO_PIN else ["taskset", "-c", str(core)]) + cmd
     with open(out / "logs" / f"{t}.txt", "w") as lf:
         subprocess.run(cmd, cwd=REPO, env=env, stdout=lf, stderr=subprocess.STDOUT)
 
@@ -76,14 +79,19 @@ def result(prep, b, series, x):
 
 def bisect_points(vals_res):
     """vals_res: sorted [(x, (hit, ret))]; 3 interior points (geometric) between the largest x meeting the target and the next larger x
-    that does not"""
-    ok = [x for x, r in vals_res if r and r[1] >= TARGET]
+    that does not. 11-27 (--target other than 0.9): when every x meets the target, 2x and 4x the largest; when none does, 1/2 and 1/4
+    of the smallest (the crossing lies outside the grid)"""
+    known = [(x, r) for x, r in vals_res if r]
+    ok = [x for x, r in known if r[1] >= TARGET]
+    if known and not ok:
+        lo_x = min(x for x, _ in known)
+        return [round(lo_x / 2, 6), round(lo_x / 4, 6)] if lo_x > 1e-5 else []
     if not ok:
         return []
     lo = max(ok)
-    bad = [x for x, r in vals_res if r and x > lo and r[1] < TARGET]
+    bad = [x for x, r in known if x > lo and r[1] < TARGET]
     if not bad:
-        return []
+        return [round(lo * 2, 6), round(lo * 4, 6)] if lo < 50 else []
     hi = min(bad)
     return [round(lo * (hi / lo) ** (i / 4), 5) for i in (1, 2, 3)]
 
@@ -105,7 +113,7 @@ def tune(cells, workers, first_core):
             with lock:
                 slots.append(c)
                 slots.sort()
-    for rnd in range(3):                       # round 0: the grids; rounds 1-2: bisection
+    for rnd in range(ROUNDS):                  # round 0: the grids; then bisection (or extension past the grid's ends)
         jobs = []
         for cell in cells:
             prep, b = cell.split(":")
@@ -138,12 +146,19 @@ def summary(cells):
 
 
 def main():
+    global TARGET, ROUNDS, NO_PIN
     ap = argparse.ArgumentParser()
     ap.add_argument("cells", nargs="+")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--first-core", type=int, default=0)
     ap.add_argument("--summary", action="store_true")
+    ap.add_argument("--target", type=float, default=0.9, help="11-27: retention target of the bisection (T sweep); runs are stored "
+                    "per setting, so every target shares them")
+    ap.add_argument("--rounds", type=int, default=3, help="grid round + bisection / extension rounds")
+    ap.add_argument("--no-pin", action="store_true", help="run unpinned at nice 19 (soaks up idle CPU between pinned jobs)")
     a = ap.parse_args()
+    TARGET, ROUNDS = a.target, a.rounds
+    NO_PIN = a.no_pin
     if a.summary:
         return summary(a.cells)
     tune(a.cells, a.workers, a.first_core)

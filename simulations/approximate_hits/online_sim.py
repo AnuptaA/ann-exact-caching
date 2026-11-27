@@ -1890,6 +1890,31 @@ class Sim:
                 pop.selected.append(len(pairs) - 1)
                 chosen.append(c)
                 self.cost["admit_all"] = self.cost.get("admit_all", 0) + 1
+        og_diag = None
+        if getattr(a, "og_diag", False):
+            # 11-27 diagnostic (population collapse): who leaves and who comes in this batch, before the changes are applied.
+            # shared = share of an entry's vectors that at least one other entry also holds; credit per owned vector = the eviction key
+            from collections import Counter
+            cache._update_members()
+            cnt_ = cache._count
+
+            def _shared(c):
+                m_ = cache.members(c)
+                return float((cnt_[m_] >= 2).mean()) if len(m_) else 0.0
+            vic = [v for v in victims if v in cache.entries]
+            inc = [c for c in cache.entries if c not in cache.shallow]
+            sel = [pairs[jj] for jj in pop.selected]
+            og_diag = {
+                "victims": {"n": len(vic), "K_mean": float(np.mean([cache.entries[v] for v in vic])) if vic else None,
+                            "shared_mean": float(np.mean([_shared(v) for v in vic])) if vic else None,
+                            "credit_per_own_mean": float(np.mean([credit.get(v, 0.0) / size.get(v, 1) for v in vic])) if vic else None,
+                            "zero_credit": int(sum(credit.get(v, 0.0) == 0 for v in vic)),
+                            "K_hist": {int(k_): int(n_) for k_, n_ in Counter(cache.entries[v] for v in vic).items()}},
+                "added": {"n": len(sel), "n_new": int(sum(c not in cache.entries for c, _ in sel)),
+                          "K_hist": {int(k_): int(n_) for k_, n_ in Counter(K for _, K in sel).items()}},
+                "cache": {"K_mean": float(np.mean([cache.entries[c] for c in inc])) if inc else None,
+                          "shared_mean": float(np.mean([_shared(c) for c in inc])) if inc else None,
+                          "credit_per_own_median": float(np.median([credit.get(c, 0.0) / size.get(c, 1) for c in inc])) if inc else None}}
         for v in victims:
             if v in cache.entries:
                 cache.remove(v)
@@ -1920,7 +1945,8 @@ class Sim:
                             "cand_audited_hits": locals().get("n_aud_q", 0), "n_new": len(new),
                             "n_scoring_queries": int(len(sq)), "scoring_weight": int(np.sum(sw)),
                             "t": t, "realized_prev": self._og_realized, "rho": rho, "added": len(pop.selected), "evicted": len(victims), "aux": aux,
-                            "entries": len(cache.entries), "cached": cache.n_cached(), "shallow": len(cache.shallow)})
+                            "entries": len(cache.entries), "cached": cache.n_cached(), "shallow": len(cache.shallow),
+                            **({"diag": og_diag} if og_diag is not None else {})})
 
     # -- database events ---------------------------------------------------
 
@@ -2531,6 +2557,8 @@ def make_parser():
                     help="legacy exchange (--no-og-marginal): an entry's served credit counts every served answer vector it holds "
                          "in full (full), the vector's credit is divided equally among the entries holding it (split), or each served hit's "
                          "credit is divided among the entries by how many of its answer vectors each holds (prop)")
+    ap.add_argument("--og-diag", action="store_true",
+                    help="11-27 diagnostic: log per batch who leaves / comes in (K, shared share, credit per owned vector) in og_log")
     ap.add_argument("--og-evict-tiebreak", action=argparse.BooleanOptionalAction, default=False,
                     help="marginal exchange: break ties in hit loss per freed vector by the freed vectors' weighted top-k "
                          "coverage of the scoring requests (the add side's secondary key)")

@@ -101,8 +101,20 @@ def flat():
     return out
 
 
+def credfull():
+    """11-27: the population fix candidate (full credit instead of split credit) on the drift streams, without and with the debt
+    technique (untimed, seed 0): TriviaQA's post-shift adaptation collapses with split credit (entries 1,900 -> 727)"""
+    out = []
+    for w, st in DRIFT:
+        base = f"{RES}/drift_v4_timed/{w}/{st}/base1_s0/ogreedy.json"
+        extra = ["timing_compose=none", "timing_every=50", "log_served=False", "og_credit_mode=full"]
+        out.append(line(base, f"{RES}/drift_v5/{w}/{st}/credfull_s0", extra))
+        out.append(line(base, f"{RES}/drift_v5/{w}/{st}/credfull_debt_s0", extra + [f"debt_budget={BUDGET}"]))
+    return out
+
+
 if __name__ == "__main__":
     g = sys.argv[1]
     lines = {"timed": lambda: drift(True), "untimed": lambda: drift(False), "data": data, "steady": steady, "oracle": oracle,
-             "flat": flat}[g]()
+             "flat": flat, "credfull": credfull}[g]()
     print("\n".join(lines))

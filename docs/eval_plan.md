@@ -116,7 +116,14 @@ Status: DONE / RUNNING / TODO / LATER.
     0.75, but removing the entry leaves 5 of the 10 and loses the whole hit; full credit counts 1.0). The eviction order is credit per
     owned vector, and each eviction raises the neighbours' owned-vector count, which lowers their credit per owned vector under
     either credit (a cascade is possible in both); split credit makes overlapping entries look ~25% cheaper, so the cascade starts
-    more easily. RUNNING round 3: the whole headline with the current core,
+    more easily. Instrumented rerun (`--og-diag`, MedRAG 0.01% seed 0, `diag_pop/.../{base,credfull}_diag_s0`): with split credit
+    the churn grows steadily before the collapse (entries evicted per batch: 5-8 at 22-30K, 20-30 at 50K, 55-70 at 70-80K, 100-150
+    at 88K+; up to 44 per batch had no credit at all, mostly entries added a batch or two earlier, whose credit covers only their few
+    batches in the cache while candidates are valued on the full 20K window); the share of vectors held by more than one entry falls
+    from 0.87 to 0.55 as entries drop from ~490 to ~170. With full credit the churn stays at 2-13 per batch all run, entries ~520,
+    shared share 0.88, hit rate 40.3% vs 35.4%. So a second, separate bias: newly added entries are judged on less evidence (an
+    age bias, as in LFU); full credit hides it by valuing established entries ~7x higher than split credit does.
+    RUNNING round 3: the whole headline with the current core,
     split vs full credit, seeds 0 and 1 (`final_split/`, `final_credfull/`). Decision needed from Jialin.
 
 LATER: why LRU beats ours at TriviaQA 0.6 10% (memory full, entries 2.3x LRU's); audited hits in the score; a longer final phase in
