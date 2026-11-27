@@ -55,6 +55,24 @@ cache serving live queries in front of the real backend, maintenance included) i
 
 ## Experiments
 
+**11-27 20:00 results of the v7 runs (exact backend):**
+- Headline (`final_v7_noaudcand`, 2 seeds): within -1 to +0.5 points of v6 + debt everywhere except TriviaQA 0.6 10% (61.4 vs 64.2,
+  seed 0 only so far); recall of hits 0.913-0.923 in every cell. Untuned baselines: Aker at its defaults recall 0.50-0.87 (SPACEV 0.99:
+  0.92-0.95); QVCache at its paper's settings + D rule 57-87% hits at recall 0.06-0.78 on the text workloads, 0.74-0.99 on SPACEV.
+- T sweep (ours, six cells, seed 0): recall meets every target (0.831-0.841 at 0.8, 0.871-0.885 at 0.85, 0.956-0.962 at 0.95); hit
+  rate e.g. MedRAG 0.1% 91.1 / 86.4 / 78.4 / 68.1%, LAION 1% 55.9 / 49.2 / 41.3 / 30.5% at 0.8 / 0.85 / 0.9 / 0.95.
+- Data changes (`data_v7_noaudcand`, hit % / max true damage): burst SPACEV hold + debt 20.3 / 4, debt 20.9 / 11, hold 20.8 / 2,
+  recalibration only 21.5 / 37, frozen 23.4 / 280; TriviaQA 27.6 / 2, 28.4 / 34, 28.8 / 6, 29.7 / 105, 34.6 / 822. Baselines
+  (`data_base`): Aker 4.2 / 20 and 10.6 / 99, Aker Delta 10 2.7 / 44 and 6.5 / 142, Proximity+ 4.6 / 10 and 10.7 / 126; gradual:
+  TriviaQA Aker 129, Proximity+ 189 (no stops: damage only grows).
+- **Problem found: the known-change hold under gradual updates.** The gradual shell stream changes ~0.28% of the database every batch,
+  above the hold's 0.1% threshold, so the hold fires every batch and the cache serves nothing (hold + debt: 0.2-0.3% hits). Debt only:
+  21.9 / 4 (SPACEV), 31.0 / 16 (TriviaQA). The hold rule needs a decision (e.g. a larger threshold, or bursts relative to the recent
+  change rate); pending Jialin.
+- Costs (CPU seconds, v7 SPACEV / TriviaQA 1%): maintenance (greedy exchange, Python) 4.6 / 14.7 s per 1,000 queries (the oracle
+  diagnostic 0.05 s); applying the burst 31.7 / 263 us per event; the real search for affected entries (probe: distances from each
+  insert to 4,066 / 2,948 centers, brute force) 83 / 92 us CPU per insert. Aker: 25-94 us per insert, 1-2 us per delete.
+
 Status: DONE / RUNNING / TODO / LATER.
 
 1. **Headline: hit rate at retention >= 0.9, exact backend, per cache size.**
