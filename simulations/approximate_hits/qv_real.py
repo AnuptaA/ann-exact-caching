@@ -74,7 +74,14 @@ def main():
     ap.add_argument("--strategy", default="SEQUENTIAL_LRU_ADAPTIVE")
     ap.add_argument("--max-queries", type=int, default=0)
     ap.add_argument("--settle-ms", type=float, default=0.0, help="wait after a miss so the async insert can finish")
+    ap.add_argument("--det", action="store_true", help="deterministic: insert and theta updates synchronous and in order "
+                    "(1 insert thread, no lazy theta updates, wait for the background work after every miss); needs the "
+                    "patched build third_party/qvcache-det (QV_DIR)")
+    ap.add_argument("--timed", action="store_true", help="record the cache-path time of every search call (ms) in the result "
+                    "(key 'timing': hit, dt_ms of the requests after the warm-up; the format throughput_replay.py arms read)")
     a = ap.parse_args()
+    if a.det:
+        a.insert_threads = 1
     cell = json.loads(Path(a.cell).read_text())
     k = cell["k"]
     db = np.load(cell["db"], mmap_mode="r")
@@ -83,16 +90,19 @@ def main():
     stream = np.load(cell["stream"])
     if a.max_queries:
         stream = stream[:a.max_queries]
-    base = Path(a.cell).with_name("base.bin")          # PCA sample file, written once per cell
+    # PCA sample file, written once per cell. QVCache fits its PCA on a 1/1000 sample of this file: the official rate on a 10M-vector
+    # database gives 10K points. 11-26: the first version wrote 50,000 vectors (base.bin) = a 50-point PCA, a handicap; the patched build
+    # (--det, QV_PCA_SAMPLE_RATE=10) fits it on 10K points of a 100K-vector sample file.
+    base = Path(a.cell).with_name("base.bin" if not a.det else "base_pca100k.bin")
     if not base.exists():
-        write_base(db, base, 50000)
+        write_base(db, base, 50000 if not a.det else 100000)
     backend = AnswerBackend(db, q, top, stream, k)
     cache = qvc.QVCache(str(base), str(Path(a.out).with_suffix(".pca")), a.R, a.memory_L, 8, 8, 1.2, a.threads, a.threads, False,
                         a.p, a.D, int(cell["budget"]), 2, bool(a.regional), a.pca_dim, a.buckets, 2 ** 63,
-                        a.insert_threads, True, a.mini, False, 32, qvc.Metric.L2 if hasattr(qvc, "Metric") else None, backend) \
+                        a.insert_threads, not a.det, a.mini, False, 32, qvc.Metric.L2 if hasattr(qvc, "Metric") else None, backend) \
         if hasattr(qvc, "Metric") else qvc.QVCache(str(base), str(Path(a.out).with_suffix(".pca")), a.R, a.memory_L, 8, 8, 1.2,
                                                     a.threads, a.threads, False, a.p, a.D, int(cell["budget"]), 2,
-                                                    bool(a.regional), a.pca_dim, a.buckets, 2 ** 63, a.insert_threads, True,
+                                                    bool(a.regional), a.pca_dim, a.buckets, 2 ** 63, a.insert_threads, not a.det,
                                                     a.mini, False, 32, backend=backend)
     try:
         cache.set_search_strategy(getattr(qvc.SearchStrategy, a.strategy))
@@ -100,14 +110,19 @@ def main():
         print("strategy:", e)
     hits = np.zeros(len(stream), bool)
     ret = np.zeros(len(stream))
+    dts = np.zeros(len(stream))
     t0 = time.time()
     for i, r in enumerate(stream):
         qv = np.asarray(q[r], np.float32)
+        t_s = time.perf_counter()
         hit, tags, _ = cache.search(qv, k)
+        dts[i] = (time.perf_counter() - t_s) * 1e3
         hits[i] = bool(hit)
         if hit:
             got = np.asarray(tags, np.int64) - 1            # QVCache returns tags with a +1 offset
             ret[i] = len(set(got.tolist()) & set(np.asarray(top[r][:k], np.int64).tolist())) / k
+        elif a.det:
+            cache.wait_for_background()
         elif a.settle_ms:
             # wait for the asynchronous insert of this miss: until the cache's vector count has changed and been still for 2 ms,
             # at most --settle-ms (misses whose vectors are all cached never change it)
@@ -130,8 +145,10 @@ def main():
                retention=float(ret[served].sum() / max(served.sum(), 1)), seconds=time.time() - t0,
                vectors_in_cache=int(cache.get_number_of_vectors_in_memory_index()), backend_searches=backend.n_search,
                hit_rate_all=float(hits.mean()))
+    if a.timed:
+        res["timing"] = dict(hit=hits[w:].tolist(), dt_ms=dts[w:].tolist())
     Path(a.out).write_text(json.dumps(res))
-    np.savez_compressed(Path(a.out).with_suffix(".perq.npz"), hits=hits, ret=ret)
+    np.savez_compressed(Path(a.out).with_suffix(".perq.npz"), hits=hits, ret=ret, dt_ms=dts)
     print(json.dumps(res), flush=True)
     import os
     os._exit(0)            # the cache's worker threads can hang the interpreter's shutdown (containers that never exited)

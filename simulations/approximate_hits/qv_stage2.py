@@ -40,10 +40,11 @@ def main():
     plan = {}
     for c in a.cells:
         w, b = c.split(":")
-        runs = [(f, load(f)) for f in sorted((RES / w / f"b{b}" / "runs").glob(f"*{a.prefix}.json"))]
+        runs = [(f, load(f)) for f in sorted((RES / w / f"b{b}" / "runs").glob(f"*{a.prefix}.json"))
+                if not f.name.startswith(("full_", "final_"))]
         ok = sorted([r for r in runs if r[1]["retention"] >= TARGET], key=lambda r: -r[1]["hit_rate"])[:3]
         cand = ok if ok else sorted(runs, key=lambda r: -r[1]["retention"])[:2]
-        plan[(w, b)] = [(f.stem[:-len(a.prefix)], r["args"]) for f, r in cand]
+        plan[(w, b)] = [(f.stem[:len(f.stem) - len(a.prefix)], r["args"]) for f, r in cand]
     jobs = [(w, b, f"full_{tag}_r{i}", extra_of(args)) for (w, b), cs in plan.items() for tag, args in cs for i in (1, 2)]
     with ThreadPoolExecutor(a.workers) as ex:
         list(ex.map(lambda j: _run(*j), jobs))

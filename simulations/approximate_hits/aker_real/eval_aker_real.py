@@ -60,7 +60,11 @@ class Aker:
         import os
         # Proximity mode: a separate build (libakershim_prox.so, see build.sh); its library dir must
         # come first in LD_LIBRARY_PATH, checked here because the other one would load silently
-        name = "libakershim_prox.so" if os.environ.get("AKER_GLOBAL_THRESH") else "libakershim.so"
+        name = "libakershim_prox.so" if os.environ.get("AKER_GLOBAL_THRESH") else os.environ.get("AKER_SHIM", "libakershim.so")
+        if name == "libakershim_init.so":            # audit build (build_init.sh): initial threshold min_distance * AKER_INIT_FRAC
+            first = os.environ.get("LD_LIBRARY_PATH", "").split(":")[0]
+            if not first.endswith("aker_init/build/lib"):
+                raise SystemExit("init-fraction build: put ~/third_party/aker_init/build/lib first in LD_LIBRARY_PATH")
         if name == "libakershim_prox.so":
             first = os.environ.get("LD_LIBRARY_PATH", "").split(":")[0]
             if not first.endswith("aker_prox/build/lib"):

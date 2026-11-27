@@ -515,8 +515,10 @@ class Sim:
         self.M = args.budget * len(D["db"])
         if getattr(args, "cache_impl", "python") == "core":     # the C++ core (doc 9ah), .venv-core
             from simulations.approximate_hits.core_cache import CoreCache
+            # 11-26: --no-maintain on the core = silent database changes: the cache is never told about inserts or deletes (apply_events
+            # skips data_changed); the truth still changes. (The core cannot hold frozen balls; the cache simply is not notified.)
             self.cache = CoreCache(D, args.k, args.R, args.bits, self.M,
-                                   maintain=not getattr(args, "no_maintain", False), threads=args.core_threads,
+                                   maintain=True, threads=args.core_threads,
                                    ef1=args.core_ef1, ef2=args.core_ef2, ball_mode=args.core_ball_mode,
                                    ball_m=args.core_ball_m, ball_ef=args.core_ball_ef,
                                    ball_scan_below=args.core_ball_scan_below,
@@ -589,6 +591,9 @@ class Sim:
     def calibrate(self, t):
         """lambda from the labeled queries of the last --cal-span queries since
         the last reset (weighted normal bound, fixed order)."""
+        fz = getattr(self.a, "freeze_lambda_at", 0)
+        if fz and t > fz and getattr(self, "lam", None) is not None:
+            return                      # 11-26 reference: lambda frozen from this request on (no recalibration)
         lo = max(t - self.a.cal_span, getattr(self, "win_start", 0))      # doc 9aw: after an alarm only newer labels
         self.cal = [c for c in self.cal if c[0] > lo]
         self.ref = [r for r in self.ref if r[0] > lo]
@@ -882,7 +887,10 @@ class Sim:
         if getattr(self.a, "og_repop", "exchange") != "exchange":
             self._repop_step(qb, serve, near, t)
         else:
+            import time as _t
+            _m0 = _t.perf_counter()
             self._ogreedy_step(qb, serve, near, t)
+            self.cost.setdefault("maint", []).append({"t": int(t), "repop_s": _t.perf_counter() - _m0})     # 11-26: maintenance wall time
         if getattr(self.a, "og_recent_share", 0.0) > 0:
             self._recent_step(qb, serve, t)
 
@@ -1910,7 +1918,8 @@ class Sim:
         self.cost["center_checks"] += n_ins * len(self.cache.entries)
         if self.maintained:
             self.cost["label_updates"] += n_ins * sum(len(c[4]) for c in self.cal)
-        self.cache.data_changed(ids)
+        if not (getattr(self.a, "no_maintain", False) and getattr(self.a, "cache_impl", "python") == "core"):
+            self.cache.data_changed(ids)
         if self.a.method != "lru" and self.cache.memory() > self.M:
             self.cache.set_p_to_fill()
         self.cal_stale = True
@@ -1975,7 +1984,9 @@ class Sim:
         pos = t - self.a.warmup
         if pos % T["every"] == 0:
             j = pos // T["every"]
-            charge = 0.0 if r.hit else float(T["compose"][j]) if j < len(T["compose"]) else np.nan
+            # a miss is charged the DiskANN time measured for the request at this position; with --timing-every 1 the composed array
+            # (every 50th request of the trace) is shorter than the stream: beyond it, the mean (was NaN; 11-26)
+            charge = 0.0 if r.hit else float(T["compose"][j]) if j < len(T["compose"]) else float(np.mean(T["compose"]))
             T["lat"].append(dt + charge)
             T["hit"].append(bool(r.hit))
             T["dt"].append(dt)                     # the cache path alone (doc 9ap: replayed by throughput_replay.py)
@@ -2047,13 +2058,21 @@ class Sim:
         for s in range(a.warmup, len(self.stream), a.batch):
             qb = self.stream[s:s + a.batch]
             t = s + len(qb)
+            import time as _t
+            _u0 = _t.perf_counter()
             n_ev = self.apply_events(s)
+            if n_ev:            # 11-26: cost of applying database updates (presence, cache upkeep), per batch with events
+                self.cost.setdefault("updates", []).append({"t": int(t), "events": int(n_ev), "s": _t.perf_counter() - _u0})
             reset_frac = getattr(a, "reset_on_change", 0)
             if reset_frac and n_ev >= reset_frac * len(self.D["db"]):
                 # a known large change: calibrate only on labels from now on
                 self.events.append({"t": t, "event": "known_change", "n": n_ev})
                 self.reset_detection()
                 self.window = []
+                if getattr(a, "alarm_mode", "audit") == "hold":
+                    # 11-26 zero risk for a known change: serve nothing in this batch (its requests all become fresh labels of
+                    # the changed database), then calibrate on post-change labels only
+                    self.hold_until = t
             # --update-every U (doc 9ag): LRU / ogreedy admit and evict after every U requests of the
             # batch (U = 1: every request, as the timing harness's LRU and Aker do); labels, calibration
             # and drift tests stay per batch. Default: once per batch.
@@ -2169,7 +2188,7 @@ class Sim:
                 self.served_pos.extend((s + np.flatnonzero(serve)).tolist())
                 self.audit_pos.extend((s + np.flatnonzero(audit)).tolist())
             self.cost["topk"] += int((~serve).sum() + audit.sum())
-            self.log.append({"t": t, "n": len(qb), "served": int(serve.sum()),
+            self.log.append({"t": t, "n": len(qb), "served": int(serve.sum()), "p": float(getattr(cache, "p", float("nan"))),
                              "served_retention_sum": float(y[serve].sum()),
                              "served_retention_exact_sum": float(y_exact[serve].sum()),
                              "served_backend_recall_sum": float(b_rec[serve].sum()),
@@ -2233,7 +2252,10 @@ class Sim:
                         pending.pop(0)
                     self.try_rebuild(t)
                     last_check = t
+                import time as _t
+                _c0 = _t.perf_counter()
                 self.calibrate(t)
+                self.cost.setdefault("calib_s", []).append(_t.perf_counter() - _c0)
                 if getattr(a, "og_dump", None) and self.cal:      # doc 9aw diagnostics: calibration composition
                     cs_ = np.concatenate([c[1] for c in self.cal]); cw_ = np.concatenate([c[3] for c in self.cal])
                     self.log[-1].update(cal_w=float(cw_.sum()), cal_fast_w=float(cw_[cs_ >= 1e8].sum()),
@@ -2262,6 +2284,11 @@ class Sim:
                              "cache": dict(summ(lat) or {}, hits_ms=summ(lat[hit]), misses_ms=summ(lat[~hit])),
                              "stage_ms": dict(zip(("knn", "balls", "shell", "model", "serve"),
                                                   map(float, st.mean(axis=0)))) if len(st) else None,
+                             # 11-26: the same split by outcome (the mini cache's hits have all-zero stages and are counted in "hit")
+                             "stage_ms_hit": dict(zip(("knn", "balls", "shell", "model", "serve"), map(float, st[hit].mean(axis=0))))
+                             if len(st) and hit.any() else None,
+                             "stage_ms_miss": dict(zip(("knn", "balls", "shell", "model", "serve"), map(float, st[~hit].mean(axis=0))))
+                             if len(st) and (~hit).any() else None,
                              "lat_ms": lat.tolist(), "hit": hit.tolist(), "dt_ms": (np.array(T["dt"]) * 1e3).tolist(),
                              "ef1": self.cache.ef1, "ef2": self.cache.ef2}
         return res
@@ -2361,11 +2388,15 @@ def make_parser():
                     help="ogreedy: also admit fresh misses (no evidence of their own) at the K whose "
                          "hindsight value on this run (earlier misses vs later ones) is best, while it "
                          "beats the victims' credit per vector")
-    ap.add_argument("--og-admit-all", type=int, default=0,
-                    help="ogreedy (doc 9av diagnosis): also admit every new miss not chosen by greedy at this K, "
-                         "evicting least recently used entries for room (0 = off)")
-    ap.add_argument("--og-admit-noevict", action="store_true",
-                    help="with --og-admit-all: admit the extra misses only while there is free memory (no eviction)")
+    # 11-26 (Jialin): admit into free memory is the default. A miss with no observed reuse has zero utility on the 20K-request
+    # scoring window and was never admitted, even into empty memory; LRU admits every miss. Test (results/lru_dive): SPACEV Zipf 0.6
+    # 10% 32.8 -> 46.6%, LAION-Prompts 10% 58.3 -> 72.5%, retention unchanged. --og-admit-all 0 gives the earlier behavior.
+    ap.add_argument("--og-admit-all", type=int, default=20,
+                    help="ogreedy: also admit every new miss not chosen by greedy, as an entry of this K (0 = off); "
+                         "see --og-admit-noevict")
+    ap.add_argument("--og-admit-noevict", action=argparse.BooleanOptionalAction, default=True,
+                    help="with --og-admit-all: admit the extra misses only while there is free memory (default); "
+                         "--no-og-admit-noevict also evicts least recently used entries for room")
     # doc 9av (11-24, Jialin): continuous greedy scores candidates and incumbents the same way, on the same queries. These three
     # are the default; --no-og-marginal --no-og-score-all --no-og-cand-audits give the earlier algorithm (candidates scored on
     # past misses only, incumbents by attributed credit x oracle-to-served scale, candidates from misses only)
@@ -2457,7 +2488,7 @@ def make_parser():
                     help="reference: every query is labeled for calibration at no cost")
     ap.add_argument("--stream", choices=["random", "shift", "trace", "multishift", "shiftA", "shiftB"],
                     default="shift")
-    ap.add_argument("--data-change", choices=["none", "churn", "drift"], default="none",
+    ap.add_argument("--data-change", choices=["none", "churn", "drift", "targeted", "outside", "shell"], default="none",
                     help="database inserts / deletes (online_prepare_data.py)")
     ap.add_argument("--schedule", choices=["gradual", "burst"], default="gradual")
     ap.add_argument("--backend-recall", type=float, default=1.0,
@@ -2481,6 +2512,8 @@ def make_parser():
     ap.add_argument("--alarm-level", type=float, default=None,
                     help="fixed per-check false-alarm level (default: delta_alarm "
                          "spread over checks, no accumulation)")
+    ap.add_argument("--freeze-lambda-at", type=int, default=0,
+                    help="reference runs: stop recalibrating lambda after this request (0 = never)")
     ap.add_argument("--audit-target", type=int, default=30,
                     help="raise the audit rate to aim at this many audits per batch "
                          "(0 = fixed rate)")

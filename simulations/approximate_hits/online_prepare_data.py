@@ -87,7 +87,8 @@ def present_counts(topU, present):
 def main():
     ap = argparse.ArgumentParser(formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     ap.add_argument("--prep", type=str, default="simulations/approximate_hits/results/online/esci1m")
-    ap.add_argument("--kind", choices=["churn", "drift"], required=True)
+    ap.add_argument("--kind", choices=["churn", "drift", "targeted", "outside", "shell"], required=True)
+    ap.add_argument("--stream", type=str, default="trace", help="targeted: the stream whose warm-up requests define the hot queries")
     ap.add_argument("--n-db", type=int, default=1000000)
     ap.add_argument("--frac", type=float, default=0.1)
     ap.add_argument("--n-db-clusters", type=int, default=50)
@@ -114,6 +115,31 @@ def main():
     info = {"kind": args.kind, "frac": args.frac, "R_union": args.R_union}
     if args.kind == "churn":
         held = rng.choice(len(db), int(args.frac * len(db)), replace=False)
+    elif args.kind == "targeted":
+        # 11-26 harmful case: the true top-10 of every request of the warm-up are absent from the database until the burst, so
+        # the warm-up cache is built without them; after the burst, every request near a warm-up query has them back in its
+        # true answer. A cache that is not told about the inserts keeps serving the old answers.
+        st = np.load(prep / "streams.npz")[args.stream]
+        hot = np.unique(st[:args.warmup])
+        held = np.unique(topU[hot, :10]).astype(np.int64)
+        info.update(stream=args.stream, n_hot_queries=int(len(hot)))
+    elif args.kind == "shell":
+        # 11-26 informed case 3: the neighbors at ranks 11-100 of every warm-up request are absent until the burst: they land
+        # in the balls and shells the cache already has (more cached / sampled vectors, the shell sampling rate p must fall)
+        st = np.load(prep / "streams.npz")[args.stream]
+        hot = np.unique(st[:args.warmup])
+        held = np.setdiff1d(np.unique(topU[hot, 10:100]), np.unique(topU[hot, :10])).astype(np.int64)
+        info.update(stream=args.stream, n_hot_queries=int(len(hot)))
+    elif args.kind == "outside":
+        # 11-26 informed harmful case: vectors that become true top-10 neighbors of requests after the burst but lie outside
+        # the top-R (ball + shell depth) of every warm-up request, so no warm-up entry's ball or shell holds them: the cache is
+        # told about them, but they land where it does not look, and the old threshold over-trusts its answers
+        st = np.load(prep / "streams.npz")[args.stream]
+        hot = np.unique(st[:args.warmup])
+        later = np.unique(st[args.burst_at:])
+        near_centers = np.unique(topU[hot, :args.R])
+        held = np.setdiff1d(np.unique(topU[later, :10]), near_centers).astype(np.int64)
+        info.update(stream=args.stream, n_hot_queries=int(len(hot)), n_later_queries=int(len(later)))
     else:
         path = prep / "db_clusters.npy"
         if path.exists():

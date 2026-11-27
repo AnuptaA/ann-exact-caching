@@ -89,7 +89,7 @@ def spin(seconds):
         pass
 
 
-def run_arm(name, hit, dt, qids, clients, jobs, done, audit=None, k_miss=10, fetch=None):
+def run_arm(name, hit, dt, qids, clients, jobs, done, audit=None, k_miss=10, fetch=None, per_batch=0):
     """audit (doc 9as, I/O-complete): requests whose hit is audited; each audit is a real backend search issued as
     background work (it occupies a backend process but no client waits for it). Misses search with k_miss results
     (a deep list taken from the answer search costs the same at L >= k_miss). Wall time runs until the background
@@ -142,7 +142,17 @@ def run_arm(name, hit, dt, qids, clients, jobs, done, audit=None, k_miss=10, fet
         drain(True)
     wall = time.perf_counter() - t0
     lat = (finish - issue) * 1e3
-    return {"arm": name, "n": n, "wall_s": wall, "qps": n / wall, "hit_rate": float(np.mean(hit)),
+    extra = {}
+    if per_batch:
+        # throughput of each batch: requests of the batch / time between the completion of the previous and the batch's last
+        # request (completion order sorted; the closed loop finishes requests nearly in order)
+        fs = np.sort(finish - t0)
+        edges = np.arange(per_batch, n + 1, per_batch) - 1
+        ends = fs[edges]
+        starts = np.r_[0.0, ends[:-1]]
+        extra = {"batch_qps": (per_batch / np.maximum(ends - starts, 1e-9)).tolist(),
+                 "batch_mean_ms": [float(lat[b:b + per_batch].mean()) for b in range(0, len(edges) * per_batch, per_batch)]}
+    return {**extra, "arm": name, "n": n, "wall_s": wall, "qps": n / wall, "hit_rate": float(np.mean(hit)),
             "audits": int(audit.sum()) if audit is not None else 0, "k_miss": k_miss,
             "vector_rereads": int(fetch.sum()) if fetch is not None else 0,
             "mean_ms": float(lat.mean()), "p50_ms": float(np.percentile(lat, 50)), "p90_ms": float(np.percentile(lat, 90)),
@@ -166,6 +176,9 @@ def main():
                     help="doc 9as: audited hits of runs logged with --log-served become background searches; misses of "
                          "arms named ours* search with k = --k-deep")
     ap.add_argument("--k-deep", type=int, default=128)
+    ap.add_argument("--stream-name", default=None, help="stream of the workload's streams.npz (default: the workload's)")
+    ap.add_argument("--warm", type=int, default=None, help="requests before the replayed ones (default min(20000, len/5))")
+    ap.add_argument("--per-batch", type=int, default=0, help="also report the throughput of every batch of this many requests")
     ap.add_argument("--no-reread", action="store_true", help="--io-complete without the vector re-reads")
     a = ap.parse_args()
     w = get(a.workload)
@@ -173,8 +186,8 @@ def main():
     info["nodes"] = w.node_cache() if a.nodes is None else a.nodes
     if a.index_dir:
         info["index_dir"] = a.index_dir
-    stream = np.asarray(np.load(w.prep_dir / "streams.npz")[w.stream], dtype=np.int64)
-    warm = min(20000, len(stream) // 5)
+    stream = np.asarray(np.load(w.prep_dir / "streams.npz")[a.stream_name or w.stream], dtype=np.int64)
+    warm = a.warm if a.warm is not None else min(20000, len(stream) // 5)
     post = stream[warm:]
     arms = []
     for spec in a.arm:
@@ -238,7 +251,7 @@ def main():
                 at, m = t["reread_at"]
                 keep = (at >= 0) & (at < n)
                 np.add.at(fe, at[keep], m[keep])
-            r = run_arm(name, hit, dt, qids, c, jobs, done, audit=aud, k_miss=km, fetch=fe)
+            r = run_arm(name, hit, dt, qids, c, jobs, done, audit=aud, k_miss=km, fetch=fe, per_batch=a.per_batch)
             r["nodes"] = info["nodes"]
             out.append(r)
             logger.info(f"clients {c:3d} {name:12s} hit {100 * r['hit_rate']:5.1f}% audits {r['audits']} rereads {r['vector_rereads']} k {km}  {r['qps']:7.1f} QPS  "

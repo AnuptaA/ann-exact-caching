@@ -15,8 +15,9 @@ from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 REPO = Path("/local/home/jialind/ann-exact-caching")
-QV = Path("/local/home/jialind/third_party/qvcache-vldb26")
-RES = REPO / "simulations/approximate_hits/results/qvcache_real"
+import os
+QV = Path(os.environ.get("QV_DIR", "/local/home/jialind/third_party/qvcache-vldb26"))
+RES = REPO / "simulations/approximate_hits/results" / os.environ.get("QV_RES", "qvcache_real")
 
 
 def run(w, b, name, extra):
@@ -29,7 +30,7 @@ def _run(w, b, name, extra):
         return
     out.mkdir(parents=True, exist_ok=True)
     cell = RES / w / f"b{b}"
-    cmd = ["docker", "run", "--rm", "--network", "none", "--user", f"{__import__('os').getuid()}:{__import__('os').getgid()}", "-v", f"{QV}:/qv", "-v", f"{REPO}:/ann:ro", "-v", f"{cell}:/out",
+    cmd = ["docker", "run", "--rm"] + (["--cpuset-cpus", os.environ["QV_CPUSET"]] if os.environ.get("QV_CPUSET") else []) + (["-e", "QV_PCA_SAMPLE_RATE=" + os.environ["QV_PCA_SAMPLE_RATE"]] if os.environ.get("QV_PCA_SAMPLE_RATE") else []) + [ "--network", "none", "--user", f"{__import__('os').getuid()}:{__import__('os').getgid()}", "-v", f"{QV}:/qv", "-v", f"{REPO}:/ann:ro", "-v", f"{cell}:/out",
            "-w", "/out", "qvcache-vldb26", "python3.10", "/ann/simulations/approximate_hits/qv_real.py", "--cell", "/out/cell.json",
            "--out", f"/out/runs/{name}.json"] + extra
     with open(out / f"{name}.log", "w") as f:

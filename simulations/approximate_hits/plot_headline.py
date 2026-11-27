@@ -36,10 +36,11 @@ STYLE = {"aker_paper": ("Aker, paper default (a_T .25, a_L 1.1)", "#0072B2", "D"
          "ours_drift": ("Ours, drift handling (timing)", "#CC79A7", "o", 1.8),
          "ours_online": ("Ours, continuous greedy", "#7F3F00", "P", 1.8),
          "lru": ("LRU", "#6B6B6B", "^", 1.6),
-         "aker": ("Aker, tuned by hand to the target", "#0072B2", "D", 1.6),
-         "qvcache": ("QVCache, tuned by hand to the target", "#009E73", "s", 1.6),
+         "aker": ("Aker (adaptive thresholds), tuned to the target", "#0072B2", "D", 1.6),
+         "proximity": ("Proximity+ (fixed global threshold), tuned to the target", "#56B4E9", "v", 1.6),
+         "qvcache": ("QVCache (official code, deterministic build), tuned to the target", "#009E73", "s", 1.6),
          "ours_final": ("Ours, final config (mini cache 2%, deep list = search list, max 128 or 500)", "#E69F00", "*", 2.4)}
-JITTER = {"ours_final": 1.02, "ours": 1.0, "ours_drift": 1.04, "ours_online": 0.97, "lru": 0.93, "aker": 1.07, "qvcache": 1.14, "aker_paper": 1.07, "qvcache_paper": 1.14}     # x offsets (log axis)
+JITTER = {"ours_final": 1.02, "ours": 1.0, "ours_drift": 1.04, "ours_online": 0.97, "lru": 0.93, "aker": 1.07, "proximity": 1.10, "qvcache": 1.14, "aker_paper": 1.07, "qvcache_paper": 1.14}     # x offsets (log axis)
 # (title, prep, stream, uses real Aker?)
 LAYOUT = [
     [("SPACEV, Zipf 0.3", "spacev-aker-0.3", "trace", True),
@@ -141,6 +142,17 @@ def collect(prep, stream, budget, real_aker):
             if r:
                 cands.append(candidate(f.stem, [r]))
     out["aker"] = pick(cands)
+    # 11-26: bisection-tuned runs (aker_tune.py, reserve 0): Aker's adaptive thresholds (initial threshold exposed) and Proximity+ apart
+    av2 = RES / "aker_v2" / prep / f"trace_b{budget:g}"
+    if av2.exists():
+        ca, cp = [], []
+        for f in sorted(av2.glob("*.json")):
+            try:
+                sm = json.loads(f.read_text())["summary"]
+            except Exception:
+                continue
+            (cp if f.stem.startswith("prox") else ca).append(candidate(f.stem, [(100 * sm["hit_rate"], sm["retention_vs_backend"])]))
+        out["aker"], out["proximity"] = pick(ca), pick(cp)
     # the papers' own settings (doc 9q): Aker's default (alpha_T .25, alpha_L 1.1, no reserve);
     # QVCache's procedure for D (4 mini-indexes, PCA 16 x 8 buckets, alpha .9; D raised from 0
     # until the hit ratio stops improving meaningfully, here: < 5% relative gain to the next D)
@@ -167,6 +179,16 @@ def collect(prep, stream, budget, real_aker):
         while i + 1 < len(qv) and qv[i + 1][2][0] >= 1.05 * max(qv[i][2][0], 1e-9):
             i += 1
         out["qvcache_paper"] = pick([candidate(qv[i][1], [qv[i][2]])])
+    # the official QVCache code (qv_stage2.py: tuned on a prefix, reported from fresh full-stream runs) replaces the reimplementation
+    if (RES / "qvcache_det" / prep).exists():
+        out["qvcache"] = out["qvcache_paper"] = None
+        f = RES / "qvcache_det" / prep / f"b{budget:g}" / "final.json"
+        if f.exists():
+            d = json.loads(f.read_text())
+            h = [100 * x for x in d["hit_rate"]]
+            r = float(np.mean(d["retention"]))
+            out["qvcache"] = {"name": d["setting"], "hit": float(np.mean(h)), "hit_lo": min(h), "hit_hi": max(h), "ret": r,
+                              "n": len(h), "ok": bool(r >= T - TOL), "n_settings": 1}
     return out
 
 
@@ -174,7 +196,7 @@ def draw_panel(fig, outer, title, data, ymax_pad=1.18, speedup_axis=False, first
     inner = GridSpecFromSubplotSpec(2, 1, subplot_spec=outer, height_ratios=[3.3, 1], hspace=0.07)
     ax = fig.add_subplot(inner[0])
     st = fig.add_subplot(inner[1], sharex=ax)
-    for tech in ("aker_paper", "qvcache_paper", "lru", "qvcache", "aker", "ours_online", "ours", "ours_final"):
+    for tech in ("aker_paper", "qvcache_paper", "qvcache", "aker", "proximity", "ours_online", "ours", "ours_final"):
         label, col, mk, lw = STYLE[tech]
         paper = tech.endswith("_paper")
         pts = [(b * JITTER[tech], data[b][tech]) for b in sorted(data) if data[b].get(tech)]
@@ -244,7 +266,7 @@ def main():
             title, prep, stream, real = cell[:4]
             data = {b: collect(prep, stream, b, real) for b in (cell[4] if len(cell) > 4 else BUDGETS)}
             draw_panel(fig, outer[r, c], title, data, speedup_axis=(c == 2), first_col=(c == 0))
-    order = (["ours_final"] if SHOW_FINAL else []) + ["ours", "ours_online", "lru", "aker", "aker_paper", "qvcache", "qvcache_paper"]
+    order = (["ours_final"] if SHOW_FINAL else []) + ["ours", "ours_online", "aker", "proximity", "aker_paper", "qvcache", "qvcache_paper"]
     handles = [plt.Line2D([], [], color=STYLE[t][1], marker=STYLE[t][2], lw=STYLE[t][3], ms=7, label=STYLE[t][0],
                           ls=(0, (5, 2.5)) if t.endswith("_paper") else "-") for t in order]
     handles += [plt.Line2D([], [], color="k", marker="o", ls="none", mfc="white", mew=1.6,
