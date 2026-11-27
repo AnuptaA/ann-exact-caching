@@ -533,7 +533,8 @@ class Sim:
                                    pq_dir=getattr(args, "core_pq_dir", None),
                                    insert_ef=getattr(args, "core_insert_ef", 40),
                                    shell_range=getattr(args, "shell_range", "minmax"),
-                                   serve_balls=getattr(args, "core_serve_balls", 0))
+                                   serve_balls=getattr(args, "core_serve_balls", 0),
+                                   p_cap=getattr(args, "shell_p_cap", 1.0))
         else:
             self.cache = Cache(D, args.k, args.R, args.bits, self.M,
                                maintain=not getattr(args, "no_maintain", False))
@@ -2764,6 +2765,11 @@ def make_parser():
                          "stream[START:END] (later than the warm-up); candidates are 60%% of the warm-up")
     ap.add_argument("--max-ball-k", type=int, default=None,
                     help="largest ball size K greedy may choose (default: 500; sizes are 10 20 50 100 200 500)")
+    ap.add_argument("--shell-p-cap", type=float, default=1.0,
+                    help="11-27: largest shell sampling rate (core cache). With PQ shells p would reach 1 and the intruder count scan "
+                         "every shell vector of the 10 best-fitting entries; a cap trades estimate noise for decide time")
+    ap.add_argument("--ball-k-scale", action=argparse.BooleanOptionalAction, default=False,
+                    help="11-27 vary k: ball sizes k x (1, 2, 5, 10, 20, 50), at most 500, instead of 10 20 50 100 200 500")
     ap.add_argument("--c-max", type=int, default=3000)
     ap.add_argument("--s-max", type=int, default=25000)
     ap.add_argument("--k-lru", type=int, default=50)
@@ -2858,6 +2864,12 @@ def make_parser():
 def main():
     args = make_parser().parse_args()
     K_LIMIT[0] = args.max_ball_k
+    if getattr(args, "ball_k_scale", False):
+        # 11-27 vary k: ball sizes scale with k (k x 1, 2, 5, 10, 20, 50: at k = 10 exactly the default sizes), at most 500 (the
+        # stored rank lists)
+        global K_VALUES
+        K_VALUES = tuple(m * args.k for m in (1, 2, 5, 10, 20, 50) if m * args.k <= 500)
+        logger.info(f"ball sizes scaled with k = {args.k}: {K_VALUES}")
     D, streams = load(args.prep, args)
     if args.stream in ("shiftA", "shiftB"):       # doc 9aw: one phase of the shift stream alone (stationary oracle)
         ph_ = streams["phase_shift"] if "phase_shift" in streams.files else streams["phase"]

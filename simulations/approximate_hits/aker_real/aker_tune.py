@@ -32,6 +32,7 @@ B = f"{HOME}/third_party/boost-install/lib:{HOME}/third_party/faiss-install/lib6
 TARGET = 0.9
 ROUNDS = 3
 NO_PIN = False
+K = 10
 PROX_GRID = [0.005, 0.01, 0.02, 0.03, 0.05, 0.07, 0.1, 0.15, 0.2, 0.3]
 INIT_GRID = [0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.25]
 ALPHA_T = [0.25, 0.1, 0.5]
@@ -51,7 +52,8 @@ def run_one(prep, b, series, x, core):
     (out / "logs").mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, OMP_NUM_THREADS="1", PYTHONPATH=str(REPO))
     common = [PY, "-u", "simulations/approximate_hits/aker_real/eval_aker_real.py", "--prep",
-              f"simulations/approximate_hits/results/online/{prep}", "--budget", str(b), "--delta", "0", "--stream", "trace", "--out", str(f)]
+              f"simulations/approximate_hits/results/online/{prep}", "--budget", str(b), "--delta", "0", "--stream", "trace", "--out", str(f),
+              "--k", str(K)]
     if series == "prox":
         env["LD_LIBRARY_PATH"] = f"{HOME}/third_party/aker_prox/build/lib:{B}"
         cmd = common + ["--prox-frac", str(x)]
@@ -146,7 +148,7 @@ def summary(cells):
 
 
 def main():
-    global TARGET, ROUNDS, NO_PIN
+    global TARGET, ROUNDS, NO_PIN, K, OUT
     ap = argparse.ArgumentParser()
     ap.add_argument("cells", nargs="+")
     ap.add_argument("--workers", type=int, default=8)
@@ -156,7 +158,11 @@ def main():
                     "per setting, so every target shares them")
     ap.add_argument("--rounds", type=int, default=3, help="grid round + bisection / extension rounds")
     ap.add_argument("--no-pin", action="store_true", help="run unpinned at nice 19 (soaks up idle CPU between pinned jobs)")
+    ap.add_argument("--k", type=int, default=10, help="11-27 vary k: answer size (results in aker_v2_k<k> unless k = 10)")
     a = ap.parse_args()
+    K = a.k
+    if K != 10:
+        OUT = RES / f"aker_v2_k{K}"
     TARGET, ROUNDS = a.target, a.rounds
     NO_PIN = a.no_pin
     if a.summary:

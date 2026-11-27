@@ -22,10 +22,15 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 RES = Path("simulations/approximate_hits/results")
+import os as _os
+# 11-27: TIMING_OURS_ROOT=final_v7_noaudcand (the v7 default with PQ shells) TIMING_DEBT_SUB=none (no second ours line)
+OURS_ROOT = _os.environ.get("TIMING_OURS_ROOT", "final_agesplit")
+DEBT_SUB = _os.environ.get("TIMING_DEBT_SUB", "timed_debt")
+OURS_LABEL = _os.environ.get("TIMING_OURS_LABEL", "Ours (age-aware credit)")
 PANELS = [("SPACEV, Zipf 0.6", "spacev-aker-0.6"), ("SPACEV, Zipf 0.99", "spacev-aker-0.99"),
           ("LAION-Prompts", "rc-diffusiondb"), ("TriviaQA, Zipf 0.6", "triviaqa-ip-0.6"),
           ("TriviaQA, Zipf 0.99", "triviaqa-ip-0.99"), ("MedRAG-Zipf 100K", "medrag-ip-100k")]
-STYLE = {"ours": ("Ours (age-aware credit)", "#D55E00", "o", "-"), "ours_debt": ("Ours + debt technique", "#E69F00", "*", "-"),
+STYLE = {"ours": (OURS_LABEL, "#D55E00", "o", "-"), "ours_debt": ("Ours + debt technique", "#E69F00", "*", "-"),
          "aker": ("Aker (adaptive thresholds)", "#0072B2", "D", "-"), "prox": ("Proximity+", "#56B4E9", "v", "-"),
          "qvcache": ("QVCache (official)", "#009E73", "s", "-"), "free": ("Ours if deciding and serving were free: 1 / (1 - hit rate)", "#D55E00", "", ":")}
 
@@ -51,12 +56,12 @@ def stats(r, back):
 
 
 def cell(w, b):
-    o = load(RES / "final_agesplit" / w / f"b{b:g}" / "timed" / "ogreedy.json")
+    o = load(RES / OURS_ROOT / w / f"b{b:g}" / "timed" / "ogreedy.json")
     if o is None:
         return None
     back = float(np.mean(np.load(o["args"]["timing_compose"]))) * 1e3
     row = {"backend": back, "ours": stats(o, back)}
-    od = load(RES / "final_agesplit" / w / f"b{b:g}" / "timed_debt" / "ogreedy.json")
+    od = None if DEBT_SUB == "none" else load(RES / OURS_ROOT / w / f"b{b:g}" / DEBT_SUB / "ogreedy.json")
     if od is not None:
         row["ours_debt"] = stats(od, back)
     for m in ("aker", "prox"):
@@ -73,7 +78,7 @@ def cell(w, b):
 def main():
     data = {}
     for _, w in PANELS:
-        bs = sorted({float(Path(f).parts[-3][1:]) for f in glob.glob(str(RES / "final_agesplit" / w / "b*" / "timed" / "ogreedy.json"))})
+        bs = sorted({float(Path(f).parts[-3][1:]) for f in glob.glob(str(RES / OURS_ROOT / w / "b*" / "timed" / "ogreedy.json"))})
         data[w] = {b: c for b in bs if (c := cell(w, b)) is not None}
     fig, axes = plt.subplots(2, 3, figsize=(15, 8.6), squeeze=False)
     for i, (title, w) in enumerate(PANELS):

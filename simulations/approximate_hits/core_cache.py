@@ -26,8 +26,9 @@ FAST_SCORE = 1e9      # the core's score of an exact repeat (fast path, doc 9ak)
 class CoreCache(Cache):
     def __init__(self, D, k, R, bits, budget, maintain=True, threads=8, ef1=0, ef2=0, ball_mode="fit", ball_m=64,
                  ball_ef=64, ball_scan_below=1000, repeat_fast=False, shell_code="sq", insert_ef=40, shell_range="minmax", serve_balls=0,
-                 pq_dir=None):
+                 pq_dir=None, p_cap=1.0):
         super().__init__(D, k, R, bits, budget, maintain=maintain)
+        self.p_cap = float(p_cap)        # 11-27: largest shell sampling rate (PQ shells: p reaches 1 and the intruder count scans every sample)
         if not maintain:
             raise ValueError("CoreCache: frozen (unmaintained) balls are not supported")
         from simulations.approximate_hits.cachecore import Core
@@ -290,7 +291,8 @@ class CoreCache(Cache):
         """Largest sampling rate p (<= 1) such that the cached vectors plus the shell sample fit the budget (a
         pq sample costs one 4-byte id: 1 / dim of a vector)."""
         full = n_shell / self.dim if self.shell_code == "pq" else n_shell * self.bits / 32
-        return float(np.clip((self.budget - n_cached) / full, 0.0, 1.0)) if full > 0 else 0.0
+        cap = getattr(self, "p_cap", 1.0)
+        return float(np.clip((self.budget - n_cached) / full, 0.0, cap)) if full > 0 else 0.0
 
     def set_p_to_fill(self):
         self.p = self._fill_p(self.n_cached(), len(self.shell_ids()))
