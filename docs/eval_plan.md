@@ -160,6 +160,10 @@ Status: DONE / RUNNING / TODO / LATER.
     27-28%), 10% unchanged (57); MedRAG 0.01% 32-34 -> 40.9, 0.03% 52.8 -> 58.4, 0.1% 78.4 -> 80.1; LAION 0.3% 20.7 -> 26.7;
     TriviaQA 0.99 3% 70.7 -> 73.5; all with retention >= 0.9. Full credit is close but below it everywhere. The fixed runs are
     also 4-8x faster (TriviaQA 0.6 3%: ~1.3 h instead of ~10 h: the collapse made every batch's maintenance slow).
+    Queued 11-27 08:50 so they are ready if Jialin adopts it (separate folders, nothing overwritten; `v6_jobs.py`): timed headline
+    cells (`final_agesplit/<w>/b<b>/timed`), drift timed seed 0 + untimed seed 1 without / with the debt technique
+    (`drift_v6_timed`, `drift_v6`), oracle (`drift_v6/<w>/oracle`), steady-state debt cost (`final_check_agesplit[_debt]`), shell
+    burst data runs (`data_v6`).
 
 LATER: why LRU beats ours at TriviaQA 0.6 10% (memory full, entries 2.3x LRU's); audited hits in the score; a longer final phase in
 the multishift stream; concurrent lookups (the replay has one cache thread).
