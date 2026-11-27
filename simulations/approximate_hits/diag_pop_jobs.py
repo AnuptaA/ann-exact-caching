@@ -22,6 +22,8 @@ Variants (one switch each, current core, untimed, exact backend):
 
   python3 simulations/approximate_hits/diag_pop_jobs.py 1 > /tmp/mx/diag_pop.txt      # round 1: base / freeze / split / kcal
   python3 simulations/approximate_hits/diag_pop_jobs.py 2 > /tmp/mx/diag_pop2.txt     # round 2: credfull / marginal / lamfreeze, seed 1
+  python3 simulations/approximate_hits/diag_pop_jobs.py 3 > /tmp/mx/diag_pop3.txt     # round 3: whole headline, current core,
+                                                                                      # split (default) vs full credit, seeds 0 / 1
 """
 import sys
 import json
@@ -51,6 +53,22 @@ def variants(warm):
 def main():
     rnd = sys.argv[1] if len(sys.argv) > 1 else "1"
     lines = []
+    if rnd == "3":
+        # round 3: the whole headline with the current core, the current default (split credit) and full credit, seed 0 then 1;
+        # the slowest cells first (TriviaQA Zipf 0.6 at 1-10% take 5-10 h)
+        import glob
+        cells = [(f.split("/")[-4], f.split("/")[-3]) for f in glob.glob(f"{RES}/final/*/b*/headline/ogreedy.json")]
+        cells = [c for c in cells if c[0] != "medrag-ip"]
+        slow = {("triviaqa-ip-0.6", "b0.03"): 0, ("triviaqa-ip-0.6", "b0.1"): 1, ("triviaqa-ip-0.6", "b0.01"): 2,
+                ("triviaqa-ip-0.6", "b0.003"): 3, ("triviaqa-ip-0.99", "b0.03"): 4, ("rc-diffusiondb", "b0.003"): 5}
+        cells.sort(key=lambda c: (slow.get(c, 99), c))
+        for seed in (0, 1):
+            for w, b in cells:
+                src = f"{RES}/final/{w}/{b}/headline/ogreedy.json"
+                for v, fl in (("final_credfull", ["og_credit_mode=full"]), ("final_split", [])):
+                    lines.append(line(src, f"{RES}/{v}/{w}/{b}/headline_s{seed}", fl + [f"seed={seed}"]))
+        print("\n".join(lines))
+        return
     if rnd == "1":
         todo = [(c, v, 0) for c in CELLS for v in ("base", "freeze", "split", "kcal")]
     else:

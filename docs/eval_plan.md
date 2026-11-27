@@ -3,7 +3,7 @@
 Living checklist of the experiments the paper needs, their status, and the decisions behind them. Update it when an experiment
 starts, finishes, or a decision changes. Details and history: `docs/approximate_cache_hits_context.md`.
 
-Last updated: 2026-11-27 05:20 UTC (overnight run).
+Last updated: 2026-11-27 06:45 UTC (overnight run).
 
 ## Scope (decided)
 
@@ -47,28 +47,37 @@ Status: DONE / RUNNING / TODO / LATER.
    - Ours timed: DONE but on a loaded machine (`results/final/*/timed`). TODO: quiet re-times (one cell per workload, idle machine)
      to check the loaded numbers.
    - QVCache timed: DONE 11-27 05:10 (all 28 cells, `qvcache_det/*/runs/timed_*`; loaded machine, like ours).
-   - Aker / Proximity+ timed at the new tuned settings: TODO.
+   - Aker / Proximity+ timed at the new tuned settings: DONE 11-27 (`results/final_aker/<w>/b<b>/{aker,prox}_timed/aker.json`, 40
+     runs, `aker_timed_jobs.py final`; reserve 0, our driver with per-query timing, loaded machine).
    - MedRAG 100K DiskANN timing: TODO (uses the 10K workload's backend timing for now).
 3. **Throughput** (closed-loop replay, 16 clients, 8 DiskANN processes; audits as background searches; vector re-reads).
-   - TODO after 2 (`final_replay_jobs.py`; quiet machine; `quiet_tp.sh`). Arms: DiskANN alone, ours, QVCache, Aker, Proximity+,
-     DiskANN with equal-memory node cache.
+   - READY, not run (`final_replay_jobs.py final` -> `replay_v2_<w>_b<b>.json`; arms none, ours, QVCache, Aker, Proximity+; each line
+     under `quiet_tp.sh`). Held until the population decision (14): ours' timed runs change if the credit changes.
+     TODO: DiskANN with equal-memory node cache arm.
    - TODO: maintenance CPU (repopulation, calibration, update application) in the replay as background work.
 4. **Workload drift** (SPACEV multishift, TriviaQA / LAION / MedRAG 100K shift; per-batch hit rate, latency, throughput, retention;
    oracle line = same policy on a stationary stream of each phase's mix).
    - Old alarm variants: DONE (`drift_v4_timed`, `drift_v4` oracle).
-   - Debt technique vs per-batch recalibration only vs old zero-risk alarm, current core: RUNNING (`drift_v5_timed` seed 0,
-     `drift_v5` seed 1; `debt_jobs.py`).
-   - Baselines on the same drift streams (same cache size, warm-up, DiskANN answers; settings tuned on the stationary trace):
-     Aker, Proximity+ (`drift_base/<w>/<stream>/{aker,prox}.json`) and QVCache (`drift_base/<w>/<stream>/qvcache/`): RUNNING 11-27
-     (`drift_baselines.py`).
-   - TODO: per-batch throughput replays (`chain_drift_replay.sh`), drift figure (`plot_drift_grid.py` -> `results/latest/drift.png`).
+   - Debt technique vs per-batch recalibration only vs old zero-risk alarm, current core: DONE except TriviaQA (`drift_v5_timed`
+     seed 0, `drift_v5` seed 1; `debt_jobs.py`; tables: `analyze_debt.py drift`). Ablation of the rising aim (target fixed at 0.9,
+     stop only, `debt_jobs.py flat`): QUEUED after the debt runs.
+   - Baselines on the same drift streams (same cache size, warm-up, DiskANN answers; settings tuned on the stationary trace, whose
+     whole-stream retention on the drift streams is 0.897-0.906): DONE 11-27 for Aker, Proximity+ (authors' harness
+     `drift_base/<w>/<stream>/{aker,prox}.json`; timed in our driver `{aker,prox}_timed/`) and QVCache (`qvcache/runs/qv.json`,
+     timed); `drift_baselines.py`, `aker_timed_jobs.py drift`.
+   - Oracle line with the current core: RUNNING (`drift_v5/<w>/oracle`, `debt_jobs.py oracle`).
+   - Figure: `plot_drift_grid.py` now reads drift_v5_timed (none / debt / hold) + baselines + oracle. Per-batch throughput replays:
+     READY (`final_replay_jobs.py drift`), held with 3.
 5. **Data updates** (informed; burst and gradual; SPACEV and TriviaQA Zipf 0.6 at 1%).
    - Harmful case found: "shell" burst (ranks 11-100 of every warm-up query inserted, 11% of the DB): retention 0.89 with a frozen
      threshold, ~3 bad batches with per-batch recalibration, none with a known-change hold. Benign: targeted, outside.
    - Debt technique on burst + gradual (+ benign checks): RUNNING (`data_v5`).
    - Update cost: measured (in-place updates: 2.2M events in 77 s; DiskANN in-memory insert 0.3-1.0 ms each). TODO: report per
      event and per batch for gradual updates.
-6. **Steady-state cost of the debt technique:** RUNNING (`final_check_debt` vs `final_check`, six cells).
+6. **Steady-state cost of the debt technique:** DONE 11-27 (`final_check_debt` vs `final_check`, six cells, seed 0, stationary
+   streams): hit rate -0.2 to -2.3 points (mean -1.3), retention +0.006 to +0.008, one needless stop in 6 x 80 batches (TriviaQA
+   0.99 1%). Cause: single low-retention audited hits push the debt up by 20-37 within a batch (max debt 13-38 with budget 60), and
+   the rising aim tightens the next batch's threshold. Ablation without the rising aim: QUEUED (`debt_jobs.py flat`).
 7. **MedRAG 100K vs 10K:** DONE (ours, QVCache, Aker; the difference is the rewording LLM, see Scope).
 8. **Postgres / pgvector latency and throughput** (as in the Aker paper): TODO. Aker's repo has docker scaffolding (PG 16.2 +
    pgvector 0.8.0, Aker-integrated images); QVCache has a pgvector backend. Arms: vanilla pgvector, Aker and Proximity+ (server
@@ -80,7 +89,9 @@ Status: DONE / RUNNING / TODO / LATER.
 11. **Sweep of the target T** (e.g. 0.8, 0.85, 0.9, 0.95): TODO; baselines retuned per T.
 12. **Ablations:** TODO. Mini cache, shell sample, number of best-fit balls, admission into free memory, intruder estimate vs raw
     count, continuous greedy vs fixed entry size, debt technique on / off.
-13. **Measure the spread of served hits' retention** (for sizing the debt budget; the logs only have all-query histograms): TODO.
+13. **Measure the spread of served hits' retention** (for sizing the debt budget): logging added 11-27 (`served_ret_hist`,
+    `audited_retention_sum` per batch, every run from now on). First look (MedRAG 0.1%, one batch of 777 hits): mean 0.907, sd
+    0.145; 59% of hits at 1.0, 2.7% at 0.5 or below.
 14. **Population collapse in small caches (found 11-27).** On stationary streams the hit rate of ours halves partway through the
     run in the smallest memory-full cells (final, both seeds): MedRAG 100K 0.01% 0.40 -> 0.23 (near query 62K), 0.03% 0.57 -> 0.40,
     LAION 0.3% 0.24 -> 0.10 (near 85K), TriviaQA 0.6 0.3% 0.14 -> 0.07, 1% 0.22 -> 0.10, 3% 0.28 -> 0.13. Each time the entry count
@@ -89,9 +100,24 @@ Status: DONE / RUNNING / TODO / LATER.
     Older policies did not collapse in these cells: final_patch (marginal values on both sides), final_exchange (before split credit),
     final_R128 (balls of at most 100 vectors). First diagnosis (MedRAG 0.01%, current core): the warm-up cache left unchanged holds
     0.38-0.44 all run (the stream is stationary for the cache, maintenance adds nothing there); the maintained cache replaces 60-90
-    of ~420 entries in EVERY batch of 1,000 queries before it collapses. RUNNING: `diag_pop_jobs.py` rounds 1-2 (`results/diag_pop`):
-    freeze, split, kcal, full credit, marginal (same measure both sides), threshold frozen; MedRAG 0.01 / 0.03%, LAION 0.3%,
-    TriviaQA 0.6 0.3%; seeds 0-1 on MedRAG. Decision needed from Jialin once the diagnosis is in.
+    of ~420 entries in EVERY batch of 1,000 queries before it collapses.
+    Diagnosis rounds 1-2 (`diag_pop_jobs.py`, `results/diag_pop`, current core, whole-stream hit rate, seed 0 unless noted):
+
+    | cell | split credit (default) | warm-up cache frozen | full credit | kcal | split ids | marginal both sides |
+    |---|---|---|---|---|---|---|
+    | MedRAG 0.01% (s0 / s1) | 35.9 / 39.2 (s0 collapses at 91K) | 40.6 / 39.7 | 40.4 / 39.7 | 40.4 | 40.9 | 37.9 / 37.4 |
+    | MedRAG 0.03% (s0 / s1) | 58.2 / 57.5 | 57.9 / 57.0 | 58.4 / 57.6 | | | 52.4 / 53.1 |
+    | LAION 0.3% | 24.6 (dip to 19 at 71-81K) | 21.7 | 25.3 | 25.7 | 24.1 | 21.9 |
+    | TriviaQA 0.6 0.3% | 12.3 (entries 1,096 -> 684) | 12.5 | running | 14.9 | 14.8 | 12.9 |
+
+    With the current core the collapse is rarer than in `final` (old core) but still happens (MedRAG 0.01% s0), and split credit
+    is never better than full credit. Mechanism (hypothesis, consistent with the data): an incumbent's split credit undercounts what
+    removing it loses when its vectors are shared (a hit served from 10 vectors of which 5 are shared with one other entry counts
+    0.75, but removing the entry leaves 5 of the 10 and loses the whole hit; full credit counts 1.0). The eviction order is credit per
+    owned vector, and each eviction raises the neighbours' owned-vector count, which lowers their credit per owned vector under
+    either credit (a cascade is possible in both); split credit makes overlapping entries look ~25% cheaper, so the cascade starts
+    more easily. RUNNING round 3: the whole headline with the current core,
+    split vs full credit, seeds 0 and 1 (`final_split/`, `final_credfull/`). Decision needed from Jialin.
 
 LATER: why LRU beats ours at TriviaQA 0.6 10% (memory full, entries 2.3x LRU's); audited hits in the score; a longer final phase in
 the multishift stream; concurrent lookups (the replay has one cache thread).

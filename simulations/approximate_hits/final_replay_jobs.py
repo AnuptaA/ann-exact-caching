@@ -1,41 +1,74 @@
 #!/usr/bin/env python3
-"""Job lines for the throughput replays of the final policy against the official QVCache (deterministic build) and, where the earlier
-timing runs picked one, Aker: arms none, ours (results/final/<w>/b<b>/timed), qvcache (results/qvcache_det/<w>/b<b>/runs/timed_*.json),
-aker. Output: results/throughput/replay_det_<w>_b<b>.json. Run the lines one after the other (each pauses the other jobs, quiet_tp.sh).
+"""Job lines for the closed-loop throughput replays (throughput_replay.py: 16 clients, 8 real DiskANN processes) of the timed runs.
 
-  python3 simulations/approximate_hits/final_replay_jobs.py > /tmp/mx/final_replay.txt
+  final   per cell: arms none, ours (<ours-root>/<w>/b<b>/timed/ogreedy.json), qvcache_official (results/qvcache_det/<w>/b<b>/runs/
+          timed_*.json), aker and proximity (results/final_aker/<w>/b<b>/{aker,prox}_timed/aker.json, aker_timed_jobs.py final)
+          -> results/throughput/replay_v2_<w>_b<b>.json
+  drift   per drift stream, per batch of 1,000 queries (--per-batch 1000): arms none, ours_<variant> (results/drift_v5_timed/<w>/<stream>/
+          <variant>_s0), aker / proximity (results/drift_base/<w>/<stream>/{aker,prox}_timed), qvcache (drift_base/.../qvcache/runs/qv.json)
+          -> results/drift_v5_timed/<w>/<stream>/replay.json (plot_drift_grid.py reads it)
+Each line runs under quiet_tp.sh (every other online_sim job is paused while the arms measure); run the lines one after the other.
+
+  python3 simulations/approximate_hits/final_replay_jobs.py final [--ours-root results/final] > /tmp/mx/final_replay.txt
+  python3 simulations/approximate_hits/final_replay_jobs.py drift > /tmp/mx/drift_replay.txt
 """
+import sys
 import glob
+import argparse
 from pathlib import Path
 
 RES = "simulations/approximate_hits/results"
 T = f"{RES}/throughput"
 CELLS = ([("spacev-aker-0.6", b, 100) for b in (0.01, 0.1)] + [("spacev-aker-0.99", b, 100) for b in (0.01, 0.1)] +
          [("triviaqa-ip-0.6", b, 500) for b in (0.01, 0.1)] + [("triviaqa-ip-0.99", b, 500) for b in (0.01, 0.1)] +
-         [("medrag-ip", b, 128) for b in (0.0003, 0.001, 0.003)] + [("rc-diffusiondb", b, 128) for b in (0.003, 0.01, 0.03, 0.1)])
-AKER = {("spacev-aker-0.6", 0.01): f"{T}/runs/spacev-aker-0.6/aker_prox0.1_d5_b0.01/aker.json",
-        ("spacev-aker-0.6", 0.1): f"{T}/runs/spacev-aker-0.6/aker_prox0.2_d5_b0.1/aker.json",
-        ("spacev-aker-0.99", 0.1): f"{T}/runs/spacev-aker-0.99/aker_prox0.2_d5_b0.1/aker.json",
-        ("triviaqa-ip-0.6", 0.01): f"{T}/runs/triviaqa-ip-0.6/aker_prox0.03_d5_b0.01/aker.json",
-        ("triviaqa-ip-0.6", 0.1): f"{T}/runs/triviaqa-ip-0.6/aker_prox0.05_d5_b0.1/aker.json",
-        ("triviaqa-ip-0.99", 0.01): f"{T}/runs/triviaqa-ip-0.99/aker_prox0.05_d5_b0.01/aker.json"}
+         [("medrag-ip-100k", b, 128) for b in (0.0003, 0.001, 0.003)] +
+         [("rc-diffusiondb", b, 128) for b in (0.003, 0.01, 0.03, 0.1)])
+DRIFT = [("spacev-aker-0.6", "multishift", 100), ("triviaqa-ip-0.6", "shift", 500), ("rc-diffusiondb", "shift", 128),
+         ("medrag-ip-100k", "shift", 128)]
+REPLAY = ("sh /tmp/mx/quiet_tp.sh env PYTHONPATH=. .venv-ann/bin/python simulations/approximate_hits/throughput_replay.py "
+          "--workload {w} {arms} --clients 16 --backend-procs 8 --n 1000000 --io-complete --k-deep {R} {extra} --out {out} > {log} 2>&1")
 
 
-def main():
+def exists(f):
+    return Path(f).exists() and (Path(f).parent / "DONE").exists()
+
+
+def final(ours_root):
     for w, b, R in CELLS:
-        ours = f"{RES}/final/{w}/b{b:g}/timed/ogreedy.json"
-        qv = sorted(glob.glob(f"{RES}/qvcache_det/{w}/b{b:g}/runs/timed_*.json"))
-        qv = [f for f in qv if not f.endswith(".perq.json")]
+        ours = f"{ours_root}/{w}/b{b:g}/timed/ogreedy.json"
         arms = ["--arm none", f"--arm ours={ours}"]
+        qv = [f for f in sorted(glob.glob(f"{RES}/qvcache_det/{w}/b{b:g}/runs/timed_*.json")) if not f.endswith(".perq.json")]
         if qv:
             arms.append(f"--arm qvcache_official={qv[0]}")
-        if (w, b) in AKER and Path(AKER[(w, b)]).exists():
-            arms.append(f"--arm aker={AKER[(w, b)]}")
-        out = f"{T}/replay_det_{w}_b{b:g}.json"
-        print(f"[ -f {ours} ] && [ ! -f {out} ] && sh /tmp/mx/quiet_tp.sh env PYTHONPATH=. .venv-ann/bin/python "
-              f"simulations/approximate_hits/throughput_replay.py --workload {w} {' '.join(arms)} --clients 16 --backend-procs 8 "
-              f"--n 1000000 --io-complete --k-deep {R} --out {out} > /tmp/mx/replay_det_{w}_b{b:g}.log 2>&1")
+        for mode, name in (("aker", "aker"), ("prox", "proximity")):
+            f = f"{RES}/final_aker/{w}/b{b:g}/{mode}_timed/aker.json"
+            if exists(f):
+                arms.append(f"--arm {name}={f}")
+        out = f"{T}/replay_v2_{w}_b{b:g}.json"
+        print(f"[ -f {ours} ] && [ ! -f {out} ] && " + REPLAY.format(w=w, arms=" ".join(arms), R=R, extra="", out=out,
+                                                                     log=f"/tmp/mx/replay_v2_{w}_b{b:g}.log"))
+
+
+def drift():
+    for w, st, R in DRIFT:
+        d = f"{RES}/drift_v5_timed/{w}/{st}"
+        arms = ["--arm none"] + [f"--arm ours_{v}={d}/{v}_s0/ogreedy.json" for v in ("none", "debt", "hold")
+                                  if exists(f"{d}/{v}_s0/ogreedy.json")]
+        for mode, name in (("aker", "aker"), ("prox", "prox")):
+            f = f"{RES}/drift_base/{w}/{st}/{mode}_timed/aker.json"
+            if exists(f):
+                arms.append(f"--arm {name}={f}")
+        qv = f"{RES}/drift_base/{w}/{st}/qvcache/runs/qv.json"
+        if Path(qv).exists():
+            arms.append(f"--arm qvcache={qv}")
+        out = f"{d}/replay.json"
+        print(f"[ ! -f {out} ] && " + REPLAY.format(w=w, arms=" ".join(arms), R=R, out=out, log=f"/tmp/mx/replay_drift_{w}.log",
+                                                    extra=f"--stream-name {st} --per-batch 1000"))
 
 
 if __name__ == "__main__":
-    main()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("group", choices=["final", "drift"])
+    ap.add_argument("--ours-root", default=f"{RES}/final")
+    a = ap.parse_args()
+    final(a.ours_root) if a.group == "final" else drift()

@@ -84,7 +84,25 @@ def oracle():
     return out
 
 
+def flat():
+    """11-27 ablation of the rising aim: the debt technique with the calibration target fixed at T (--debt-max-aim = T), so the only
+    response is the stop at the budget. Steady-state cells (final_check) and the drift streams (untimed, seed 0)."""
+    out = [line(f"{RES}/final_check/{w}/{b}/ogreedy.json", f"{RES}/final_check_debtflat/{w}/{b}",
+                [f"debt_budget={BUDGET}", "debt_max_aim=0.9"])
+           for w, b in [("triviaqa-ip-0.99", "b0.01"), ("rc-diffusiondb", "b0.01"), ("medrag-ip-100k", "b0.001"),
+                        ("spacev-aker-0.6", "b0.01"), ("spacev-aker-0.6", "b0.1"), ("spacev-aker-0.99", "b0.01")]]
+    for w, st in DRIFT:
+        base = f"{RES}/drift_v4_timed/{w}/{st}/base1_s0/ogreedy.json"
+        extra = ["timing_compose=none", "timing_every=50", "log_served=False"]
+        out.append(line(base, f"{RES}/drift_v5/{w}/{st}/debtflat_s0", extra + [f"debt_budget={BUDGET}", "debt_max_aim=0.9"]))
+    sp = f"{RES}/data_shell_new/spacev-aker-0.6/b0.01/none_s0/ogreedy.json"
+    out.append(line(sp, f"{RES}/data_v5/spacev-aker-0.6/shell_burst/debtflat_s0",
+                    ["schedule=burst", "data_change=shell", f"debt_budget={BUDGET}", "debt_max_aim=0.9"]))
+    return out
+
+
 if __name__ == "__main__":
     g = sys.argv[1]
-    lines = {"timed": lambda: drift(True), "untimed": lambda: drift(False), "data": data, "steady": steady, "oracle": oracle}[g]()
+    lines = {"timed": lambda: drift(True), "untimed": lambda: drift(False), "data": data, "steady": steady, "oracle": oracle,
+             "flat": flat}[g]()
     print("\n".join(lines))
