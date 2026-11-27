@@ -97,9 +97,9 @@ def drift():
 
 
 def data():
-    for wdir in sorted(glob.glob(str(RES / "data_v5" / "*" / "*"))):
+    for wdir in sorted(glob.glob(str(RES / "data_v5" / "*" / "*")) + glob.glob(str(RES / "data_v6" / "*" / "*"))):
         w, kind = Path(wdir).parent.name, Path(wdir).name
-        print(f"== data_v5 {w} {kind}")
+        print(f"== {Path(wdir).parent.parent.name} {w} {kind}")
         for v in sorted(glob.glob(f"{wdir}/*_s*")):
             r = load(v)
             if r is None:

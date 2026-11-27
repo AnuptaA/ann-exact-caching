@@ -86,10 +86,16 @@ Status: DONE / RUNNING / TODO / LATER.
 5. **Data updates** (informed; burst and gradual; SPACEV and TriviaQA Zipf 0.6 at 1%).
    - Harmful case found: "shell" burst (ranks 11-100 of every warm-up query inserted, 11% of the DB): retention 0.89 with a frozen
      threshold, ~3 bad batches with per-batch recalibration, none with a known-change hold. Benign: targeted, outside.
-   - Debt technique on burst + gradual (+ benign checks): DONE except TriviaQA gradual (`data_v5`, `analyze_debt.py data`). Shell
+   - Debt technique on burst + gradual (+ benign checks): DONE (`data_v5`, `analyze_debt.py data`). Shell
      burst, true debt / hit %: TriviaQA frozen threshold 68 / 25.6, recalibration only 32 / 24.1, debt 9 / 23.3, known-change hold
      2 / 23.1; SPACEV frozen 16 / 19.5, none 5 / 19.0, debt 3 / 18.6, known hold 4 / 18.5. Benign changes (targeted, outside):
-     debt costs 0.2-0.3 points, no stop. No stop in any data run.
+     debt costs 0.2-0.3 points, no stop. No stop in any data run. TriviaQA shell gradual: frozen 2 / 17.3, none 7 / 22.3, debt
+     6 / 20.3.
+   - With the age-aware credit (`data_v6`, shell burst, true damage / hit %): SPACEV frozen 218 / 23.2, none 34 / 21.3, debt
+     11 / 20.8, known-change hold 2 / 20.9; TriviaQA frozen 780 / 34.2, none 89 / 29.2, debt 35 / 28.2, known hold 4 / 28.3. The
+     age-aware cache serves 2-5 points more but, after a burst, recalibration alone exceeds the budget on TriviaQA (89); the debt
+     technique keeps it under (35), and the known-change hold (data changes are always informed) does best (2-4) at the same
+     hit rate.
    - Update cost: measured (in-place updates: 2.2M events in 77 s; DiskANN in-memory insert 0.3-1.0 ms each). TODO: report per
      event and per batch for gradual updates.
 6. **Steady-state cost of the debt technique:** DONE 11-27 (`final_check_debt` vs `final_check`, six cells, seed 0, stationary
