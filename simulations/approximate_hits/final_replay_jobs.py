@@ -33,9 +33,9 @@ def exists(f):
     return Path(f).exists() and (Path(f).parent / "DONE").exists()
 
 
-def final(ours_root):
+def final(ours_root, ours_sub="timed"):
     for w, b, R in CELLS:
-        ours = f"{ours_root}/{w}/b{b:g}/timed/ogreedy.json"
+        ours = f"{ours_root}/{w}/b{b:g}/{ours_sub}/ogreedy.json"
         arms = ["--arm none", f"--arm ours={ours}"]
         qv = [f for f in sorted(glob.glob(f"{RES}/qvcache_det/{w}/b{b:g}/runs/timed_*.json")) if not f.endswith(".perq.json")]
         if qv:
@@ -49,10 +49,10 @@ def final(ours_root):
                                                                      log=f"/tmp/mx/replay_v2_{w}_b{b:g}.log"))
 
 
-def drift():
+def drift(root=f"{RES}/drift_v5_timed", variants=("none", "debt", "hold")):
     for w, st, R in DRIFT:
-        d = f"{RES}/drift_v5_timed/{w}/{st}"
-        arms = ["--arm none"] + [f"--arm ours_{v}={d}/{v}_s0/ogreedy.json" for v in ("none", "debt", "hold")
+        d = f"{root}/{w}/{st}"
+        arms = ["--arm none"] + [f"--arm ours_{v}={d}/{v}_s0/ogreedy.json" for v in variants
                                   if exists(f"{d}/{v}_s0/ogreedy.json")]
         for mode, name in (("aker", "aker"), ("prox", "prox")):
             f = f"{RES}/drift_base/{w}/{st}/{mode}_timed/aker.json"
@@ -70,5 +70,8 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("group", choices=["final", "drift"])
     ap.add_argument("--ours-root", default=f"{RES}/final")
+    ap.add_argument("--ours-sub", default="timed", help="e.g. timed_debt (results/final_agesplit/<w>/b<b>/timed_debt)")
+    ap.add_argument("--drift-root", default=f"{RES}/drift_v5_timed", help="e.g. results/drift_v6_timed")
+    ap.add_argument("--variants", nargs="+", default=["none", "debt", "hold"])
     a = ap.parse_args()
-    final(a.ours_root) if a.group == "final" else drift()
+    final(a.ours_root, a.ours_sub) if a.group == "final" else drift(a.drift_root, a.variants)
