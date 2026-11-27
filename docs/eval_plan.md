@@ -3,7 +3,7 @@
 Living checklist of the experiments the paper needs, their status, and the decisions behind them. Update it when an experiment
 starts, finishes, or a decision changes. Details and history: `docs/approximate_cache_hits_context.md`.
 
-Last updated: 2026-11-27 10:30 UTC (overnight run).
+Last updated: 2026-11-27 16:50 UTC (v7 default decided).
 
 ## Scope (decided)
 
@@ -20,6 +20,19 @@ Last updated: 2026-11-27 10:30 UTC (overnight run).
 
 ## Design as of 11-27 (ours)
 
+**v7 default (Jialin, 11-27 afternoon; `v7_jobs.py`):** the v6 design (age-aware credit) with the **debt technique on** (budget 60,
+aim up to 0.99) and the **mini cache off** (optional, described for workloads with bursty exact repeats). Informed data changes add
+the known-change hold (>= 0.1% of the database in one batch). **Shell samples:** our own 4-bit codes in exact-backend runs
+(headline, T sweep, vary k, data); DiskANN's in-memory PQ codes in every DiskANN-backed run (timed, drift, throughput) if the PQ check
+keeps the hit rate (first cells: SPACEV 0.99 1% 56.4 -> 57.6%, MedRAG 0.1% 80.1 -> 83.0% with balls up to 99% of memory; re-reads
+3-4x fewer). Audited-hit candidates: pending (v6 ablation neutral, -0.7 to +0.7 points); the v7 headline runs both ways
+(`final_v7`, `final_v7_noaudcand`). The command-line defaults of online_sim.py are unchanged (baseline runs share the simulator);
+the v7 settings are passed explicitly.
+
+**Reporting decisions (11-27):** update overhead as a separate small figure or table, like the Aker paper's Figure 15 (refresh
+latency per update next to the search latency; their Figure 14 is recall and QPS vs deletion rate 5-25%). Benchmark order: PQ
+decision, our T sweep, vary k, SPACEV scaling, pgvector, 100M. Later, if time: true end-to-end latency / throughput runs (the real
+cache serving live queries in front of the real backend, maintenance included) instead of composed numbers.
 - Continuous greedy (legacy exchange, split credit, audited-hit candidates) + calibrated hit test (7-feature model, threshold from a
   weighted 95% lower confidence bound on recent labels, recalibrated every batch of 1,000 queries over the last 20,000).
 - Misses are admitted into free memory (default since 11-26). No eviction to admit when memory is full (utility-driven by design).
@@ -51,6 +64,12 @@ Status: DONE / RUNNING / TODO / LATER.
      runs, `aker_timed_jobs.py final`; reserve 0, our driver with per-query timing, loaded machine).
    - MedRAG 100K DiskANN timing: TODO (uses the 10K workload's backend timing for now).
 3. **Throughput** (closed-loop replay, 16 clients, 8 DiskANN processes; audits as background searches; vector re-reads).
+   - 11-27 RUNNING: first version, 20,000 queries per arm (`replay_v3short_*`, `*_tp5k` index folders), arms none, ours (v6), ours +
+     debt (v6), QVCache, Aker, Proximity+. First cell SPACEV 0.6 1%: none 94.6 QPS, ours 96.4 (1.02x, 17% hits), QVCache / Aker /
+     Proximity+ 99.0-99.4 (1.05x, 4.5-4.9% hits). The replay is SSD-bound (~150 reads per search); ours re-reads 18.7 vectors per
+     query (15 of them new shell samples) plus 3% audits, which cancel most of the saved searches. Fix: PQ shells (see Design).
+     The ours arms are redone with v7 + PQ; the baseline arms stay. Also check: the replay's single cache thread may cap QPS where
+     serving a hit is slow (TriviaQA, LAION).
    - READY, not run (`final_replay_jobs.py final` -> `replay_v2_<w>_b<b>.json`; arms none, ours, QVCache, Aker, Proximity+; each line
      under `quiet_tp.sh`). Held until the population decision (14): ours' timed runs change if the credit changes.
      TODO: DiskANN with equal-memory node cache arm.
@@ -98,6 +117,11 @@ Status: DONE / RUNNING / TODO / LATER.
      hit rate.
    - Update cost: measured (in-place updates: 2.2M events in 77 s; DiskANN in-memory insert 0.3-1.0 ms each). TODO: report per
      event and per batch for gradual updates.
+   - 11-27: those timings are wall time on the loaded machine (quiet_tp.sh pauses count: the same 2.2M inserts took 26-108 s), and
+     the simulator finds affected entries from precomputed rankings, which a real cache cannot. Now logged: CPU seconds
+     (`cost.updates[].cpu_s`) and a probe timing the real search for affected entries (distance from every insert to every center,
+     brute force: `probe_s`, `probe_cpu_s`). v7 data runs (`v7_jobs.py data`, burst + gradual) record both. TODO: DiskANN's own insert
+     time per dataset on a quiet machine, then the overhead figure.
 6. **Steady-state cost of the debt technique:** DONE 11-27 (`final_check_debt` vs `final_check`, six cells, seed 0, stationary
    streams): hit rate -0.2 to -2.3 points (mean -1.3), retention +0.006 to +0.008, one needless stop in 6 x 80 batches (TriviaQA
    0.99 1%). Cause: single low-retention audited hits push the debt up by 20-37 within a batch (max debt 13-38 with budget 60), and
