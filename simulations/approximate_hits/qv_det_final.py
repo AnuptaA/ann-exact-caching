@@ -36,14 +36,20 @@ def main():
     ap.add_argument("--workers", type=int, default=20)
     ap.add_argument("--prefix", default="_q40000")
     ap.add_argument("--timed", action="store_true")
+    ap.add_argument("--target", type=float, default=0.9, help="11-27, T sweep: the retention target the settings are chosen for; "
+                    "the result goes to final_T<target>.json (0.9: final.json); full-stream runs are shared across targets")
+    ap.add_argument("--top", type=int, default=3, help="prefix settings confirmed on the full stream per cell")
     a = ap.parse_args()
+    global TARGET
+    TARGET = a.target
+    out_name = "final.json" if abs(a.target - 0.9) < 1e-9 else f"final_T{a.target:g}.json"
     runs_dir = lambda w, b: RES / w / f"b{b}" / "runs"
     if not a.timed:
         plan = {}
         for c in a.cells:
             w, b = c.split(":")
             runs = [(f, load(f)) for f in sorted(runs_dir(w, b).glob(f"*{a.prefix}.json")) if not f.name.startswith(("full_", "timed_"))]
-            ok = sorted([r for r in runs if r[1]["retention"] >= TARGET], key=lambda r: -r[1]["hit_rate"])[:3]
+            ok = sorted([r for r in runs if r[1]["retention"] >= TARGET], key=lambda r: -r[1]["hit_rate"])[:a.top]
             cand = ok if ok else sorted(runs, key=lambda r: -r[1]["retention"])[:2]
             plan[(w, b)] = [(f.stem[:len(f.stem) - len(a.prefix)], r["args"]) for f, r in cand]
         jobs = [(w, b, f"full_{tag}", extra_of(args)) for (w, b), cs in plan.items() for tag, args in cs]
@@ -65,7 +71,7 @@ def main():
                 res = dict(workload=w, budget=b, setting=tag, hit_rate=[r["hit_rate"]], retention=[r["retention"]], hit_mean=r["hit_rate"],
                            retention_mean=r["retention"], meets_target_fresh=bool(r["retention"] >= TARGET), meets_target_in_selection=bool(key[0]),
                            deterministic=True)
-                (RES / w / f"b{b}" / "final.json").write_text(json.dumps(res, indent=1))
+                (RES / w / f"b{b}" / out_name).write_text(json.dumps(dict(res, target=TARGET), indent=1))
                 print(f"{w:18s} {b:6s} {tag:22s} hit {100 * r['hit_rate']:.1f}% retention {r['retention']:.3f} "
                       f"{'meets target' if res['meets_target_fresh'] else 'DOES NOT meet the target'}")
     else:
