@@ -79,7 +79,8 @@ def data():
     sp = f"{RES}/data_shell_new/spacev-aker-0.6/b0.01/none_s0/ogreedy.json"
     trivia = ["prep=simulations/approximate_hits/results/online/triviaqa-ip-0.6", "R=500", "core_ef1=64", "max_ball_k=500"]
     var = {"frozen": ["freeze_lambda_at=40000"], "none": [], "known_hold": ["reset_on_change=0.001", "alarm_mode=hold"],
-           "debt": [f"debt_budget={BUDGET}"]}
+           "debt": [f"debt_budget={BUDGET}"],
+           "known_hold_debt": ["reset_on_change=0.001", "alarm_mode=hold", f"debt_budget={BUDGET}"]}
     out = []
     for w, ws in (("triviaqa-ip-0.6", trivia), ("spacev-aker-0.6", [])):
         for v, fl in var.items():

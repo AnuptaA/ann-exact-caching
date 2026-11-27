@@ -2169,6 +2169,8 @@ class Sim:
                     # 11-26 zero risk for a known change: serve nothing in this batch (its requests all become fresh labels of
                     # the changed database), then calibrate on post-change labels only
                     self.hold_until = t
+                    # 11-27: with the debt technique, a hold is a stop: the damage count restarts (between two stops <= budget)
+                    self.debt = 0.0
             # --update-every U (doc 9ag): LRU / ogreedy admit and evict after every U requests of the
             # batch (U = 1: every request, as the timing harness's LRU and Aker do); labels, calibration
             # and drift tests stay per batch. Default: once per batch.
