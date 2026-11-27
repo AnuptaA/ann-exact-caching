@@ -3,7 +3,7 @@
 Living checklist of the experiments the paper needs, their status, and the decisions behind them. Update it when an experiment
 starts, finishes, or a decision changes. Details and history: `docs/approximate_cache_hits_context.md`.
 
-Last updated: 2026-11-27 06:45 UTC (overnight run).
+Last updated: 2026-11-27 08:00 UTC (overnight run).
 
 ## Scope (decided)
 
@@ -58,8 +58,23 @@ Status: DONE / RUNNING / TODO / LATER.
 4. **Workload drift** (SPACEV multishift, TriviaQA / LAION / MedRAG 100K shift; per-batch hit rate, latency, throughput, retention;
    oracle line = same policy on a stationary stream of each phase's mix).
    - Old alarm variants: DONE (`drift_v4_timed`, `drift_v4` oracle).
-   - Debt technique vs per-batch recalibration only vs old zero-risk alarm, current core: DONE except TriviaQA (`drift_v5_timed`
-     seed 0, `drift_v5` seed 1; `debt_jobs.py`; tables: `analyze_debt.py drift`). Ablation of the rising aim (target fixed at 0.9,
+   - Debt technique vs per-batch recalibration only vs old zero-risk alarm, current core: DONE (`drift_v5_timed` seed 0, `drift_v5`
+     seed 1; `debt_jobs.py`; tables: `analyze_debt.py drift`). "True debt" = the running total the technique estimates, computed
+     from every hit's true retention: the largest value of (sum over hits of 0.9 - retention), floored at 0, reset at a stop.
+     Seeds 0 / 1:
+
+     | stream | true debt: none | debt | hold | hit %: none | debt | hold |
+     |---|---|---|---|---|---|---|
+     | LAION shift | 108 / 124 | 37 / 40 | 14 / 23 | 35.2 / 36.0 | 33.4 / 34.0 | 35.0 / 35.1 |
+     | MedRAG 100K shift | 26 / 69 | 13 / 13 | 5 / 9 | 79.1 / 79.2 | 77.1 / 77.9 | 81.9 / 82.2 |
+     | TriviaQA shift | 10 / 12 | 6 / 6 | 1 / 4 | 23.0 / 23.0 | 22.5 / 22.8 | 20.9 / 22.7 |
+     | SPACEV multishift | 4 / 8 | 3 / 2 | 3 / 3 | 16.4 / 16.7 | 16.3 / 16.3 | 13.4 / 11.4 |
+
+     The debt technique never stopped (largest measured debt 16-44 of 60); all its effect came from the rising aim. It kept the
+     true damage under the budget in every run (max 40), where recalibration alone reached 108-124 on LAION and 69 on MedRAG. The
+     old hold has lower damage but no worst-case promise and costs 3-5 points on SPACEV (9 holds, mostly needless); on MedRAG it
+     gains 3 points (after its hold, calibration and repopulation use post-shift queries only). TriviaQA's phase B is confounded by
+     the population collapse (14): entries 1,900 -> 727 after the shift, hit rate ~17% vs 35% for the phase-B oracle. Ablation of the rising aim (target fixed at 0.9,
      stop only, `debt_jobs.py flat`): QUEUED after the debt runs.
    - Baselines on the same drift streams (same cache size, warm-up, DiskANN answers; settings tuned on the stationary trace, whose
      whole-stream retention on the drift streams is 0.897-0.906): DONE 11-27 for Aker, Proximity+ (authors' harness
@@ -71,7 +86,10 @@ Status: DONE / RUNNING / TODO / LATER.
 5. **Data updates** (informed; burst and gradual; SPACEV and TriviaQA Zipf 0.6 at 1%).
    - Harmful case found: "shell" burst (ranks 11-100 of every warm-up query inserted, 11% of the DB): retention 0.89 with a frozen
      threshold, ~3 bad batches with per-batch recalibration, none with a known-change hold. Benign: targeted, outside.
-   - Debt technique on burst + gradual (+ benign checks): RUNNING (`data_v5`).
+   - Debt technique on burst + gradual (+ benign checks): DONE except TriviaQA gradual (`data_v5`, `analyze_debt.py data`). Shell
+     burst, true debt / hit %: TriviaQA frozen threshold 68 / 25.6, recalibration only 32 / 24.1, debt 9 / 23.3, known-change hold
+     2 / 23.1; SPACEV frozen 16 / 19.5, none 5 / 19.0, debt 3 / 18.6, known hold 4 / 18.5. Benign changes (targeted, outside):
+     debt costs 0.2-0.3 points, no stop. No stop in any data run.
    - Update cost: measured (in-place updates: 2.2M events in 77 s; DiskANN in-memory insert 0.3-1.0 ms each). TODO: report per
      event and per batch for gradual updates.
 6. **Steady-state cost of the debt technique:** DONE 11-27 (`final_check_debt` vs `final_check`, six cells, seed 0, stationary
