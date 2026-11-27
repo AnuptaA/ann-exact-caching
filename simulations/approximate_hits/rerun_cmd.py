@@ -24,6 +24,11 @@ def main():
         k, v = kv.split("=", 1)
         args[k] = None if v == "none" else v
     p = make_parser()
+    # 11-27: options whose default changed after runs were recorded without them: a result file that lacks the option ran with the
+    # old default, so rebuild its command with that (otherwise a rerun would silently use the new default)
+    OLD_DEFAULTS = {"og_credit_age": False}
+    for k_, v_ in OLD_DEFAULTS.items():
+        args.setdefault(k_, v_)
     out = []
     for act in p._actions:
         if not act.option_strings or act.dest == "help" or act.dest not in args:

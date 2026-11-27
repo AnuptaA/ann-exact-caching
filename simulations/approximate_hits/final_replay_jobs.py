@@ -26,17 +26,21 @@ CELLS = ([("spacev-aker-0.6", b, 100) for b in (0.01, 0.1)] + [("spacev-aker-0.9
 DRIFT = [("spacev-aker-0.6", "multishift", 100), ("triviaqa-ip-0.6", "shift", 500), ("rc-diffusiondb", "shift", 128),
          ("medrag-ip-100k", "shift", 128)]
 REPLAY = ("sh /tmp/mx/quiet_tp.sh env PYTHONPATH=. .venv-ann/bin/python simulations/approximate_hits/throughput_replay.py "
-          "--workload {w} {arms} --clients 16 --backend-procs 8 --n 1000000 --io-complete --k-deep {R} {extra} --out {out} > {log} 2>&1")
+          "--workload {w} {arms} --clients 16 --backend-procs 8 --n {n} --io-complete --k-deep {R} {extra} --out {out} > {log} 2>&1")
+N = 1000000          # every recorded query after the warm-up (--n caps it; 11-27: --n 20000 for a quick first version)
+TAG = "v2"
 
 
 def exists(f):
     return Path(f).exists() and (Path(f).parent / "DONE").exists()
 
 
-def final(ours_root, ours_sub="timed"):
+def final(ours_root, ours_sub="timed", ours2_sub=None):
     for w, b, R in CELLS:
         ours = f"{ours_root}/{w}/b{b:g}/{ours_sub}/ogreedy.json"
         arms = ["--arm none", f"--arm ours={ours}"]
+        if ours2_sub and exists(f"{ours_root}/{w}/b{b:g}/{ours2_sub}/ogreedy.json"):
+            arms.append(f"--arm ours_{ours2_sub.replace('timed_', '')}={ours_root}/{w}/b{b:g}/{ours2_sub}/ogreedy.json")
         qv = [f for f in sorted(glob.glob(f"{RES}/qvcache_det/{w}/b{b:g}/runs/timed_*.json")) if not f.endswith(".perq.json")]
         if qv:
             arms.append(f"--arm qvcache_official={qv[0]}")
@@ -44,9 +48,9 @@ def final(ours_root, ours_sub="timed"):
             f = f"{RES}/final_aker/{w}/b{b:g}/{mode}_timed/aker.json"
             if exists(f):
                 arms.append(f"--arm {name}={f}")
-        out = f"{T}/replay_v2_{w}_b{b:g}.json"
-        print(f"[ -f {ours} ] && [ ! -f {out} ] && " + REPLAY.format(w=w, arms=" ".join(arms), R=R, extra="", out=out,
-                                                                     log=f"/tmp/mx/replay_v2_{w}_b{b:g}.log"))
+        out = f"{T}/replay_{TAG}_{w}_b{b:g}.json"
+        print(f"[ -f {ours} ] && [ ! -f {out} ] && " + REPLAY.format(w=w, arms=" ".join(arms), R=R, extra="", out=out, n=N,
+                                                                     log=f"/tmp/mx/replay_{TAG}_{w}_b{b:g}.log"))
 
 
 def drift(root=f"{RES}/drift_v5_timed", variants=("none", "debt", "hold")):
@@ -63,7 +67,7 @@ def drift(root=f"{RES}/drift_v5_timed", variants=("none", "debt", "hold")):
             arms.append(f"--arm qvcache={qv}")
         out = f"{d}/replay.json"
         print(f"[ ! -f {out} ] && " + REPLAY.format(w=w, arms=" ".join(arms), R=R, out=out, log=f"/tmp/mx/replay_drift_{w}.log",
-                                                    extra=f"--stream-name {st} --per-batch 1000"))
+                                                    extra=f"--stream-name {st} --per-batch 1000", n=N))
 
 
 if __name__ == "__main__":
@@ -71,7 +75,11 @@ if __name__ == "__main__":
     ap.add_argument("group", choices=["final", "drift"])
     ap.add_argument("--ours-root", default=f"{RES}/final")
     ap.add_argument("--ours-sub", default="timed", help="e.g. timed_debt (results/final_agesplit/<w>/b<b>/timed_debt)")
+    ap.add_argument("--ours2-sub", default=None, help="a second ours arm from the same root, e.g. timed_debt (arm ours_debt)")
     ap.add_argument("--drift-root", default=f"{RES}/drift_v5_timed", help="e.g. results/drift_v6_timed")
     ap.add_argument("--variants", nargs="+", default=["none", "debt", "hold"])
+    ap.add_argument("--n", type=int, default=1000000, help="queries replayed per arm (11-27: 20000 for a quick first version)")
+    ap.add_argument("--tag", default="v2", help="output name: results/throughput/replay_<tag>_<w>_b<b>.json")
     a = ap.parse_args()
-    final(a.ours_root, a.ours_sub) if a.group == "final" else drift(a.drift_root, a.variants)
+    N, TAG = a.n, a.tag
+    final(a.ours_root, a.ours_sub, a.ours2_sub) if a.group == "final" else drift(a.drift_root, a.variants)

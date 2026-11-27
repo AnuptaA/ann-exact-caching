@@ -2584,9 +2584,10 @@ def make_parser():
                          "credit is divided among the entries by how many of its answer vectors each holds (prop)")
     ap.add_argument("--og-diag", action="store_true",
                     help="11-27 diagnostic: log per batch who leaves / comes in (K, shared share, credit per owned vector) in og_log")
-    ap.add_argument("--og-credit-age", action="store_true",
+    ap.add_argument("--og-credit-age", action=argparse.BooleanOptionalAction, default=True,
                     help="11-27 legacy exchange: an entry cached for less than the window is valued by the credit it earned plus its "
-                         "admission-time predicted gain for the part of the window it was not cached (age bias of credit)")
+                         "admission-time predicted gain for the part of the window it was not cached (age bias of credit). "
+                         "Default since 11-27 (Jialin: adopt); --no-og-credit-age gives the earlier behavior")
     ap.add_argument("--og-evict-tiebreak", action=argparse.BooleanOptionalAction, default=False,
                     help="marginal exchange: break ties in hit loss per freed vector by the freed vectors' weighted top-k "
                          "coverage of the scoring requests (the add side's secondary key)")

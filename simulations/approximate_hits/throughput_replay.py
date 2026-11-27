@@ -199,7 +199,7 @@ def main():
             t = dict(r["timing"])
             if a.io_complete and "audit_pos" in r:
                 t["audit_post"] = np.asarray(r["audit_pos"], dtype=np.int64) - r["args"]["warmup"]
-            if a.io_complete and not a.no_reread and r["log"] and "fetched" in r["log"][0]:
+            if a.io_complete and not a.no_reread and r.get("log") and "fetched" in r["log"][0]:
                 # vectors the cache read for chosen candidates (ball members + shell samples), per batch: re-read
                 # from disk at the batch's end (candidates are kept as ids until chosen)
                 W = r["args"]["warmup"]
