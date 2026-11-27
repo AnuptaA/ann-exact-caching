@@ -32,6 +32,7 @@ class AnswerBackend:
         for r in np.unique(stream):
             self.by_bytes.setdefault(np.asarray(q[r], np.float32).tobytes(), int(r))
         self.n_search = 0
+        self.n_fetched = 0          # 11-27: vectors QVCache fetches from the backend to insert (throughput replays charge them as reads)
         self.lock = threading.Lock()
 
     def search(self, query, K):
@@ -44,6 +45,8 @@ class AnswerBackend:
         return ids.astype(np.uint32), d
 
     def fetch_vectors_by_ids(self, ids):
+        with self.lock:
+            self.n_fetched += len(ids)
         return [np.asarray(self.db[int(i)], np.float32) for i in ids]
 
 
@@ -111,6 +114,7 @@ def main():
     hits = np.zeros(len(stream), bool)
     ret = np.zeros(len(stream))
     dts = np.zeros(len(stream))
+    fet = np.zeros(len(stream), np.int64)      # 11-27: backend vector fetches so far, after each request (--det: in request order)
     t0 = time.time()
     for i, r in enumerate(stream):
         qv = np.asarray(q[r], np.float32)
@@ -136,6 +140,7 @@ def main():
                     last, t_last, changed = n1, time.time(), True
                 elif changed and time.time() - t_last > 0.002:
                     break
+        fet[i] = backend.n_fetched
         if i % 5000 == 0:
             print(f"{i} hits {hits[:i + 1].mean():.3f} {time.time() - t0:.0f}s vectors {cache.get_number_of_vectors_in_memory_index()}", flush=True)
     w = int(cell["warmup"])
@@ -145,10 +150,12 @@ def main():
                retention=float(ret[served].sum() / max(served.sum(), 1)), seconds=time.time() - t0,
                vectors_in_cache=int(cache.get_number_of_vectors_in_memory_index()), backend_searches=backend.n_search,
                hit_rate_all=float(hits.mean()))
+    fetched = np.diff(np.r_[0, fet])                 # per request (with --det the insert after a miss finishes before the next request)
+    res["vectors_fetched_after_warmup"] = int(fetched[w:].sum())
     if a.timed:
-        res["timing"] = dict(hit=hits[w:].tolist(), dt_ms=dts[w:].tolist())
+        res["timing"] = dict(hit=hits[w:].tolist(), dt_ms=dts[w:].tolist(), fetched=fetched[w:].tolist())
     Path(a.out).write_text(json.dumps(res))
-    np.savez_compressed(Path(a.out).with_suffix(".perq.npz"), hits=hits, ret=ret, dt_ms=dts)
+    np.savez_compressed(Path(a.out).with_suffix(".perq.npz"), hits=hits, ret=ret, dt_ms=dts, fetched=fetched)
     print(json.dumps(res), flush=True)
     import os
     os._exit(0)            # the cache's worker threads can hang the interpreter's shutdown (containers that never exited)

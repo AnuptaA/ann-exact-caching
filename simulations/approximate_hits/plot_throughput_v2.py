@@ -22,7 +22,7 @@ RES = Path("simulations/approximate_hits/results")
 PANELS = [("SPACEV, Zipf 0.6", "spacev-aker-0.6"), ("SPACEV, Zipf 0.99", "spacev-aker-0.99"),
           ("LAION-Prompts", "rc-diffusiondb"), ("TriviaQA, Zipf 0.6", "triviaqa-ip-0.6"),
           ("TriviaQA, Zipf 0.99", "triviaqa-ip-0.99"), ("MedRAG-Zipf 100K", "medrag-ip-100k")]
-STYLE = {"ours": ("Ours (age-aware credit)", "#D55E00", "o"), "ours_debt": ("Ours + debt technique", "#E69F00", "*"),
+STYLE = {"ours": ("Ours", "#D55E00", "o"), "ours_debt": ("Ours + debt technique (v6)", "#E69F00", "*"),
          "aker": ("Aker (adaptive thresholds)", "#0072B2", "D"), "proximity": ("Proximity+", "#56B4E9", "v"),
          "qvcache_official": ("QVCache (official)", "#009E73", "s")}
 

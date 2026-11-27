@@ -180,6 +180,14 @@ def main():
     ap.add_argument("--warm", type=int, default=None, help="requests before the replayed ones (default min(20000, len/5))")
     ap.add_argument("--per-batch", type=int, default=0, help="also report the throughput of every batch of this many requests")
     ap.add_argument("--no-reread", action="store_true", help="--io-complete without the vector re-reads")
+    ap.add_argument("--pace-rereads", action="store_true",
+                    help="11-27: a batch's re-reads (vectors of entries chosen at the batch's end) are spread evenly over the next batch's "
+                         "requests, as a cache would pace its background reads, instead of all being queued at once at the batch's end "
+                         "(which made queries wait behind them: p99 0.7-3.7 s). Same total reads.")
+    ap.add_argument("--fetch-reads", action=argparse.BooleanOptionalAction, default=True,
+                    help="11-27: arms whose timing lists per-request vector fetches (QVCache: it fetches each miss's answer vectors "
+                         "from the backend to insert them; qv_fetch_runs.py) issue those fetches as background reads right after the "
+                         "request, the same charge as ours")
     a = ap.parse_args()
     w = get(a.workload)
     info = w.backend_info()
@@ -249,8 +257,29 @@ def main():
             if t is not None and "reread_at" in t:
                 fe = np.zeros(n, np.int64)
                 at, m = t["reread_at"]
-                keep = (at >= 0) & (at < n)
-                np.add.at(fe, at[keep], m[keep])
+                if a.pace_rereads:
+                    # each batch's re-reads spread over the requests up to the next batch end (as evenly as integers allow)
+                    ends = np.sort(np.asarray(at))
+                    gap = int(np.median(np.diff(ends))) if len(ends) > 1 else 1000
+                    for p_, m_ in zip(at, m):
+                        nxt = ends[ends > p_]
+                        lo = int(p_) + 1
+                        hi = int(nxt[0]) + 1 if len(nxt) else lo + gap
+                        if m_ <= 0 or lo >= n or lo < 0:
+                            continue
+                        width = hi - lo
+                        q_, r_ = divmod(int(m_), width)
+                        seg = np.full(width, q_, np.int64)
+                        seg[:r_] += 1
+                        hi_c = min(hi, n)
+                        fe[lo:hi_c] += seg[:hi_c - lo]
+                else:
+                    keep = (at >= 0) & (at < n)
+                    np.add.at(fe, at[keep], m[keep])
+            if t is not None and a.fetch_reads and "fetched" in t:
+                ff = np.asarray(t["fetched"][:n], np.int64)
+                fe = (np.zeros(n, np.int64) if fe is None else fe)
+                fe[:len(ff)] += ff
             r = run_arm(name, hit, dt, qids, c, jobs, done, audit=aud, k_miss=km, fetch=fe, per_batch=a.per_batch)
             r["nodes"] = info["nodes"]
             out.append(r)

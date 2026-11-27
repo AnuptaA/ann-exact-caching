@@ -26,6 +26,7 @@ COLS = [("SPACEV, Zipf 0.6: burst", "spacev-aker-0.6", "burst"), ("TriviaQA, Zip
         ("SPACEV, Zipf 0.6: gradual", "spacev-aker-0.6", "gradual"), ("TriviaQA, Zipf 0.6: gradual", "triviaqa-ip-0.6", "gradual")]
 # (source, file stem, label, color, line style, width)
 LINES = [("ours", "known_hold_debt_s0", "ours (known-change hold + debt technique)", "#D55E00", "-", 2.2),
+         ("ours", "debt_s0", "ours, debt technique only (no hold)", "#E69F00", "--", 1.6),
          ("ours", "none_s0", "ours, recalibration only", "#555555", "-", 1.1),
          ("ours", "frozen_s0", "ours, threshold frozen before the changes", "#999999", ":", 1.2),
          ("base", "aker", "Aker (tuned)", "#0072B2", "-", 1.3),
