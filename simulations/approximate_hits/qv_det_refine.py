@@ -95,11 +95,16 @@ def round_l(w, b):
 
 
 def main():
+    global TARGET
     ap = argparse.ArgumentParser()
     ap.add_argument("cells", nargs="+")
     ap.add_argument("--workers", type=int, default=20)
+    ap.add_argument("--target", type=float, default=0.9, help="11-27, T sweep: bisect D at this retention target's crossing "
+                    "(runs are per setting, shared across targets)")
+    ap.add_argument("--passes", type=int, default=1, help="rounds of bisection along D (each adds 3 points per series)")
     a = ap.parse_args()
-    for rnd in (round_a, round_l):
+    TARGET = a.target
+    for rnd in [round_a] * a.passes + [round_l]:
         jobs = [j for c in a.cells for j in rnd(*c.split(":"))]
         print(rnd.__name__, len(jobs), "jobs", flush=True)
         with ThreadPoolExecutor(a.workers) as ex:
