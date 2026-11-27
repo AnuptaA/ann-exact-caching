@@ -39,23 +39,24 @@ STYLE = {"aker_paper": ("Aker, paper default (a_T .25, a_L 1.1)", "#0072B2", "D"
          "aker": ("Aker (adaptive thresholds), tuned to the target", "#0072B2", "D", 1.6),
          "proximity": ("Proximity+ (fixed global threshold), tuned to the target", "#56B4E9", "v", 1.6),
          "qvcache": ("QVCache (official code, deterministic build), tuned to the target", "#009E73", "s", 1.6),
-         "ours_final": ("Ours, final config (mini cache 2%, deep list = search list, max 128 or 500)", "#E69F00", "*", 2.4)}
+         "ours_final": ("Ours (calibrated hit test, continuous greedy, final config)", "#E69F00", "*", 2.4)}
 JITTER = {"ours_final": 1.02, "ours": 1.0, "ours_drift": 1.04, "ours_online": 0.97, "lru": 0.93, "aker": 1.07, "proximity": 1.10, "qvcache": 1.14, "aker_paper": 1.07, "qvcache_paper": 1.14}     # x offsets (log axis)
 # (title, prep, stream, uses real Aker?)
+# 11-27: the chosen workloads only (Jialin, 11-26: TriviaQA, SPACEV, MedRAG, LAION-Prompts; Zipf 0.6 and 0.99 for TriviaQA and
+# SPACEV; MedRAG 100K is the version used). Dropped: Zipf 0.3, TripClick, MedRAG 10K.
 LAYOUT = [
-    [("SPACEV, Zipf 0.3", "spacev-aker-0.3", "trace", True),
-     ("SPACEV, Zipf 0.6", "spacev-aker-0.6", "trace", True),
-     ("SPACEV, Zipf 0.99", "spacev-aker-0.99", "trace", True)],
-    [("TriviaQA, Zipf 0.3", "triviaqa-ip-0.3", "trace", True),
-     ("TriviaQA, Zipf 0.6", "triviaqa-ip-0.6", "trace", True),
-     ("TriviaQA, Zipf 0.99", "triviaqa-ip-0.99", "trace", True)],
-    # SPACEV real query log dropped (11-20, Jialin: not used again); the chosen workloads first
-    [("MedRAG-Zipf (Proximity; LLM-reworded repeats)", "medrag-ip", "trace", True, [0.0001, 0.0003, 0.001, 0.003]),
-     ("TripClick real health-search log", "tripclick-ip", "trace", True),
-     ("LAION-Prompts (DiffusionDB prompts, LAION-10M)", "rc-diffusiondb", "trace", True)],   # 11-24: replaces ESCI
+    [("SPACEV, Zipf 0.6", "spacev-aker-0.6", "trace", True),
+     ("SPACEV, Zipf 0.99", "spacev-aker-0.99", "trace", True),
+     ("LAION-Prompts (DiffusionDB prompts, LAION-10M)", "rc-diffusiondb", "trace", True)],
+    [("TriviaQA, Zipf 0.6", "triviaqa-ip-0.6", "trace", True),
+     ("TriviaQA, Zipf 0.99", "triviaqa-ip-0.99", "trace", True),
+     ("MedRAG-Zipf 100K (LLM-reworded repeats)", "medrag-ip-100k", "trace", True, [0.0001, 0.0003, 0.001, 0.003])],
 ]
 import os as _os
 SHOW_FINAL = bool(_os.environ.get("HEADLINE_FINAL", "1") != "0")   # doc 9at: the final config's line (HEADLINE_FINAL=0 hides it)
+# 11-27: lines of earlier designs (ours from results/online, continuous greedy before the final config) and the papers' default
+# settings are hidden unless HEADLINE_LEGACY=1
+SHOW_LEGACY = bool(_os.environ.get("HEADLINE_LEGACY", "0") == "1")
 LABEL_RECALL = False     # print the best recall next to hollow points (old draft style)
 OURS_NAMES = ["greedy_score_rebuild", "greedy_none", "static_default"]
 LRU_NAMES = ["lru_k10_none", "lru_k20_none", "lru_k20_all"]     # configurations kept at every budget
@@ -196,7 +197,9 @@ def draw_panel(fig, outer, title, data, ymax_pad=1.18, speedup_axis=False, first
     inner = GridSpecFromSubplotSpec(2, 1, subplot_spec=outer, height_ratios=[3.3, 1], hspace=0.07)
     ax = fig.add_subplot(inner[0])
     st = fig.add_subplot(inner[1], sharex=ax)
-    for tech in ("aker_paper", "qvcache_paper", "qvcache", "aker", "proximity", "ours_online", "ours", "ours_final"):
+    techs = ("aker_paper", "qvcache_paper", "qvcache", "aker", "proximity", "ours_online", "ours", "ours_final") if SHOW_LEGACY \
+        else ("qvcache", "aker", "proximity", "ours_final")
+    for tech in techs:
         label, col, mk, lw = STYLE[tech]
         paper = tech.endswith("_paper")
         pts = [(b * JITTER[tech], data[b][tech]) for b in sorted(data) if data[b].get(tech)]
@@ -258,25 +261,26 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(RES / "latest" / "headline.png"))   # latest plots only (11-14)
     args = ap.parse_args()
-    fig = plt.figure(figsize=(14.5, 13.2))
-    outer = fig.add_gridspec(len(LAYOUT), 3, hspace=0.30, wspace=0.30, left=0.055, right=0.955, top=0.93,
-                             bottom=0.11)
+    fig = plt.figure(figsize=(14.5, 4.4 * len(LAYOUT) + 1.0))
+    outer = fig.add_gridspec(len(LAYOUT), 3, hspace=0.30, wspace=0.30, left=0.055, right=0.955, top=0.90,
+                             bottom=0.15)
     for r, row in enumerate(LAYOUT):
         for c, cell in enumerate(row):
             title, prep, stream, real = cell[:4]
             data = {b: collect(prep, stream, b, real) for b in (cell[4] if len(cell) > 4 else BUDGETS)}
             draw_panel(fig, outer[r, c], title, data, speedup_axis=(c == 2), first_col=(c == 0))
-    order = (["ours_final"] if SHOW_FINAL else []) + ["ours", "ours_online", "aker", "proximity", "aker_paper", "qvcache", "qvcache_paper"]
+    order = (["ours_final"] if SHOW_FINAL else []) + (["ours", "ours_online", "aker", "proximity", "aker_paper", "qvcache",
+                                                       "qvcache_paper"] if SHOW_LEGACY else ["aker", "proximity", "qvcache"])
     handles = [plt.Line2D([], [], color=STYLE[t][1], marker=STYLE[t][2], lw=STYLE[t][3], ms=7, label=STYLE[t][0],
                           ls=(0, (5, 2.5)) if t.endswith("_paper") else "-") for t in order]
     handles += [plt.Line2D([], [], color="k", marker="o", ls="none", mfc="white", mew=1.6,
                            label="hollow: no setting reaches recall 0.89")]
-    fig.legend(handles=handles, loc="lower center", ncol=4, fontsize=8.5, frameon=False, bbox_to_anchor=(0.5, 0.005))
+    fig.legend(handles=handles, loc="lower center", ncol=3, fontsize=8.5, frameon=False, bbox_to_anchor=(0.5, 0.005))
     fig.suptitle("Hit rate at the same promised recall (0.9), exact backend, k = 10", fontsize=12, y=0.985)
-    fig.text(0.5, 0.955, "Each point: best hit rate whose mean recall over hits is >= 0.89. Ours / LRU: mean of 2 seeds; "
-             "Aker / QVCache tuned: best of a settings grid, picked after the fact; dashed: the papers' own settings. "
-             "Strips: recall - 0.9.", ha="center", fontsize=8)
-    fig.text(0.5, 0.075, "cache size (fraction of the dataset, cached vectors)", ha="center", fontsize=10)
+    fig.text(0.5, 0.945, "Each point: best hit rate whose mean recall over hits is >= 0.89. Ours: mean of 2 seeds (bars: min / max); "
+             "Aker / Proximity+ / QVCache: tuned to the target (bisection or grid + refinement), QVCache confirmed by full-stream "
+             "runs. Strips: recall - 0.9.", ha="center", fontsize=8)
+    fig.text(0.5, 0.105, "cache size (fraction of the dataset, cached vectors)", ha="center", fontsize=10)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(args.out, dpi=130)
     print("wrote", args.out)

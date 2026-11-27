@@ -3,7 +3,7 @@
 Living checklist of the experiments the paper needs, their status, and the decisions behind them. Update it when an experiment
 starts, finishes, or a decision changes. Details and history: `docs/approximate_cache_hits_context.md`.
 
-Last updated: 2026-11-27 (overnight run).
+Last updated: 2026-11-27 05:20 UTC (overnight run).
 
 ## Scope (decided)
 
@@ -36,16 +36,17 @@ Last updated: 2026-11-27 (overnight run).
 Status: DONE / RUNNING / TODO / LATER.
 
 1. **Headline: hit rate at retention >= 0.9, exact backend, per cache size.**
-   - Ours: DONE (`results/final/`, two seeds, admission-into-free-memory policy); TriviaQA 0.6 at 3% still running.
+   - Ours: DONE (`results/final/`, two seeds, admission-into-free-memory policy); TriviaQA 0.6 at 3% seed 1 still running.
    - Official QVCache: DONE (`results/qvcache_det/<w>/b<b>/final.json`, grid + refinement, full-stream confirmation).
    - Aker / Proximity+: DONE (`results/aker_v2/`, reserve 0, bisection to the 0.9 crossing, `aker_real/aker_tune.py`).
-   - TODO: regenerate `results/latest/headline.png` (plot_headline.py already reads aker_v2 and qvcache_det; drop LRU, TripClick,
-     Zipf 0.3; MedRAG 100K panel).
+   - Figure: DONE 11-27 (`results/latest/headline.png`: six panels, the four workloads, Zipf 0.6 / 0.99, MedRAG 100K; lines ours,
+     QVCache, Aker, Proximity+; older designs' lines behind `HEADLINE_LEGACY=1`). Ours wins every cell except TriviaQA 0.6 at 3%
+     (22% vs 27-28%), which is a population collapse (see 14).
 2. **Latency** (cache path timed per request; misses charged DiskANN's measured time; stage times knn / balls / shell / model /
    serve, split by hit / miss; maintenance time per batch).
    - Ours timed: DONE but on a loaded machine (`results/final/*/timed`). TODO: quiet re-times (one cell per workload, idle machine)
      to check the loaded numbers.
-   - QVCache timed: RUNNING (`qvcache_det/*/runs/timed_*`).
+   - QVCache timed: DONE 11-27 05:10 (all 28 cells, `qvcache_det/*/runs/timed_*`; loaded machine, like ours).
    - Aker / Proximity+ timed at the new tuned settings: TODO.
    - MedRAG 100K DiskANN timing: TODO (uses the 10K workload's backend timing for now).
 3. **Throughput** (closed-loop replay, 16 clients, 8 DiskANN processes; audits as background searches; vector re-reads).
@@ -57,6 +58,9 @@ Status: DONE / RUNNING / TODO / LATER.
    - Old alarm variants: DONE (`drift_v4_timed`, `drift_v4` oracle).
    - Debt technique vs per-batch recalibration only vs old zero-risk alarm, current core: RUNNING (`drift_v5_timed` seed 0,
      `drift_v5` seed 1; `debt_jobs.py`).
+   - Baselines on the same drift streams (same cache size, warm-up, DiskANN answers; settings tuned on the stationary trace):
+     Aker, Proximity+ (`drift_base/<w>/<stream>/{aker,prox}.json`) and QVCache (`drift_base/<w>/<stream>/qvcache/`): RUNNING 11-27
+     (`drift_baselines.py`).
    - TODO: per-batch throughput replays (`chain_drift_replay.sh`), drift figure (`plot_drift_grid.py` -> `results/latest/drift.png`).
 5. **Data updates** (informed; burst and gradual; SPACEV and TriviaQA Zipf 0.6 at 1%).
    - Harmful case found: "shell" burst (ranks 11-100 of every warm-up query inserted, 11% of the DB): retention 0.89 with a frozen
@@ -77,6 +81,17 @@ Status: DONE / RUNNING / TODO / LATER.
 12. **Ablations:** TODO. Mini cache, shell sample, number of best-fit balls, admission into free memory, intruder estimate vs raw
     count, continuous greedy vs fixed entry size, debt technique on / off.
 13. **Measure the spread of served hits' retention** (for sizing the debt budget; the logs only have all-query histograms): TODO.
+14. **Population collapse in small caches (found 11-27).** On stationary streams the hit rate of ours halves partway through the
+    run in the smallest memory-full cells (final, both seeds): MedRAG 100K 0.01% 0.40 -> 0.23 (near query 62K), 0.03% 0.57 -> 0.40,
+    LAION 0.3% 0.24 -> 0.10 (near 85K), TriviaQA 0.6 0.3% 0.14 -> 0.07, 1% 0.22 -> 0.10, 3% 0.28 -> 0.13. Each time the entry count
+    drops by about 2/3 within a few batches while memory stays full (fewer, larger entries), and the cache's own oracle hit rate on
+    new queries drops too, so maintenance makes the cache worse. Not the admission policy (final_noadmit collapses the same way).
+    Older policies did not collapse in these cells: final_patch (marginal values on both sides), final_exchange (before split credit),
+    final_R128 (balls of at most 100 vectors). First diagnosis (MedRAG 0.01%, current core): the warm-up cache left unchanged holds
+    0.38-0.44 all run (the stream is stationary for the cache, maintenance adds nothing there); the maintained cache replaces 60-90
+    of ~420 entries in EVERY batch of 1,000 queries before it collapses. RUNNING: `diag_pop_jobs.py` rounds 1-2 (`results/diag_pop`):
+    freeze, split, kcal, full credit, marginal (same measure both sides), threshold frozen; MedRAG 0.01 / 0.03%, LAION 0.3%,
+    TriviaQA 0.6 0.3%; seeds 0-1 on MedRAG. Decision needed from Jialin once the diagnosis is in.
 
 LATER: why LRU beats ours at TriviaQA 0.6 10% (memory full, entries 2.3x LRU's); audited hits in the score; a longer final phase in
 the multishift stream; concurrent lookups (the replay has one cache thread).

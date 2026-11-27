@@ -30,8 +30,13 @@ def main():
             continue
         v = args[act.dest]
         flag = max(act.option_strings, key=len)
-        if act.nargs == 0:                      # store_true / store_false
+        if act.nargs == 0:                      # store_true / store_false / BooleanOptionalAction
+            if isinstance(v, str):              # --set values arrive as strings
+                v = v.strip().lower() in ("1", "true", "yes")
             if bool(v) != bool(act.default):
+                if isinstance(act, argparse.BooleanOptionalAction):
+                    # 11-27: '--x' / '--no-x': the longest option string is the negative one, pick by the value
+                    flag = next(s for s in act.option_strings if s.startswith("--no-") == (not bool(v)))
                 out.append(flag)
             continue
         if v is None or v == "":
