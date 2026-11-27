@@ -1564,6 +1564,20 @@ class Sim:
         for _, cr in self.og_credit:
             for c, v in cr.items():
                 credit[c] = credit.get(c, 0.0) + v
+        # 11-27 --og-credit-age: an entry added (or grown) less than a window ago has served for only part of the window its rivals'
+        # credits and the candidates' gains cover. Its value = the credit it earned + its admission-time predicted gain for the part of
+        # the window it was not yet cached (predicted gain x unobserved share); entries older than the window: their credit alone.
+        age_credit = bool(getattr(a, "og_credit_age", False))
+        batch_gain = {}
+        if age_credit:
+            if not hasattr(self, "og_added"):
+                self.og_added, self.og_gain = {c: 0 for c in cache.entries}, {}
+            W_ = max(t - lo_, 1)
+            for c in cache.entries:
+                obs = t - max(self.og_added.get(c, 0), lo_)
+                unobs = max(W_ - obs, 0)
+                if unobs > 0 and self.og_gain.get(c, 0.0) > 0:
+                    credit[c] = credit.get(c, 0.0) + self.og_gain[c] * unobs / span
         cache._update_members()      # victim order by credit per vector held only by that entry
         size = {c: max(int((cache._count[cache.members(c)] == 1).sum()), 1) for c in cache.entries}
         if a.og_evict == "lru":
@@ -1790,6 +1804,11 @@ class Sim:
             if res is None:
                 break
             chosen.append(pairs[res["candidate"]][0])
+            if age_credit:
+                # 11-27 --og-credit-age: remember the admission-time predicted gain (served units over the window) of the chosen pair
+                jj_ = res["candidate"]
+                c_a = pairs[jj_][0]
+                batch_gain[c_a] = batch_gain.get(c_a, 0.0) + float(rho * phiv[jj_] * d_hits[jj_])
             if fs_evict:
                 c_, K_ = pairs[res["candidate"]]
                 if cache.entries.get(c_, 0) < K_:
@@ -1918,11 +1937,17 @@ class Sim:
         for v in victims:
             if v in cache.entries:
                 cache.remove(v)
+                if age_credit:
+                    self.og_added.pop(v, None)
+                    self.og_gain.pop(v, None)
         for jj in pop.selected:
             c, K = pairs[jj]
             if cache.entries.get(c, 0) < K:
                 cache.add(c, K)
                 cache.last_used[c] = t
+                if age_credit:              # added or grown now: its credit so far covers the old ball (or nothing)
+                    self.og_added[c] = t
+                    self.og_gain[c] = batch_gain.get(c, 0.0)
         mem = cache.memory()
         if mem > limit:             # shell growth: trim old entries by the victim order, then the
             # latest additions (lowest gain per vector first, i.e. last chosen first)
@@ -2559,6 +2584,9 @@ def make_parser():
                          "credit is divided among the entries by how many of its answer vectors each holds (prop)")
     ap.add_argument("--og-diag", action="store_true",
                     help="11-27 diagnostic: log per batch who leaves / comes in (K, shared share, credit per owned vector) in og_log")
+    ap.add_argument("--og-credit-age", action="store_true",
+                    help="11-27 legacy exchange: an entry cached for less than the window is valued by the credit it earned plus its "
+                         "admission-time predicted gain for the part of the window it was not cached (age bias of credit)")
     ap.add_argument("--og-evict-tiebreak", action=argparse.BooleanOptionalAction, default=False,
                     help="marginal exchange: break ties in hit loss per freed vector by the freed vectors' weighted top-k "
                          "coverage of the scoring requests (the add side's secondary key)")

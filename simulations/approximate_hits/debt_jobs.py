@@ -102,14 +102,16 @@ def flat():
 
 
 def credfull():
-    """11-27: the population fix candidate (full credit instead of split credit) on the drift streams, without and with the debt
-    technique (untimed, seed 0): TriviaQA's post-shift adaptation collapses with split credit (entries 1,900 -> 727)"""
+    """11-27: the population fix candidates on the drift streams, without and with the debt technique (untimed, seed 0): full credit
+    instead of split credit, and age-aware split credit (--og-credit-age); TriviaQA's post-shift adaptation collapses with split
+    credit (entries 1,900 -> 727)"""
     out = []
     for w, st in DRIFT:
         base = f"{RES}/drift_v4_timed/{w}/{st}/base1_s0/ogreedy.json"
-        extra = ["timing_compose=none", "timing_every=50", "log_served=False", "og_credit_mode=full"]
-        out.append(line(base, f"{RES}/drift_v5/{w}/{st}/credfull_s0", extra))
-        out.append(line(base, f"{RES}/drift_v5/{w}/{st}/credfull_debt_s0", extra + [f"debt_budget={BUDGET}"]))
+        for v, fl in (("credfull", ["og_credit_mode=full"]), ("agesplit", ["og_credit_age=True"])):
+            extra = ["timing_compose=none", "timing_every=50", "log_served=False"] + fl
+            out.append(line(base, f"{RES}/drift_v5/{w}/{st}/{v}_s0", extra))
+            out.append(line(base, f"{RES}/drift_v5/{w}/{st}/{v}_debt_s0", extra + [f"debt_budget={BUDGET}"]))
     return out
 
 

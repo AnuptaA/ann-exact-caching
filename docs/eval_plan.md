@@ -123,8 +123,14 @@ Status: DONE / RUNNING / TODO / LATER.
     from 0.87 to 0.55 as entries drop from ~490 to ~170. With full credit the churn stays at 2-13 per batch all run, entries ~520,
     shared share 0.88, hit rate 40.3% vs 35.4%. So a second, separate bias: newly added entries are judged on less evidence (an
     age bias, as in LFU); full credit hides it by valuing established entries ~7x higher than split credit does.
+    Test of the age bias (`--og-credit-age`: an entry cached for less than the 20K window is valued by the credit it earned plus its
+    admission-time predicted gain for the part of the window it was not yet cached; same MedRAG 0.01% seed 0): split credit + age
+    40.9%, ~1 eviction per batch all run, no collapse; full credit + age 40.8%; full credit alone 40.3%; split credit alone 35.4%
+    (evictions per batch by quarter of the run: 8 / 22 / 52 / 110). So the age bias is the root cause and split credit amplifies it.
     RUNNING round 3: the whole headline with the current core,
-    split vs full credit, seeds 0 and 1 (`final_split/`, `final_credfull/`). Decision needed from Jialin.
+    split vs full credit vs age-aware split credit, seeds 0 and 1 (`final_split/`, `final_credfull/`, `final_agesplit/`; slowest
+    cells first: TriviaQA 0.6 at 3% takes ~10 h). Both candidates also on the four drift streams (`drift_v5/<w>/<stream>/
+    {credfull,agesplit}[_debt]_s0`, queued after the debt runs). Decision needed from Jialin.
 
 LATER: why LRU beats ours at TriviaQA 0.6 10% (memory full, entries 2.3x LRU's); audited hits in the score; a longer final phase in
 the multishift stream; concurrent lookups (the replay has one cache thread).

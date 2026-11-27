@@ -65,7 +65,8 @@ def main():
         for seed in (0, 1):
             for w, b in cells:
                 src = f"{RES}/final/{w}/{b}/headline/ogreedy.json"
-                for v, fl in (("final_credfull", ["og_credit_mode=full"]), ("final_split", [])):
+                for v, fl in (("final_credfull", ["og_credit_mode=full"]), ("final_split", []),
+                              ("final_agesplit", ["og_credit_age=True"])):
                     lines.append(line(src, f"{RES}/{v}/{w}/{b}/headline_s{seed}", fl + [f"seed={seed}"]))
         print("\n".join(lines))
         return
