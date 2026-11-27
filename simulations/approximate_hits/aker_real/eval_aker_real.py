@@ -434,8 +434,9 @@ def main():
     ap.add_argument("--out", type=str, default=None)
     ap.add_argument("--stream", choices=["trace", "random", "shift", "multishift"],
                     default="trace", help="request stream of the prep (streams.npz)")
-    ap.add_argument("--data-change", choices=["none", "churn", "drift"], default="none",
-                    help="database inserts / deletes (online_prepare_data.py)")
+    ap.add_argument("--data-change", choices=["none", "churn", "drift", "shell", "targeted", "outside"], default="none",
+                    help="database inserts / deletes (online_prepare_data.py; 11-27: also the shell / targeted / outside changes of "
+                         "the data-change figure, same prep files as online_sim)")
     ap.add_argument("--schedule", choices=["gradual", "burst"], default="gradual")
     ap.add_argument("--backend-recall", type=float, default=1.0,
                     help="simulated approximate backend (online_sim.approximate_rows)")

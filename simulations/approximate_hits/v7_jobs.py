@@ -3,8 +3,9 @@
 mini cache OFF (optional, not part of the default). Every line is rebuilt from the recorded arguments of an earlier run
 (rerun_cmd.py) with the v7 settings added, so nothing else changes.
 
-Audited-hit candidates (--og-cand-audits) are pending a decision (v6 ablation: neutral, -0.7 to +0.7 points), so every group takes
-a variant: audcand (on, as in v6) or noaudcand (off). Directories: <group root> for audcand, <group root>_noaudcand for noaudcand.
+Audited-hit candidates (--og-cand-audits): DROPPED from the v7 default (Jialin, 11-27 17:05; v6 ablation neutral, -0.7 to +0.7 points).
+The v7 default is therefore the noaudcand variant; audcand (on) is kept as its ablation. Directories: <group root>_noaudcand for the
+default, <group root> for the ablation (named before the decision; not renamed so running jobs keep their paths).
 
 Exact-backend groups (own 4-bit shell samples):
   headline <variant> <seed>   the 24 headline cells -> results/final_v7[_noaudcand]/<w>/b<b>/headline_s<seed>

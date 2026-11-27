@@ -25,9 +25,18 @@ aim up to 0.99) and the **mini cache off** (optional, described for workloads wi
 the known-change hold (>= 0.1% of the database in one batch). **Shell samples:** our own 4-bit codes in exact-backend runs
 (headline, T sweep, vary k, data); DiskANN's in-memory PQ codes in every DiskANN-backed run (timed, drift, throughput) if the PQ check
 keeps the hit rate (first cells: SPACEV 0.99 1% 56.4 -> 57.6%, MedRAG 0.1% 80.1 -> 83.0% with balls up to 99% of memory; re-reads
-3-4x fewer). Audited-hit candidates: pending (v6 ablation neutral, -0.7 to +0.7 points); the v7 headline runs both ways
-(`final_v7`, `final_v7_noaudcand`). The command-line defaults of online_sim.py are unchanged (baseline runs share the simulator);
-the v7 settings are passed explicitly.
+3-4x fewer). Audited-hit candidates: **dropped** (decided 11-27 17:05; v6 ablation neutral, -0.7 to +0.7 points, within seed noise):
+v7 = `final_v7_noaudcand`, `tsweep_v7_noaudcand`, `data_v7_noaudcand`; `final_v7` (with them) is the ablation. The command-line
+defaults of online_sim.py are unchanged (baseline runs share the simulator); the v7 settings are passed explicitly.
+**Baselines on data changes (11-27):** Aker (tuned, Delta 0 and Delta 10 as in its update test) and Proximity+ on the same data-change
+streams (`data_baselines.py` -> `data_base/`); QVCache has no update handling and stays out.
+**Headline (11-27):** includes Aker at its paper defaults and QVCache at its paper's settings + D rule ("untuned", dashed;
+`qv_untuned.py` -> `qvcache_det/<w>/b<b>/untuned.json`); the strips show the recall of hits itself.
+**Why Proximity+ >= Aker here (11-27 analysis, `simulations/approximate_hits/aker_vs_prox.py`):** at their tuned settings both get most hits from exact
+repeats (recall 1.0) and their approximate hits are poor (recall 0.59-0.87); Aker's per-entry thresholds follow the hit type (x1.1 on
+an exact repeat, x alpha_T on any approximate hit), not the hits' accuracy, so at equal mean recall it serves fewer approximate hits,
+and worse ones, than one tuned global threshold (SPACEV 0.99 1%: Aker 9.5% approximate + 5.5% linked at 0.72; Proximity+ 19.3% at
+0.80). Aker's paper compares against an untuned Proximity+ (1st-percentile inter-query distance), where one fixed threshold fails.
 
 **Reporting decisions (11-27):** update overhead as a separate small figure or table, like the Aker paper's Figure 15 (refresh
 latency per update next to the search latency; their Figure 14 is recall and QPS vs deletion rate 5-25%). Benchmark order: PQ

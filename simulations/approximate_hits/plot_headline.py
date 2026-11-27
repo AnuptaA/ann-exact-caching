@@ -32,8 +32,8 @@ import os as _os0
 _CAND_LABEL = _os0.environ.get("HEADLINE_OURS2_LABEL", "Ours, candidate design")
 T, TOL = 0.9, 0.01
 BUDGETS = [0.003, 0.01, 0.03, 0.1]
-STYLE = {"aker_paper": ("Aker, paper default (a_T .25, a_L 1.1)", "#0072B2", "D", 1.1),
-         "qvcache_paper": ("QVCache, paper's D procedure", "#009E73", "s", 1.1),
+STYLE = {"aker_paper": ("Aker, its paper's default settings (not tuned to the target)", "#0072B2", "D", 1.1),
+         "qvcache_paper": ("QVCache, its paper's settings and D rule (not tuned to the target)", "#009E73", "s", 1.1),
          "ours": ("Ours (calibrated)", "#D55E00", "o", 2.6),
          "ours_drift": ("Ours, drift handling (timing)", "#CC79A7", "o", 1.8),
          "ours_online": ("Ours, continuous greedy", "#7F3F00", "P", 1.8),
@@ -60,6 +60,11 @@ SHOW_FINAL = bool(_os.environ.get("HEADLINE_FINAL", "1") != "0")   # doc 9at: th
 # 11-27: lines of earlier designs (ours from results/online, continuous greedy before the final config) and the papers' default
 # settings are hidden unless HEADLINE_LEGACY=1
 SHOW_LEGACY = bool(_os.environ.get("HEADLINE_LEGACY", "0") == "1")
+# 11-27 (Jialin): the papers' own settings ("untuned": not tuned to the recall target) are back in the default view, to show how low
+# their recall can be: Aker at its defaults (alpha_T .25, alpha_L 1.1, initial threshold min distance / 4, no reserve; aker_v2
+# init_at0.25_0.25) and the official QVCache at its paper's settings with its D rule (qv_untuned.py -> qvcache_det/.../untuned.json).
+# HEADLINE_UNTUNED=0 hides them. The strip under each panel then shows the recall itself (0-1), not recall - 0.9.
+SHOW_UNTUNED = bool(_os.environ.get("HEADLINE_UNTUNED", "1") != "0")
 LABEL_RECALL = False     # print the best recall next to hollow points (old draft style)
 OURS_NAMES = ["greedy_score_rebuild", "greedy_none", "static_default"]
 LRU_NAMES = ["lru_k10_none", "lru_k20_none", "lru_k20_all"]     # configurations kept at every budget
@@ -177,9 +182,12 @@ def collect(prep, stream, budget, real_aker):
             out["ours_cand"] = pick([candidate("cand", runs_c)])
     out["aker_paper"] = None
     f = RES / "aker_real" / prep / f"trace_b{budget:g}" / "at0.25_d0.json"
+    f2 = RES / "aker_v2" / prep / f"trace_b{budget:g}" / "init_at0.25_0.25.json"     # 11-27: the current harness at Aker's defaults
+    if f2.exists():
+        f = f2
     if real_aker and f.exists():
         sm = json.loads(f.read_text())["summary"]
-        out["aker_paper"] = pick([candidate("at0.25_d0", [(100 * sm["hit_rate"], sm["retention_vs_backend"])])])
+        out["aker_paper"] = pick([candidate(f.stem, [(100 * sm["hit_rate"], sm["retention_vs_backend"])])])
     qv = []
     for f in d0.glob("qvcache_D*_m4_r16x8.json") if d0.exists() else []:
         r = sim_stats(f)
@@ -202,6 +210,12 @@ def collect(prep, stream, budget, real_aker):
             r = float(np.mean(d["retention"]))
             out["qvcache"] = {"name": d["setting"], "hit": float(np.mean(h)), "hit_lo": min(h), "hit_hi": max(h), "ret": r,
                               "n": len(h), "ok": bool(r >= T - TOL), "n_settings": 1}
+        f = RES / "qvcache_det" / prep / f"b{budget:g}" / "untuned.json"      # 11-27: its paper's settings (qv_untuned.py)
+        if f.exists():
+            d = json.loads(f.read_text())
+            h, r = 100 * d["hit_rate"], float(d["retention"])
+            out["qvcache_paper"] = {"name": d["setting"], "hit": h, "hit_lo": h, "hit_hi": h, "ret": r, "n": 1,
+                                    "ok": bool(r >= T - TOL), "n_settings": 1}
     return out
 
 
@@ -210,7 +224,8 @@ def draw_panel(fig, outer, title, data, ymax_pad=1.18, speedup_axis=False, first
     ax = fig.add_subplot(inner[0])
     st = fig.add_subplot(inner[1], sharex=ax)
     techs = ("aker_paper", "qvcache_paper", "qvcache", "aker", "proximity", "ours_online", "ours", "ours_final") if SHOW_LEGACY \
-        else ("qvcache", "aker", "proximity", "ours_final", "ours_cand")
+        else ((("aker_paper", "qvcache_paper") if SHOW_UNTUNED else ()) + ("qvcache", "aker", "proximity", "ours_final", "ours_cand"))
+    off = 0.0 if SHOW_UNTUNED else T             # strip: recall itself (untuned lines shown) or recall - T
     for tech in techs:
         label, col, mk, lw = STYLE[tech]
         paper = tech.endswith("_paper")
@@ -222,7 +237,8 @@ def draw_panel(fig, outer, title, data, ymax_pad=1.18, speedup_axis=False, first
             ax.plot([x0, x1], [p0["hit"], p1["hit"]], color=col, lw=lw if both else 1.1,
                     ls=(0, (5, 2.5)) if paper else ("-" if both else (0, (1.5, 2.5))),
                     alpha=0.9 if both else 0.55, zorder=3 if tech == "ours" else 2)
-            st.plot([x0, x1], [p0["ret"] - T, p1["ret"] - T], color=col, lw=0.8, alpha=0.5)
+            st.plot([x0, x1], [p0["ret"] - off, p1["ret"] - off], color=col, lw=0.8, alpha=0.5,
+                    ls=(0, (5, 2.5)) if paper else "-")
         for x, p in pts:
             face = col if p["ok"] else "white"
             ms = 8 if tech == "ours" else 6.5
@@ -231,7 +247,7 @@ def draw_panel(fig, outer, title, data, ymax_pad=1.18, speedup_axis=False, first
                             color=col, capsize=2, lw=1)
             ax.plot([x], [p["hit"]], marker=mk, ms=ms * (0.75 if paper else 1), mfc=face, mec=col,
                     mew=1.6, ls="none", zorder=5, alpha=1.0 if p["ok"] else 0.6)
-            st.plot([x], [p["ret"] - T], marker=mk, ms=5, mfc=face, mec=col, mew=1.2, ls="none")
+            st.plot([x], [p["ret"] - off], marker=mk, ms=5 * (0.8 if paper else 1), mfc=face, mec=col, mew=1.2, ls="none")
             if not p["ok"] and LABEL_RECALL:
                 ax.annotate(f"recall {p['ret']:.2f}".replace("0.", "."), (x, p["hit"]), xytext=(8, -2),
                             textcoords="offset points", ha="left", fontsize=6.5, color=col)
@@ -254,18 +270,28 @@ def draw_panel(fig, outer, title, data, ymax_pad=1.18, speedup_axis=False, first
         sec.set_yticklabels([f"{v:g}x" for v in ticks])
         sec.set_ylabel("speedup bound 1/(1-h)", fontsize=8)
         sec.tick_params(labelsize=7)
-    st.axhspan(-TOL, 0.2, color="#2ca02c", alpha=0.08, lw=0)
-    st.axhline(0, color="black", lw=0.8)
-    st.set_ylim(-0.36, 0.09)
-    st.set_yticks([-0.3, -0.15, 0.0])
-    st.set_yticklabels(["-.30", "-.15", "0"])
+    if SHOW_UNTUNED:                    # recall itself: the target band, and room for the untuned baselines' low recall
+        lo = min([0.4] + [data[b][t]["ret"] for b in bs for t in techs if data[b].get(t)])
+        lo = max(0.0, np.floor((lo - 0.05) * 10) / 10)
+        st.axhspan(T - TOL, 1.0, color="#2ca02c", alpha=0.08, lw=0)
+        st.axhline(T, color="black", lw=0.8)
+        st.set_ylim(lo, 1.02)
+        tk = [v for v in (0.0, 0.2, 0.4, 0.6, 0.8, 0.9, 1.0) if v >= lo]
+        st.set_yticks(tk)
+        st.set_yticklabels([f"{v:g}".lstrip("0") or "0" for v in tk])
+    else:
+        st.axhspan(-TOL, 0.2, color="#2ca02c", alpha=0.08, lw=0)
+        st.axhline(0, color="black", lw=0.8)
+        st.set_ylim(-0.36, 0.09)
+        st.set_yticks([-0.3, -0.15, 0.0])
+        st.set_yticklabels(["-.30", "-.15", "0"])
     st.tick_params(labelsize=7)
     st.set_xticks(bs)
     st.set_xticklabels([f"{b * 100:g}%" for b in bs], fontsize=8)
     st.minorticks_off()
     st.grid(alpha=0.25, lw=0.5)
     if first_col:
-        st.set_ylabel("recall - 0.9", fontsize=8)
+        st.set_ylabel("recall of hits" if SHOW_UNTUNED else "recall - 0.9", fontsize=8)
     return ax
 
 
@@ -283,16 +309,18 @@ def main():
             draw_panel(fig, outer[r, c], title, data, speedup_axis=(c == 2), first_col=(c == 0))
     order = (["ours_final"] if SHOW_FINAL else []) + (["ours_cand"] if _os.environ.get("HEADLINE_OURS2") else []) + \
         (["ours", "ours_online", "aker", "proximity", "aker_paper", "qvcache", "qvcache_paper"] if SHOW_LEGACY
-         else ["aker", "proximity", "qvcache"])
+         else ["aker", "proximity", "qvcache"] + (["aker_paper", "qvcache_paper"] if SHOW_UNTUNED else []))
     handles = [plt.Line2D([], [], color=STYLE[t][1], marker=STYLE[t][2], lw=STYLE[t][3], ms=7, label=STYLE[t][0],
                           ls=(0, (5, 2.5)) if t.endswith("_paper") else "-") for t in order]
     handles += [plt.Line2D([], [], color="k", marker="o", ls="none", mfc="white", mew=1.6,
-                           label="hollow: no setting reaches recall 0.89")]
+                           label="hollow: mean recall of hits below 0.89")]
     fig.legend(handles=handles, loc="lower center", ncol=3, fontsize=8.5, frameon=False, bbox_to_anchor=(0.5, 0.005))
     fig.suptitle("Hit rate at the same promised recall (0.9), exact backend, k = 10", fontsize=12, y=0.985)
-    fig.text(0.5, 0.945, "Each point: best hit rate whose mean recall over hits is >= 0.89. Ours: mean of 2 seeds (bars: min / max); "
-             "Aker / Proximity+ / QVCache: tuned to the target (bisection or grid + refinement), QVCache confirmed by full-stream "
-             "runs. Strips: recall - 0.9.", ha="center", fontsize=8)
+    fig.text(0.5, 0.94, "Each point: best hit rate whose mean recall over hits is >= 0.89. Ours: mean of 2 seeds (bars: min / max); "
+             "Aker / Proximity+ / QVCache: tuned to the target (bisection or grid + refinement), QVCache confirmed by full-stream runs."
+             + ("\nDashed: Aker and QVCache at their papers' own settings, not tuned to the target (hollow: recall below 0.89). "
+                "Strips: mean recall of hits." if SHOW_UNTUNED else " Strips: recall - 0.9."), ha="center", fontsize=8,
+             linespacing=1.5)
     fig.text(0.5, 0.105, "cache size (fraction of the dataset, cached vectors)", ha="center", fontsize=10)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(args.out, dpi=130)
