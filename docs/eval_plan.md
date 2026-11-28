@@ -55,6 +55,24 @@ cache serving live queries in front of the real backend, maintenance included) i
 
 ## Experiments
 
+**11-28 23:15: v8 = v7 + noise-scaled debt budget, adopted (Jialin approved testing; results below), no known-change hold, series
+ball menu for vary k.** Budget rule (`--debt-auto --debt-auto-rule var --debt-ref-sd 0.163`): B = 9 + 51 x (sd / 0.163)^2, sd = the
+spread of the would-be hits' retention in the calibration labels (after the warm-up and after each stop), 0.163 = the median k = 10
+cell, so B = 60 there. The CUSUM-formula version (`auto_test/`) was rejected: it hinges on the labels' thin, noisy margin (0.007-
+0.025 above T) and gave k = 10 budgets of 53-159. Test (`auto_var/`, 48 runs, analyze_tests_1128.py auto): k = 10 headline cells
+B 40-83, hit rate within +-0.6 points of B = 60, no stops; drift B 47-73, data B 48-70, within +-0.8 points, true damage <= 48;
+k = 1 B 142-168: MedRAG 0.1% 81.8 / 74.4 -> 94.7 / 94.5% (5 stops -> 0; series menu 77.6 / 66.9 -> 95.5 / 95.7), SPACEV 0.99 1%
+55.2 / 54.9 -> 58.6 / 58.7 (true damage up to 71 < B 157), TriviaQA 0.6 1% series menu 30.5 / 29.5 -> 35.9 / 39.5; k = 5 +0.2-0.7;
+k = 100 B 30-58, -0.7 to 0. Recall of hits >= 0.914 everywhere. With stops gone the series menu beats the scaled one at k = 1.
+Serving search list (ef2, `ef2_test/`, timed, the three settings side by side on a loaded machine): 512 stays. A shorter list makes
+serving cheaper but returns worse answers, so calibration serves fewer hits where serving needs accuracy: TriviaQA 0.6 10% hit
+59.2 -> 26.8% at ef 128 (1.93x -> 1.26x), TriviaQA 0.99 10% 86.0 -> 78.7% (4.72x -> 3.88x), LAION 1% 40.7 -> 35.2 / 20.2% at
+128 / 64; it helps where the cache is easy to search: MedRAG 0.3% 3.09x -> 4.93x at ef 64 (hit 95.0 -> 94.7%), SPACEV 0.6 10%
+1.35x -> 1.48x, LAION 10% 1.65x -> 1.82x at 128 (hit 64.7 -> 54.8%). Option for later: tune ef2 per cache to a recall target.
+Runs: `run_v8_runs.sh` (24 timed DiskANN runs first, then 198 untimed: headline, T sweep, data, drift seed 1 + oracle, vary k,
+ablations, scaling) and `run_late_stages.sh` (pgvector latency in three deployments, pgvector cache runs for every workload,
+then the DiskANN drift and steady-state replays pinned to physical cores 0-15 with CPU jobs elsewhere, then pgvector replays).
+
 **11-28 evening decisions (Jialin):** the known-change hold is DROPPED (informed data changes: debt technique only; data_v7 `debt`
 variant, 2 seeds, is the default). Audited-hit candidates stay dropped. Noise-scaled debt budget approved for testing
 (`--debt-auto`, CUSUM stop level from the in-control mean and spread of hit retention; `auto_test/`, 48 untimed runs: vary k,
