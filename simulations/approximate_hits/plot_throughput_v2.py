@@ -30,19 +30,25 @@ STYLE = {"ours": ("Ours", "#D55E00", "o"), "ours_debt": ("Ours + debt technique 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="v3short")
+    ap.add_argument("--backend-name", default="DiskANN", help="11-28: pgvector for the pgvector replays (--tag pg): SPACEV panels only, "
+                    "written to throughput_pg.png / throughput_pg_table.md")
     a = ap.parse_args()
+    pg = a.backend_name == "pgvector"
+    panels = PANELS[:2] if pg else PANELS
+    stem = "throughput_pg" if pg else "throughput"
     data = {}
     for f in glob.glob(str(RES / "throughput" / f"replay_{a.tag}_*_b*.json")):
         name = Path(f).stem[len(f"replay_{a.tag}_"):]
         w, b = name.rsplit("_b", 1)
         arms = {x["arm"]: x for x in json.loads(Path(f).read_text())}
         data.setdefault(w, {})[float(b)] = arms
-    fig, axes = plt.subplots(2, 3, figsize=(15, 8.4), squeeze=False)
-    lines = ["| cell | DiskANN QPS | arm | QPS | speedup | hit % | audits / query | re-reads / query | p99 ms |", "|" + "---|" * 9]
-    for i, (title, w) in enumerate(PANELS):
-        ax = axes[i // 3, i % 3]
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4.6), squeeze=False) if pg else plt.subplots(2, 3, figsize=(15, 8.4), squeeze=False)
+    ncol = axes.shape[1]
+    lines = [f"| cell | {a.backend_name} QPS | arm | QPS | speedup | hit % | audits / query | re-reads / query | p99 ms |", "|" + "---|" * 9]
+    for i, (title, w) in enumerate(panels):
+        ax = axes[i // ncol, i % ncol]
         ax.set_title(title, fontsize=10, loc="left", fontweight="bold")
-        ax.axhline(1.0, color="gray", ls="--", lw=1.2, label="DiskANN alone (1x)")
+        ax.axhline(1.0, color="gray", ls="--", lw=1.2, label=f"{a.backend_name} alone (1x)")
         d = data.get(w, {})
         if not d:
             ax.text(0.5, 0.5, "replays pending", transform=ax.transAxes, ha="center")
@@ -63,21 +69,26 @@ def main():
         ax.set_xticklabels([f"{100 * b:g}%" for b in bs], fontsize=8)
         ax.minorticks_off()
         ax.grid(alpha=0.25, lw=0.5)
-        if i % 3 == 0:
-            ax.set_ylabel("throughput speedup over DiskANN alone")
+        if i % ncol == 0:
+            ax.set_ylabel(f"throughput speedup over {a.backend_name} alone")
     h, l = [], []
     for ax in axes.ravel():
         for hh, ll in zip(*ax.get_legend_handles_labels()):
             if ll not in l:
                 h.append(hh)
                 l.append(ll)
-    fig.legend(h, l, loc="lower center", ncol=4, fontsize=8.5, frameon=False)
-    fig.suptitle(f"Closed-loop throughput (16 clients, 8 DiskANN processes on SSD), speedup over DiskANN alone; replays of the timed "
-                 f"runs ({a.tag}: 20,000 queries per arm, first version)", fontsize=9.5, y=0.995)
-    fig.tight_layout(rect=(0, 0.06, 1, 0.97))
-    out = RES / "latest" / "throughput.png"
+    fig.legend(h, l, loc="lower center", ncol=3 if pg else 4, fontsize=8.5, frameon=False)
+    if pg:
+        fig.suptitle("Closed-loop throughput in front of pgvector (HNSW; 16 GB container, 128 kB shared buffers as in the Aker paper; "
+                     "16 clients, 8 connections),\nspeedup over pgvector alone; last 20,000 queries of each stream", fontsize=9, y=0.995)
+        fig.tight_layout(rect=(0, 0.12, 1, 0.92))
+    else:
+        fig.suptitle(f"Closed-loop throughput (16 clients, 8 DiskANN processes on SSD), speedup over DiskANN alone; replays of the timed "
+                     f"runs ({a.tag}: 20,000 queries per arm, first version)", fontsize=9.5, y=0.995)
+        fig.tight_layout(rect=(0, 0.06, 1, 0.97))
+    out = RES / "latest" / f"{stem}.png"
     fig.savefig(out, dpi=120)
-    (RES / "latest" / "throughput_table.md").write_text("\n".join(lines) + "\n")
+    (RES / "latest" / f"{stem}_table.md").write_text("\n".join(lines) + "\n")
     print("wrote", out, "cells:", sum(len(v) for v in data.values()))
 
 
