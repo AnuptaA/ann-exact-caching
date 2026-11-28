@@ -79,6 +79,10 @@ def main():
         c.execute(f"CREATE INDEX {a.table}_hnsw ON {a.table} USING hnsw (embedding vector_l2_ops) "
                   f"WITH (m = {a.m}, ef_construction = {a.ef_construction})")
         info.update(m=a.m, ef_construction=a.ef_construction, build_workers=a.workers, build_s=time.time() - t0)
+        # ids -> vectors (re-reads of shell samples, QVCache's fetches after a miss): a unique btree index on id
+        t1 = time.time()
+        c.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {a.table}_id ON {a.table} (id)")
+        info.update(id_index_s=time.time() - t1)
         sz = c.execute(f"SELECT pg_relation_size('{a.table}'), pg_relation_size('{a.table}_hnsw')").fetchone()
         info.update(table_bytes=int(sz[0]), index_bytes=int(sz[1]))
         c.execute(f"ANALYZE {a.table}")
