@@ -21,17 +21,21 @@ KS = (100, 5, 1)
 V7 = ["og_credit_age=True", "debt_budget=60", "mini_cache_share=0", "og_cand_audits=False"]
 
 
-def settings(src_args, k, fixed=False):
+def settings(src_args, k, fixed=False, series=False):
     if fixed:
         # 11-28 variant: for k < 10 keep the k = 10 ball menu (10 ... 500) and admission (20): balls smaller than 10 cover too little
         # (k = 1 scaled: balls of 1-50 vectors, admitted at 2; hit rates came out below k = 5's)
         return [f"k={k}", f"og_admit_all={max(20, 2 * k)}", f"core_ef2={max(int(src_args.get('core_ef2') or 0), 2 * k)}"]
     R10 = int(src_args["R"])
     R = max(R10, min(500, 5 * k))
-    kvals = [m * k for m in (1, 2, 5, 10, 20, 50) if m * k <= 500]
+    # 11-28 series variant: the 1-2-5 series from k up to 500 (--ball-k-series), a superset of both the scaled menu (k ... 50 k) and the
+    # k = 10 menu (10 ... 500); everything else as in the scaled variant
+    mult = (1, 2, 5, 10, 20, 50, 100, 200, 500) if series else (1, 2, 5, 10, 20, 50)
+    kvals = [m * k for m in mult if m * k <= 500]
     mbk = max(kvals) if R >= 500 else max([K for K in kvals if K < R] or [min(kvals)])
     ef2 = max(int(src_args.get("core_ef2") or 0), 2 * k)
-    return [f"k={k}", "ball_k_scale=True", f"og_admit_all={2 * k}", f"R={R}", f"max_ball_k={mbk}", f"core_ef2={ef2}"]
+    menu = ["ball_k_series=True"] if series else ["ball_k_scale=True"]
+    return [f"k={k}"] + menu + [f"og_admit_all={2 * k}", f"R={R}", f"max_ball_k={mbk}", f"core_ef2={ef2}"]
 
 
 def line(src, out, sets):
@@ -44,6 +48,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1])
     ap.add_argument("--fixed-balls", action="store_true", help="k < 10 only: the k = 10 ball menu and admission -> varyk_v7_fixed")
+    ap.add_argument("--series-balls", action="store_true", help="the 1-2-5 series from k to 500 as the ball menu -> varyk_v7_series")
     ap.add_argument("--ks", type=int, nargs="+", default=list(KS))
     a = ap.parse_args()
     for seed in a.seeds:
@@ -51,8 +56,9 @@ def main():
             for w, b in CELLS:
                 src = f"{RES}/final/{w}/{b}/headline/ogreedy.json"
                 sa = json.load(open(src))["args"]
-                root = "varyk_v7_fixed" if a.fixed_balls else "varyk_v7"
-                print(line(src, f"{RES}/{root}/k{k}/{w}/{b}/headline_s{seed}", V7 + settings(sa, k, a.fixed_balls) + [f"seed={seed}"]))
+                root = "varyk_v7_fixed" if a.fixed_balls else "varyk_v7_series" if a.series_balls else "varyk_v7"
+                print(line(src, f"{RES}/{root}/k{k}/{w}/{b}/headline_s{seed}",
+                           V7 + settings(sa, k, a.fixed_balls, a.series_balls) + [f"seed={seed}"]))
 
 
 if __name__ == "__main__":

@@ -2772,6 +2772,9 @@ def make_parser():
                          "every shell vector of the 10 best-fitting entries; a cap trades estimate noise for decide time")
     ap.add_argument("--ball-k-scale", action=argparse.BooleanOptionalAction, default=False,
                     help="11-27 vary k: ball sizes k x (1, 2, 5, 10, 20, 50), at most 500, instead of 10 20 50 100 200 500")
+    ap.add_argument("--ball-k-series", action=argparse.BooleanOptionalAction, default=False,
+                    help="11-28 vary k: ball sizes the 1-2-5 series from k up to 500 (k = 1: 1 2 5 ... 500; k = 10: the default sizes); "
+                         "overrides --ball-k-scale")
     ap.add_argument("--c-max", type=int, default=3000)
     ap.add_argument("--s-max", type=int, default=25000)
     ap.add_argument("--k-lru", type=int, default=50)
@@ -2866,10 +2869,15 @@ def make_parser():
 def main():
     args = make_parser().parse_args()
     K_LIMIT[0] = args.max_ball_k
-    if getattr(args, "ball_k_scale", False):
+    global K_VALUES
+    if getattr(args, "ball_k_series", False):
+        # 11-28 vary k: the 1-2-5 series from k up to the stored rank lists (500): k = 10 gives exactly the default sizes; k = 1 gives
+        # 1 ... 500 (the scaled menu stopped at 50 k, the default one started at 10)
+        K_VALUES = tuple(m * args.k for m in (1, 2, 5, 10, 20, 50, 100, 200, 500) if m * args.k <= 500)
+        logger.info(f"ball sizes: 1-2-5 series from k = {args.k}: {K_VALUES}")
+    elif getattr(args, "ball_k_scale", False):
         # 11-27 vary k: ball sizes scale with k (k x 1, 2, 5, 10, 20, 50: at k = 10 exactly the default sizes), at most 500 (the
         # stored rank lists)
-        global K_VALUES
         K_VALUES = tuple(m * args.k for m in (1, 2, 5, 10, 20, 50) if m * args.k <= 500)
         logger.info(f"ball sizes scaled with k = {args.k}: {K_VALUES}")
     D, streams = load(args.prep, args)

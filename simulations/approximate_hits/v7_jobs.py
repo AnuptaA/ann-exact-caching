@@ -9,10 +9,11 @@ default, <group root> for the ablation (named before the decision; not renamed s
 
 Exact-backend groups (own 4-bit shell samples):
   headline <variant> <seed>   the 24 headline cells -> results/final_v7[_noaudcand]/<w>/b<b>/headline_s<seed>
-  tsweep <variant>            six cells x target 0.8 / 0.85 / 0.95, seed 0 -> results/tsweep_v7[_noaudcand]/T<T>/<w>/b<b>
+  tsweep <variant> [seed]     six cells x target 0.8 / 0.85 / 0.95 -> results/tsweep_v7[_noaudcand][_s<seed>]/T<T>/<w>/b<b>
+                              (seed 0: no _s suffix; the same for ablate)
   data <variant>              shell burst and shell gradual on SPACEV / TriviaQA Zipf 0.6 at 1%: frozen threshold, recalibration only,
                               debt only, known-change hold only (burst), hold + debt (the v7 default for informed updates)
-                              -> results/data_v7[_noaudcand]/<w>/shell_<schedule>/<variant>_s0
+                              -> results/data_v7[_noaudcand]/<w>/shell_<schedule>/<variant>_s<seed>
 DiskANN-backed groups (shell samples on DiskANN's in-memory PQ codes, after the PQ check; --pq-f = the balls' share of the budget):
   timed <variant> --pq-f F    the 20 timed cells -> results/final_v7[_noaudcand]/<w>/b<b>/timed
   drift <variant> --pq-f F    the four drift streams, timed seed 0 and untimed seed 1 -> results/drift_v7[_noaudcand](_timed)/...
@@ -64,13 +65,18 @@ def headline(variant, seed):
                  V7 + VARIANT[variant] + [f"seed={seed}"]) for w, b in cells]
 
 
-def tsweep(variant):
-    return [line(f"{RES}/final/{w}/{b}/headline/ogreedy.json", f"{root('tsweep_v7', variant)}/T{T}/{w}/{b}",
-                 V7 + VARIANT[variant] + [f"target={T}", "seed=0"])
+def seeded(r, seed):
+    """11-28: seed 0 keeps the original group roots; another seed gets its own root (<root>_s<seed>, same layout below it)"""
+    return r if seed == 0 else f"{r}_s{seed}"
+
+
+def tsweep(variant, seed=0):
+    return [line(f"{RES}/final/{w}/{b}/headline/ogreedy.json", f"{seeded(root('tsweep_v7', variant), seed)}/T{T}/{w}/{b}",
+                 V7 + VARIANT[variant] + [f"target={T}", f"seed={seed}"])
             for w, b in order(TSWEEP_CELLS) for T in ("0.8", "0.85", "0.95")]
 
 
-def data(variant):
+def data(variant, seed=0):
     sp = f"{RES}/data_shell_new/spacev-aker-0.6/b0.01/none_s0/ogreedy.json"
     trivia = ["prep=simulations/approximate_hits/results/online/triviaqa-ip-0.6", "R=500", "core_ef1=64", "max_ball_k=500"]
     hold = ["reset_on_change=0.001", "alarm_mode=hold"]
@@ -82,8 +88,8 @@ def data(variant):
             if sched == "burst":
                 var["known_hold"] = hold + NO_DEBT        # a gradual change has no single large batch to react to
             for v, fl in var.items():
-                out.append(line(sp, f"{root('data_v7', variant)}/{w}/shell_{sched}/{v}_s0",
-                                ws + [f"schedule={sched}", "data_change=shell"] + V7 + VARIANT[variant] + fl))
+                out.append(line(sp, f"{root('data_v7', variant)}/{w}/shell_{sched}/{v}_s{seed}",
+                                ws + [f"schedule={sched}", "data_change=shell"] + V7 + VARIANT[variant] + fl + [f"seed={seed}"]))
     return out
 
 
@@ -115,7 +121,7 @@ def oracle(variant, f):
             for w, _ in DRIFT for ph in ("A", "B")]
 
 
-def ablate(variant):
+def ablate(variant, seed=0):
     """11-28: ablations of the v7 default (one switch each, seed 0) on the six T-sweep cells, exact backend -> results/ablate_v7/<name>/<w>/<b>
       mini      the mini cache on (2% of the budget: the earlier default)
       nodebt    the debt technique off (per-batch recalibration only)
@@ -132,7 +138,8 @@ def ablate(variant):
         warm = json.load(open(src))["args"]["warmup"]
         for name, fl in var.items():
             fl = [f"freeze_lambda_at={warm}"] if fl is None else fl
-            out.append(line(src, f"{root('ablate_v7', variant)}/{name}/{w}/{b}", V7 + VARIANT[variant] + fl + ["seed=0"]))
+            out.append(line(src, f"{seeded(root('ablate_v7', variant), seed)}/{name}/{w}/{b}",
+                            V7 + VARIANT[variant] + fl + [f"seed={seed}"]))
     return out
 
 
@@ -145,9 +152,9 @@ def main():
     a = ap.parse_args()
     if a.group in ("timed", "drift", "oracle") and a.pq_f is None:
         ap.error("timed / drift need --pq-f (from the PQ check)")
-    g = {"headline": lambda: headline(a.variant, a.seed), "tsweep": lambda: tsweep(a.variant), "data": lambda: data(a.variant),
-         "timed": lambda: timed(a.variant, a.pq_f), "drift": lambda: drift(a.variant, a.pq_f),
-         "oracle": lambda: oracle(a.variant, a.pq_f), "ablate": lambda: ablate(a.variant)}[a.group]
+    g = {"headline": lambda: headline(a.variant, a.seed), "tsweep": lambda: tsweep(a.variant, a.seed),
+         "data": lambda: data(a.variant, a.seed), "timed": lambda: timed(a.variant, a.pq_f), "drift": lambda: drift(a.variant, a.pq_f),
+         "oracle": lambda: oracle(a.variant, a.pq_f), "ablate": lambda: ablate(a.variant, a.seed)}[a.group]
     print("\n".join(g()))
 
 
