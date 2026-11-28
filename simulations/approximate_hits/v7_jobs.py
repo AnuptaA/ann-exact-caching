@@ -21,6 +21,7 @@ DiskANN-backed groups (shell samples on DiskANN's in-memory PQ codes, after the 
   python3 simulations/approximate_hits/v7_jobs.py headline audcand 0 > /tmp/mx/v7_headline_audcand_s0.txt
 """
 import argparse
+import json
 import glob
 import subprocess
 
@@ -114,9 +115,30 @@ def oracle(variant, f):
             for w, _ in DRIFT for ph in ("A", "B")]
 
 
+def ablate(variant):
+    """11-28: ablations of the v7 default (one switch each, seed 0) on the six T-sweep cells, exact backend -> results/ablate_v7/<name>/<w>/<b>
+      mini      the mini cache on (2% of the budget: the earlier default)
+      nodebt    the debt technique off (per-batch recalibration only)
+      noadmit   misses not admitted into free memory
+      noshell   no shell sample (its reserve goes to balls, f = 1; the intruder feature has no sample)
+      k20       every entry holds 20 vectors (no larger balls)
+      nocal     no recalibration (the threshold stays at its warm-up value)
+    (audited-hit candidates on: final_v7 vs final_v7_noaudcand, 24 cells x 2 seeds)"""
+    var = {"mini": ["mini_cache_share=0.02"], "nodebt": NO_DEBT, "noadmit": ["og_admit_all=0"], "noshell": ["f=1.0"],
+           "k20": ["max_ball_k=20"], "nocal": None}
+    out = []
+    for w, b in order(TSWEEP_CELLS):
+        src = f"{RES}/final/{w}/{b}/headline/ogreedy.json"
+        warm = json.load(open(src))["args"]["warmup"]
+        for name, fl in var.items():
+            fl = [f"freeze_lambda_at={warm}"] if fl is None else fl
+            out.append(line(src, f"{root('ablate_v7', variant)}/{name}/{w}/{b}", V7 + VARIANT[variant] + fl + ["seed=0"]))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("group", choices=["headline", "tsweep", "data", "timed", "drift", "oracle"])
+    ap.add_argument("group", choices=["headline", "tsweep", "data", "timed", "drift", "oracle", "ablate"])
     ap.add_argument("variant", choices=list(VARIANT))
     ap.add_argument("seed", nargs="?", type=int, default=0)
     ap.add_argument("--pq-f", type=float, default=None)
@@ -125,7 +147,7 @@ def main():
         ap.error("timed / drift need --pq-f (from the PQ check)")
     g = {"headline": lambda: headline(a.variant, a.seed), "tsweep": lambda: tsweep(a.variant), "data": lambda: data(a.variant),
          "timed": lambda: timed(a.variant, a.pq_f), "drift": lambda: drift(a.variant, a.pq_f),
-         "oracle": lambda: oracle(a.variant, a.pq_f)}[a.group]
+         "oracle": lambda: oracle(a.variant, a.pq_f), "ablate": lambda: ablate(a.variant)}[a.group]
     print("\n".join(g()))
 
 
