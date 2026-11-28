@@ -534,6 +534,7 @@ class Sim:
                                    insert_ef=getattr(args, "core_insert_ef", 40),
                                    shell_range=getattr(args, "shell_range", "minmax"),
                                    serve_balls=getattr(args, "core_serve_balls", 0),
+                                   serve_cert=getattr(args, "core_serve_cert", False),
                                    p_cap=getattr(args, "shell_p_cap", 1.0))
         else:
             self.cache = Cache(D, args.k, args.R, args.bits, self.M,
@@ -2128,6 +2129,9 @@ class Sim:
             T["hit"].append(bool(r.hit))
             T["dt"].append(dt)                     # the cache path alone (doc 9ap: replayed by throughput_replay.py)
             T["stages"].append((r.t_knn, r.t_balls, r.t_shell, r.t_model, r.t_serve))
+            if r.hit and getattr(cache, "serve_cert", False):
+                T["cert_hits"] = T.get("cert_hits", 0) + int(bool(r.cert))
+                T["served_hits"] = T.get("served_hits", 0) + 1
         return np.array([r.score]), np.array([bool(r.hit)]), near[None, :self.k]
 
     def cache_state(self):
@@ -2479,6 +2483,8 @@ class Sim:
                              if len(st) and (~hit).any() else None,
                              "lat_ms": lat.tolist(), "hit": hit.tolist(), "dt_ms": (np.array(T["dt"]) * 1e3).tolist(),
                              "ef1": self.cache.ef1, "ef2": self.cache.ef2}
+            if "served_hits" in T:            # 11-28 certified serving: hits served from one covering ball (the rest: stage 2)
+                res["timing"].update(cert_hits=int(T["cert_hits"]), served_hits=int(T["served_hits"]))
         return res
 
 
@@ -2798,6 +2804,9 @@ def make_parser():
     ap.add_argument("--core-repeat-fast", action="store_true",
                     help="exact-repeat fast path: a request equal to a cached entry's center is served that entry's "
                          "own top-k, skipping the hit path (doc 9ak)")
+    ap.add_argument("--core-serve-cert", action=argparse.BooleanOptionalAction, default=False,
+                    help="11-28 core: certified serving: a hit whose best-fitting entry covers the query's k-NN radius (fit < 1) is served "
+                         "the exact k nearest among that entry's members (at most K vectors scanned); other hits take stage 2")
     ap.add_argument("--core-serve-balls", type=int, default=0,
                     help="core: serve a hit from the k nearest among the members of the n best-fitting entries "
                          "(exact scan) instead of a stage-2 search over the whole cache (doc 9an)")

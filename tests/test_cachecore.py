@@ -393,3 +393,46 @@ def test_union_serve_batch_threads(world):
     core.set_threads(1)
     for i in range(0, 300, 7):
         assert set(core.lookup(q[i], float("-inf"), 0).near) == set(near[i].tolist())
+
+
+# ---------------------------------------------------------------- certified serving (11-28)
+def test_cert_serve_exact_when_a_ball_covers(world):
+    """A hit whose best-fitting entry has fit < 1 is served from that entry's members and gets the exact database top-k (the
+    entries hold their centers' exact top-K); a hit with no covering entry gets the same answer as without certified serving."""
+    rng, db, q, ents, model = world
+    plain = build(db, q, ents, 3, model)
+    core = build(db, q, ents, 3, model)
+    core.set_serve_cert(True, 0)
+    cen = np.array([e[0] for e in ents])
+    rad = np.array([e[3] for e in ents])
+    n_cert = 0
+    # requests near entry centers (most covered) and plain requests (mostly not)
+    xs = np.concatenate([q[cen[:20]] + 0.05 * rng.normal(size=(20, D)).astype(np.float32), q[:40]])
+    for x in xs.astype(np.float32):
+        res = core.lookup(x, float("-inf"), 0, 64)
+        base = plain.lookup(x, float("-inf"), 0, 64)
+        cached = np.unique(np.concatenate([e[1] for e in ents]))
+        nr = float(np.sqrt(np.sort(((db[cached] - x) ** 2).sum(axis=1))[K - 1])) + EPS
+        fit = (nr + np.sqrt(((q[cen] - x) ** 2).sum(axis=1))) / rad
+        if fit.min() < 1:
+            n_cert += 1
+            assert res.cert
+            exact = np.argsort(((db - x) ** 2).sum(axis=1), kind="stable")[:K]
+            assert set(res.near) == set(exact.tolist())
+            assert set(core.serve(x, 64)) == set(exact.tolist())
+        else:
+            assert not res.cert
+            assert set(res.near) == set(base.near)
+    assert n_cert >= 10
+
+
+def test_cert_serve_batch_threads(world):
+    """Batch lookups (parallel): certified answers equal the single path; uncertified hits still get stage 2."""
+    rng, db, q, ents, model = world
+    core = build(db, q, ents, 3, model)
+    core.set_serve_cert(True, 0)
+    core.set_threads(8)
+    hit, score, near, nr, feat = core.lookup_batch(q[:300], float("-inf"), 0, 64)[:5]
+    core.set_threads(1)
+    for i in range(0, 300, 7):
+        assert set(core.lookup(q[i], float("-inf"), 0, 64).near) == set(near[i].tolist())

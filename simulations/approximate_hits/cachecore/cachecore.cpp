@@ -69,6 +69,7 @@ static const double FAST_SCORE = 1e9;
 struct LookupResult {
     bool hit = false;
     bool fast = false;              // exact repeat of a cached center (fast path)
+    bool cert = false;              // 11-28: served from the one ball proven to hold the answer (certified serving)
     double score = -std::numeric_limits<double>::infinity();
     double nr = 0.0;
     int intruders = 0;
@@ -130,6 +131,11 @@ public:
     // (exact scan of at most n x K vectors) instead of a search over the whole cache (stage 2); ef1 = the stage-1
     // search list that serve() uses to find those entries. n = 0: stage 2 as before.
     void set_serve_balls(int n, int ef1) { serve_balls_ = std::max(n, 0); serve_ef1_ = ef1; }
+    // 11-28 certified serving: a hit whose best-fitting entry has fit < 1, i.e. d(q, center) + nr < radius (nr = distance to the
+    // k-th nearest cached vector stage 1 found), is served the exact k nearest among that entry's members (a scan of at most K
+    // vectors): by the triangle inequality every database vector within nr of q lies within the radius of the center, so when the
+    // entry holds its center's exact top-K the scan returns q's exact top-k. Other hits take stage 2 (ef2) as before.
+    void set_serve_cert(bool on, int ef1) { serve_cert_ = on; serve_ef1_ = ef1; }
     // efConstruction of incremental graph inserts (an entry's ball; default 40, doc 9al: does the online graph degrade?)
     void set_insert_ef(int n) { inc_efc_ = std::max(n, 1); }
 
@@ -461,7 +467,7 @@ public:
             if (ef2 > 0 && serve_balls_ == 0) {
                 hnsw_->setEf(std::max(ef2, k_));
                 parallel_for(n, threads_, [&](ssize_t i) {
-                    if (!res[i].hit || res[i].fast) return;
+                    if (!res[i].hit || res[i].fast || res[i].cert) return;
                     std::vector<std::pair<float, i64>> nn2;
                     graph_knn(base + i * d_, ef2, nn2, true);
                     if ((int)nn2.size() < k_) res[i].hit = false;
@@ -486,8 +492,8 @@ public:
     // stage 2 alone (labels of misses need the would-be served answer)
     std::vector<i64> serve(py::array_t<float, py::array::c_style | py::array::forcecast> x, int ef2) {
         auto X = x.unchecked<1>();
-        if (serve_balls_ > 0) {          // the answer a hit would get: run the request path with every request a hit
-            LookupResult r = lookup_ptr(&X(0), -std::numeric_limits<double>::infinity(), serve_ef1_, 0, threads_);
+        if (serve_balls_ > 0 || serve_cert_) {   // the answer a hit would get: run the request path with every request a hit
+            LookupResult r = lookup_ptr(&X(0), -std::numeric_limits<double>::infinity(), serve_ef1_, serve_cert_ ? ef2 : 0, threads_);
             return r.near;
         }
         std::vector<std::pair<float, i64>> nn;
@@ -723,6 +729,16 @@ private:
         for (int j = 0; j < k_; ++j) r.near[j] = heap[j].second;
     }
 
+    // 11-28 certified serving: the exact k nearest among entry row e's members (slots: no id lookups)
+    void ball_serve(const float* x, int e, LookupResult& r) const {
+        const auto& sl = eslot_[e];
+        std::vector<std::pair<float, i64>> dv(sl.size());
+        for (size_t j = 0; j < sl.size(); ++j) dv[j] = {l2sq(x, &vstore_[(size_t)sl[j] * d_], d_), vid_[sl[j]]};
+        std::partial_sort(dv.begin(), dv.begin() + k_, dv.end());
+        r.near.resize(k_);
+        for (int j = 0; j < k_; ++j) r.near[j] = dv[j].second;
+    }
+
     // the entry (row) whose center equals x, or -1
     int fast_row(const float* x) const {
         auto range = chash_.equal_range(vec_hash(x));
@@ -866,7 +882,16 @@ private:
         // lambda -inf: every request takes the hit path (the would-be served answer, for labels / tuning)
         r.hit = std::isfinite(sc) && (std::isinf(lam) && lam < 0 ? true : (std::isfinite(lam) && sc >= lam));
         double t4 = now_s();
-        if (r.hit && serve_balls_ > 0) {
+        bool served = false;
+        if (r.hit && serve_cert_) {
+            int eb = -1;
+            double fb = 1.0;
+            for (int e : best)
+                if (fit[e] < fb && (int)eslot_[e].size() >= k_) { fb = fit[e]; eb = e; }
+            if (eb >= 0) { ball_serve(x, eb, r); r.cert = true; served = true; }
+        }
+        if (served) {
+        } else if (r.hit && serve_balls_ > 0) {
             union_serve(x, best, sv, r);
         } else if (r.hit && ef2 > 0) {
             std::vector<std::pair<float, i64>> nn2;
@@ -995,6 +1020,7 @@ private:
     }
 
     int d_, k_, shell_balls_, M_, efc_, seed_, threads_ = 1, inc_efc_ = 40, serve_balls_ = 0, serve_ef1_ = 0;
+    bool serve_cert_ = false;
     bool graph_on_ = true;
     // packed 4-bit shell samples
     bool qpack_ = false;
@@ -1068,6 +1094,7 @@ PYBIND11_MODULE(_cachecore, m) {
     py::class_<LookupResult>(m, "LookupResult")
         .def_readonly("hit", &LookupResult::hit)
         .def_readonly("fast", &LookupResult::fast)
+        .def_readonly("cert", &LookupResult::cert)
         .def_readonly("score", &LookupResult::score)
         .def_readonly("nr", &LookupResult::nr)
         .def_readonly("intruders", &LookupResult::intruders)
@@ -1092,6 +1119,7 @@ PYBIND11_MODULE(_cachecore, m) {
         .def("set_repeat_fast", &Core::set_repeat_fast)
         .def("set_insert_ef", &Core::set_insert_ef)
         .def("set_serve_balls", &Core::set_serve_balls)
+        .def("set_serve_cert", &Core::set_serve_cert)
         .def("set_rabitq", &Core::set_rabitq)
         .def("set_pq", &Core::set_pq)
         .def("add_cached", &Core::add_cached)
