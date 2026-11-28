@@ -6,7 +6,7 @@
   ef2    a shorter serving search list (results/ef2_test/ef<E>/<w>/<b>/timed; ef512 = the current setting, rerun alongside): hit %,
          recall, serve time per hit, cache-path time, mean latency with misses charged DiskANN's measured time, speedup
 
-  python3 simulations/approximate_hits/analyze_tests_1128.py auto|ef2
+  python3 simulations/approximate_hits/analyze_tests_1128.py auto [auto_var|auto_test] | ef2
 """
 import sys
 import json
@@ -39,14 +39,14 @@ def fmt(s):
     return f"{s['hit']:5.1f}% {s['ret']:.3f} stops {s['stops']} dmg {s['true']:5.1f} {B}".ljust(46)
 
 
-def auto():
+def auto(root="auto_var"):
     pairs = []
-    for d in sorted(glob.glob(str(RES / "auto_test" / "**" / "DONE"), recursive=True)) + \
-             sorted(glob.glob(str(RES / "auto_test" / "**" / "log.txt"), recursive=True)):
+    for d in sorted(glob.glob(str(RES / root / "**" / "DONE"), recursive=True)) + \
+             sorted(glob.glob(str(RES / root / "**" / "log.txt"), recursive=True)):
         d = Path(d).parent
-        if d in [p[0] for p in pairs]:
+        if d in [p[0] for p in pairs] or "k10probe" in str(d):
             continue
-        rel = d.relative_to(RES / "auto_test")
+        rel = d.relative_to(RES / root)
         g = rel.parts[0]
         rest = Path(*rel.parts[1:])
         src = {"varyk": RES / "varyk_v7" / rest, "varyk_series": RES / "varyk_v7_series" / rest, "data": RES / "data_v7_noaudcand" / rest,
@@ -58,7 +58,7 @@ def auto():
 
 
 def ef2():
-    cells = sorted({tuple(Path(f).parts[-4:-2]) for f in glob.glob(str(RES / "ef2_test" / "ef*" / "*" / "b*" / "timed"))})
+    cells = sorted({tuple(Path(f).parts[-3:-1]) for f in glob.glob(str(RES / "ef2_test" / "ef*" / "*" / "b*" / "timed"))})
     print(f"{'cell':26s} {'ef2':>4s} {'hit %':>6s} {'recall':>7s} {'serve ms/hit':>12s} {'cache ms':>9s} {'mean ms':>8s} {'speedup':>8s}")
     for w, b in cells:
         for e in (64, 128, 256, 512):
@@ -78,4 +78,7 @@ def ef2():
 
 
 if __name__ == "__main__":
-    {"auto": auto, "ef2": ef2}[sys.argv[1]]()
+    if sys.argv[1] == "auto":
+        auto(*(sys.argv[2:3] or ["auto_var"]))
+    else:
+        ef2()

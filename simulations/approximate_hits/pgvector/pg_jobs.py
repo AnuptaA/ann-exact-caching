@@ -10,7 +10,7 @@
   aker   Aker and Proximity+ timed at their tuned settings (aker_v2, as aker_timed_jobs.py), same backend and timing
          -> results/pg_aker/<w>/b<b>/{aker,prox}_timed
 
-  python3 simulations/approximate_hits/pgvector/pg_jobs.py ours|aker > /tmp/mx/pg_<group>.txt
+  python3 simulations/approximate_hits/pgvector/pg_jobs.py ours|aker [--v8] [--workloads all | w ...] > /tmp/mx/pg_<group>.txt
 """
 import sys
 import subprocess
@@ -22,7 +22,10 @@ from drift_baselines import aker_settings          # noqa: E402
 RES = "simulations/approximate_hits/results"
 HOME = str(Path.home())
 B = f"{HOME}/third_party/boost-install/lib:{HOME}/third_party/faiss-install/lib64"
+BUDGETS = {"medrag-ip-100k": ("b0.003", "b0.001", "b0.0003", "b0.0001")}
+ALL = ("triviaqa-ip-0.6", "triviaqa-ip-0.99", "rc-diffusiondb", "medrag-ip-100k", "spacev-aker-0.6", "spacev-aker-0.99")
 CELLS = [(w, b) for w in ("spacev-aker-0.6", "spacev-aker-0.99") for b in ("b0.1", "b0.03", "b0.01", "b0.003")]
+V8 = ["debt_auto=True", "debt_auto_rule=var", "debt_ref_sd=0.163"]     # 11-28 v8: the noise-scaled debt budget
 
 
 def pg(w, timed):
@@ -41,14 +44,15 @@ def wrap(o, c):
     return f"mkdir -p {o} && [ -f {o}/DONE ] || {{ {c} > {o}/log.txt 2>&1 && touch {o}/DONE; }}"
 
 
-def ours():
+def ours(v8=False):
     out = []
+    rt, ex = ("pg_v8", V8) if v8 else ("pg_v7", [])
     for w, b in CELLS:
-        o = f"{RES}/pg_v7/{w}/{b}/timed"
-        out.append(wrap(o, cmd(f"{RES}/final_v7_noaudcand/{w}/{b}/headline_s0/ogreedy.json", pg(w, True) + [f"out={o}"])))
+        o = f"{RES}/{rt}/{w}/{b}/timed"
+        out.append(wrap(o, cmd(f"{RES}/final_v7_noaudcand/{w}/{b}/headline_s0/ogreedy.json", pg(w, True) + ex + [f"out={o}"])))
     for w, b in CELLS:
-        o = f"{RES}/pg_v7/{w}/{b}/headline_s1"
-        out.append(wrap(o, cmd(f"{RES}/final_v7_noaudcand/{w}/{b}/headline_s1/ogreedy.json", pg(w, False) + [f"out={o}"])))
+        o = f"{RES}/{rt}/{w}/{b}/headline_s1"
+        out.append(wrap(o, cmd(f"{RES}/final_v7_noaudcand/{w}/{b}/headline_s1/ogreedy.json", pg(w, False) + ex + [f"out={o}"])))
     return out
 
 
@@ -72,4 +76,14 @@ def aker():
 
 
 if __name__ == "__main__":
-    print("\n".join({"ours": ours, "aker": aker}[sys.argv[1]]()))
+    # 11-28: pg_jobs.py ours|aker [--v8] [--workloads w ...] (default: the two SPACEV workloads; all = every workload, four sizes each)
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("group", choices=["ours", "aker"])
+    ap.add_argument("--v8", action="store_true")
+    ap.add_argument("--workloads", nargs="+", default=None)
+    a = ap.parse_args()
+    if a.workloads:
+        ws = ALL if a.workloads == ["all"] else a.workloads
+        CELLS[:] = [(w, b) for w in ws for b in BUDGETS.get(w, ("b0.1", "b0.03", "b0.01", "b0.003"))]
+    print("\n".join(ours(a.v8) if a.group == "ours" else aker()))

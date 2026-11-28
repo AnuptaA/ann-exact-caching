@@ -49,6 +49,7 @@ def main():
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1])
     ap.add_argument("--fixed-balls", action="store_true", help="k < 10 only: the k = 10 ball menu and admission -> varyk_v7_fixed")
     ap.add_argument("--series-balls", action="store_true", help="the 1-2-5 series from k to 500 as the ball menu -> varyk_v7_series")
+    ap.add_argument("--v8", action="store_true", help="11-28: v8 settings (noise-scaled debt budget) with the series menu -> varyk_v8")
     ap.add_argument("--ks", type=int, nargs="+", default=list(KS))
     a = ap.parse_args()
     for seed in a.seeds:
@@ -57,8 +58,11 @@ def main():
                 src = f"{RES}/final/{w}/{b}/headline/ogreedy.json"
                 sa = json.load(open(src))["args"]
                 root = "varyk_v7_fixed" if a.fixed_balls else "varyk_v7_series" if a.series_balls else "varyk_v7"
+                extra = []
+                if a.v8:
+                    root, extra = "varyk_v8", ["debt_auto=True", "debt_auto_rule=var", "debt_ref_sd=0.163"]
                 print(line(src, f"{RES}/{root}/k{k}/{w}/{b}/headline_s{seed}",
-                           V7 + settings(sa, k, a.fixed_balls, a.series_balls) + [f"seed={seed}"]))
+                           V7 + settings(sa, k, a.fixed_balls, a.series_balls or a.v8) + extra + [f"seed={seed}"]))
 
 
 if __name__ == "__main__":

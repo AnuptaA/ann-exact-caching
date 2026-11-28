@@ -30,7 +30,10 @@ RES = "simulations/approximate_hits/results"
 BUDGET = 60
 V7 = ["og_credit_age=True", f"debt_budget={BUDGET}", "mini_cache_share=0"]
 NO_DEBT = ["debt_budget=0"]
-VARIANT = {"audcand": ["og_cand_audits=True"], "noaudcand": ["og_cand_audits=False"]}
+VARIANT = {"audcand": ["og_cand_audits=True"], "noaudcand": ["og_cand_audits=False"],
+           # 11-28 v8 = the v7 default (noaudcand) + the noise-scaled debt budget (variance rule; ref sd 0.163 = the median k = 10 cell's
+           # spread of hit retention in the warm-up calibration labels) and no known-change hold (data changes: the debt technique only)
+           "v8": ["og_cand_audits=False", "debt_auto=True", "debt_auto_rule=var", "debt_ref_sd=0.163"]}
 PQ_DIR = {"spacev-aker-0.6": "backends/spacev10m/diskann", "spacev-aker-0.99": "backends/spacev10m/diskann",
           "triviaqa-ip-0.6": "backends/index_study/aker_tqa/index", "triviaqa-ip-0.99": "backends/index_study/aker_tqa/index",
           "rc-diffusiondb": "backends/rc-diffusiondb/diskann", "medrag-ip-100k": "backends/medrag-ip/diskann"}
@@ -41,6 +44,8 @@ DRIFT = [("triviaqa-ip-0.6", "shift"), ("rc-diffusiondb", "shift"), ("medrag-ip-
 
 
 def root(name, variant):
+    if variant == "v8":
+        return f"{RES}/{name.replace('_v7', '_v8')}"
     return f"{RES}/{name}" + ("" if variant == "audcand" else "_noaudcand")
 
 
@@ -87,6 +92,8 @@ def data(variant, seed=0):
                    "frozen": NO_DEBT + [f"freeze_lambda_at={40000 if sched == 'burst' else 20000}"]}
             if sched == "burst":
                 var["known_hold"] = hold + NO_DEBT        # a gradual change has no single large batch to react to
+            if variant == "v8":                           # the hold is dropped; none / frozen do not use the debt (v7 runs stand)
+                var = {"debt": []}
             for v, fl in var.items():
                 out.append(line(sp, f"{root('data_v7', variant)}/{w}/shell_{sched}/{v}_s{seed}",
                                 ws + [f"schedule={sched}", "data_change=shell"] + V7 + VARIANT[variant] + fl + [f"seed={seed}"]))
@@ -132,6 +139,8 @@ def ablate(variant, seed=0):
     (audited-hit candidates on: final_v7 vs final_v7_noaudcand, 24 cells x 2 seeds)"""
     var = {"mini": ["mini_cache_share=0.02"], "nodebt": NO_DEBT, "noadmit": ["og_admit_all=0"], "noshell": ["f=1.0"],
            "k20": ["max_ball_k=20"], "nocal": None}
+    if variant == "v8":
+        var.pop("nodebt")                                 # no debt: unchanged from v7
     out = []
     for w, b in order(TSWEEP_CELLS):
         src = f"{RES}/final/{w}/{b}/headline/ogreedy.json"

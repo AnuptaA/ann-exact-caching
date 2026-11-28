@@ -94,7 +94,10 @@ def main():
             chosen = ef
             break
     if chosen is None:
-        raise SystemExit("no ef_search on the ladder reaches the target")
+        # 11-28: TriviaQA (SPHERE-IP, m 32 / ef_construction 256) reaches only ~0.93 at pgvector's largest ef_search (1000): use the
+        # largest and record that the target was not met (the cache's promise is relative to the backend's answers either way)
+        chosen = LADDER[-1]
+        print(f"no ef_search on the ladder reaches {T}: using {chosen} (recall {ladder[-1]['recall_at_10']:.4f})", flush=True)
     all_rows = np.arange(n)
     t0 = time.time()
     answer = run(qfile, a.table, max(chosen, a.answer_depth), a.answer_depth, all_rows, a.workers)
@@ -108,7 +111,7 @@ def main():
     out = RES / "backends" / w
     out.mkdir(parents=True, exist_ok=True)
     np.savez(out / "pgvector.npz", **{f"answer_{a.target}": answer, f"deep_{a.target}": deep})
-    info = {"index": "pgvector-hnsw", "table": a.table, "pg": json.loads((RES / "backends" / "pgvector" / f"{a.table}.json").read_text()),
+    info = {"target_met": bool(ladder[-1]["recall_at_10"] >= T), "index": "pgvector-hnsw", "table": a.table, "pg": json.loads((RES / "backends" / "pgvector" / f"{a.table}.json").read_text()),
             "target": T, "ef_search": chosen, "ladder": ladder, "answer_depth": a.answer_depth,
             "answer_ef_search": max(chosen, a.answer_depth), "deep": a.deep, "deep_ef_search": max(a.deep, chosen),
             "recall_answer_at_k": rec_answer, "recall_deep_at_k": rec_deep_k, "answer_s": t_ans, "deep_s": t_deep,

@@ -24,11 +24,14 @@ def line(src, out, sets):
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--ns", type=int, nargs="+", default=list(NS))
-NS = ap.parse_args().ns
+ap.add_argument("--v8", action="store_true", help="11-28: v8 settings (noise-scaled debt budget) -> scale_v8")
+A_ = ap.parse_args()
+NS = A_.ns
+ROOT, EXTRA = ("scale_v8", ["debt_auto=True", "debt_auto_rule=var", "debt_ref_sd=0.163"]) if A_.v8 else ("scale_v7", [])
 for seed in (0, 1):
     for n in NS:
         for w in WS:
             for b in BS:
                 p = f"{w}-n{n}"
-                print(line(f"{RES}/final/{w}/{b}/headline/ogreedy.json", f"{RES}/scale_v7/{p}/{b}/headline_s{seed}",
-                           V7 + [f"prep={RES}/online/{p}", f"seed={seed}"]))
+                print(line(f"{RES}/final/{w}/{b}/headline/ogreedy.json", f"{RES}/{ROOT}/{p}/{b}/headline_s{seed}",
+                           V7 + EXTRA + [f"prep={RES}/online/{p}", f"seed={seed}"]))
