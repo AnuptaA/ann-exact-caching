@@ -140,6 +140,7 @@ celerybeat.pid
 .venv
 .venv-ann
 .venv-core
+.venv-pg
 env/
 venv/
 ENV/

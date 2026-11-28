@@ -1,0 +1,39 @@
+#!/bin/bash
+# pgvector backend (11-28, eval plan: the second real backend, as in the Aker paper: PostgreSQL 16 + pgvector 0.8.0, HNSW).
+# Starts (or restarts) the PostgreSQL container privately: no network at all (--network none, listen_addresses = '' : Unix socket only),
+# the socket directory is a mode-700 host directory, PostgreSQL runs as the calling user, the superuser password comes from a mode-600
+# file (POSTGRES_PASSWORD_FILE; never in a config file). Clients connect with host=$PGV/sock.
+#
+#   PGV=/local/home/jialind/pgv CPUS=88-91 MODE=build bash simulations/approximate_hits/pgvector/pg_container.sh
+#     MODE=build   loading and index builds: large shared buffers and maintenance memory, durability off (the database is rebuilt
+#                  from the .npy files if lost)
+#     MODE=serve   search measurements, the Aker paper's memory-constrained deployment: a 16 GB container and the minimum shared
+#                  buffers (PostgreSQL's own page cache out of the way; the OS cache inside the container's 16 GB still works)
+set -euo pipefail
+PGV=${PGV:-/local/home/jialind/pgv}
+NAME=${NAME:-pgv}
+CPUS=${CPUS:?set CPUS, e.g. 88-91}
+MODE=${MODE:-build}
+IMAGE=${IMAGE:-pgvector/pgvector:0.8.0-pg16}
+REPO=/local/home/jialind/ann-exact-caching
+docker rm -f "$NAME" >/dev/null 2>&1 || true
+if [ "$MODE" = build ]; then
+  MEM=(); SHM=40g
+  CONF=(-c shared_buffers=8GB -c maintenance_work_mem=28GB -c max_parallel_maintenance_workers=31 -c max_worker_processes=64
+        -c max_parallel_workers=64 -c wal_level=minimal -c max_wal_senders=0 -c fsync=off -c synchronous_commit=off
+        -c full_page_writes=off -c checkpoint_timeout=1h -c max_wal_size=64GB -c autovacuum=off)
+else
+  MEM=(--memory 16g --memory-swap 16g); SHM=1g
+  CONF=(-c shared_buffers=128kB -c max_parallel_workers_per_gather=0 -c jit=off -c autovacuum=off -c fsync=off -c synchronous_commit=off)
+fi
+docker run -d --name "$NAME" --network none --user "$(id -u):$(id -g)" --cpuset-cpus "$CPUS" "${MEM[@]}" --shm-size "$SHM" \
+  -e POSTGRES_PASSWORD_FILE=/run/secrets/pgpass -e PGDATA=/var/lib/postgresql/data/pg \
+  -v "$PGV/secret/pgpass:/run/secrets/pgpass:ro" -v "$PGV/data:/var/lib/postgresql/data" -v "$PGV/sock:/var/run/postgresql" \
+  -v "$PGV/load:/load:ro" -v "$REPO/datasets/aker:/data:ro" \
+  "$IMAGE" -c listen_addresses='' "${CONF[@]}" >/dev/null
+for i in $(seq 1 120); do
+  docker exec "$NAME" pg_isready -h /var/run/postgresql -q && break
+  sleep 2
+done
+docker exec "$NAME" pg_isready -h /var/run/postgresql
+echo "container $NAME up ($MODE, cpus $CPUS)"
