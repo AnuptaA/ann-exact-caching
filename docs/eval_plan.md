@@ -3,7 +3,7 @@
 Living checklist of the experiments the paper needs, their status, and the decisions behind them. Update it when an experiment
 starts, finishes, or a decision changes. Details and history: `docs/approximate_cache_hits_context.md`.
 
-Last updated: 2026-11-27 16:50 UTC (v7 default decided).
+Last updated: 2026-11-28 18:00 UTC (re-timing, seed 1, scaling, vary-k menu, update overhead, pgvector).
 
 ## Scope (decided)
 
@@ -54,6 +54,56 @@ cache serving live queries in front of the real backend, maintenance included) i
   audits). If adopted, it replaces the score / retention / hit-rate detectors, the size rule and the zero-risk hold.
 
 ## Experiments
+
+**11-28 results (v7 default; seeds 0 / 1 where both exist):**
+- **Re-timing with the faster PQ core** (c2562ef, `run_newcore_timed.sh`; the 20 timed cells and 4 timed drift runs; old ones under
+  `results/v7_oldcore/`): decide time -19% on average (TriviaQA 0.6 1% 7.16 -> 4.98 ms, LAION 1% 4.18 -> 2.80 ms), hit rates
+  unchanged (mean -0.05 points). Ours now has the lowest mean latency in all 20 cells (it trailed Proximity+ in LAION 1 / 3 / 10% and
+  SPACEV 0.99 3%). D1 (throughput, first 20K requests) used the old-core timings; D2 and E use the new ones. Serving a hit (stage 2:
+  HNSW over all cached vectors at ef2 512) is now the largest cache-path cost on LAION and TriviaQA large caches (5.9-13.7 ms per
+  hit vs decide 1.8-5.0 ms): an option for later (lower ef2, or rank only the covering balls' vectors).
+- **Seed 1 of the T sweep, data changes and ablations: DONE** (`tsweep_v7_noaudcand_s1`, `data_v7_noaudcand/*/*_s1`,
+  `ablate_v7_noaudcand_s1`). T sweep: seed 1 within 3.5 points of seed 0; recall meets every target in both seeds (lowest 0.825 at
+  0.8, 0.870 at 0.85, 0.956 at 0.95). Data changes, seed 1 (hit % / max true damage): SPACEV burst hold + debt 18.3 / 1.5, debt only
+  19.0 / 10.2, recalibration only 19.5 / 21.1, frozen 21.4 / 119; TriviaQA burst 27.4 / 1.2, 28.2 / 35.5, 29.1 / 96.7, 34.8 / 824;
+  gradual debt only SPACEV 20.3 / 1.7, TriviaQA 30.6 / 2.1. So debt only stays under the budget (60) after a 22% burst in both seeds.
+- **Hold rule (pending Jialin):** the burst changes 22% of the database in one batch, the gradual stream 0.28% per batch. Any
+  threshold between them (e.g. 1%) gives exactly the existing runs: burst = hold + debt, gradual = debt only. Without the hold (debt
+  only) the largest true damage is 35.5 (TriviaQA burst), at +0.6-0.8 points of hit rate.
+- **Ablations (seed 0, six 1% cells, hit-rate change vs the default):** mini cache -0.2, no debt +1.2 (recall 0.908-0.918), no
+  admission into free memory 0.0, no shell sample -1.3 (TriviaQA 0.6 -5.1, LAION -4.0, SPACEV 0.6 +0.8), entries of 20 vectors
+  (no larger balls) -2.5, no recalibration -2.3.
+- **Vary k, ball-size menu:** the 1-2-5 series from k to 500 (`--ball-k-series`, a superset of the k-scaled and the k = 10 menus):
+  TriviaQA 0.6 1% k = 1 30.0% (scaled 26.6, k = 10 menu 29.8; Aker 27.1, Proximity+ 27.3), k = 5 32.4 (31.3, 32.9); MedRAG 0.1%
+  k = 1 72.2 (scaled 78.1, k = 10 menu 59.2). MedRAG at k = 1 swings 7-11 points between seeds: 4-6 debt stops per run (measured
+  debt 52-58 at the stop, true damage 7-13). At k = 1 a hit's retention is 0 or 1, so each audited bad hit adds 0.9 / audit rate to
+  the debt: the budget sized for k = 10 is too small for k = 1 (decision needed: scale the budget with the spread of per-hit
+  retention, or with k).
+- **Dataset scaling (SPACEV prefixes, exact backend, hit % at retention >= 0.9; ours 2 seeds / Aker / Proximity+ tuned):**
+
+  | | 1M | 3M | 10M |
+  |---|---|---|---|
+  | Zipf 0.99, 1% | 44.0 / 15.8 / 16.7 | 50.3 / 25.0 / 25.9 | 55.6 / 34.8 / 36.0 |
+  | Zipf 0.99, 10% | 58.5 / 35.6 / 36.5 | 62.5 / 44.9 / 45.4 | 64.6 / 45.0 / 46.3 |
+  | Zipf 0.6, 1% | 9.3 / 0.8 / 0.9 | 13.3 / 1.8 / 2.0 | 20.0 / 4.3 / 4.9 |
+  | Zipf 0.6, 10% | 22.7 / 5.3 / 5.8 | 32.7 / 11.3 / 12.1 | 44.2 / 13.0 / 13.9 |
+
+  30M and 100M: our 10M base is the first 10M vectors of SPACEV1B, so the larger points are SPACEV1B prefixes
+  (`scale_big_prep.py`: base `datasets/aker/spacev1b/spacev-100m-f32.npy`, exact top-500 checked identical to the 10M prep's).
+  RUNNING (preps), then ours / Aker / Proximity+ in W2. QVCache's scaling and vary-k tuning: vary k 6 of 9 cells, scaling queued.
+- **Update overhead** (`plot_update_cost.py` -> `results/latest/update_cost.{png,md}`, CPU time per update): ours 115-412 us per
+  insert (updating entries + the probe for affected entries) and 32-276 us per delete, Aker 25-94 / 1-2 us, Proximity+ 1-4 / 1-2 us,
+  DiskANN's own index update 1,150-5,250 us per insert and 7.4-23 ms per delete (mark + consolidation; 200K-vector graph, a lower
+  bound). Ours adds 7-18% to DiskANN's insert cost; one search costs 7.1 / 73.5 ms (SPACEV / TriviaQA).
+- **pgvector (SPACEV Zipf 0.6 / 0.99, four cache sizes):** PostgreSQL 16 + pgvector 0.8.0 HNSW (m 16, ef_construction 128 as in the
+  Aker paper; index 7.45 GB, table 4.55 GB, built in 8 min with 27 workers), private container (no network, Unix socket).
+  hnsw.ef_search tuned to recall 0.95 over the requests: 320 (Zipf 0.99) / 400 (Zipf 0.6). Latency in the Aker paper's
+  memory-constrained deployment (16 GB container, 128 kB shared buffers): 15.7 / 19.5 ms per search. Hit rate (vs pgvector's
+  answers) and composed mean-latency speedup, ours / Aker / Proximity+ / QVCache: Zipf 0.6 1% 18.9% 1.19x / 4.4% 1.04x / 4.8%
+  1.05x / 5.8% 1.00x; 10% 41.8% 1.61x / 12.7% 1.14x / 13.9% 1.16x / 15.5% 1.09x; Zipf 0.99 1% 54.2% 2.05x / 34.8% 1.53x / 35.9%
+  1.56x / 42.9% 1.63x (QVCache recall 0.77); 10% 63.6% 2.41x / 45.2% 1.82x / 46.3% 1.86x / 43.9% 1.56x. Ours' recall of hits
+  0.916-0.922; Aker / Proximity+ 0.887-0.897 (tuned on the exact backend). One seed-1 run (Zipf 0.99 10%) dipped to 32% for 20
+  batches (measured debt 50, true 9.7; no stop): 56.3% vs 63.6%. Throughput replays with pgvector: stage P (before D2).
 
 **11-27 20:00 results of the v7 runs (exact backend):**
 - Headline (`final_v7_noaudcand`, 2 seeds): within -1 to +0.5 points of v6 + debt everywhere except TriviaQA 0.6 10% (61.4 vs 64.2,

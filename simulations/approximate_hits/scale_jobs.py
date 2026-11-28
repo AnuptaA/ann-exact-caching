@@ -2,9 +2,11 @@
 """Dataset scaling (11-28): ours at the v7 default (exact backend, own 4-bit shell samples, no audited-hit candidates) on the SPACEV
 subsets of scale_prep.py (first 1M / 3M vectors; the 10M point is the headline run final_v7_noaudcand), same stream, cache 1% and 10%
 of each database, seeds 0 and 1. -> results/scale_v7/<prep>-n<N>/b<b>/headline_s<seed>
+11-28: --ns 30000000 100000000 for the SPACEV1B prefixes of scale_big_prep.py.
 
-  python3 simulations/approximate_hits/scale_jobs.py > /tmp/mx/scale_ours.txt
+  python3 simulations/approximate_hits/scale_jobs.py [--ns 1000000 3000000] > /tmp/mx/scale_ours.txt
 """
+import argparse
 import subprocess
 
 RES = "simulations/approximate_hits/results"
@@ -20,6 +22,9 @@ def line(src, out, sets):
     return f"mkdir -p {out} && [ -f {out}/DONE ] || {{ {c} > {out}/log.txt 2>&1 && touch {out}/DONE; }}"
 
 
+ap = argparse.ArgumentParser()
+ap.add_argument("--ns", type=int, nargs="+", default=list(NS))
+NS = ap.parse_args().ns
 for seed in (0, 1):
     for n in NS:
         for w in WS:
