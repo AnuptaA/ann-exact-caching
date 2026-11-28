@@ -103,7 +103,11 @@ cache serving live queries in front of the real backend, maintenance included) i
   1.05x / 5.8% 1.00x; 10% 41.8% 1.61x / 12.7% 1.14x / 13.9% 1.16x / 15.5% 1.09x; Zipf 0.99 1% 54.2% 2.05x / 34.8% 1.53x / 35.9%
   1.56x / 42.9% 1.63x (QVCache recall 0.77); 10% 63.6% 2.41x / 45.2% 1.82x / 46.3% 1.86x / 43.9% 1.56x. Ours' recall of hits
   0.916-0.922; Aker / Proximity+ 0.887-0.897 (tuned on the exact backend). One seed-1 run (Zipf 0.99 10%) dipped to 32% for 20
-  batches (measured debt 50, true 9.7; no stop): 56.3% vs 63.6%. Throughput replays with pgvector: stage P (before D2).
+  batches (measured debt 50, true 9.7; no stop): 56.3% vs 63.6%. Throughput replays with pgvector (stage P, DONE 19:02; last 20,000
+  requests, 16 clients, 8 connections; `results/latest/throughput_pg.png`): pgvector alone 262 / 324 QPS (Zipf 0.6 / 0.99); speedup
+  ours / QVCache / Aker / Proximity+: Zipf 0.6 0.3% 1.09 / 1.01 / 1.01 / 1.01x, 1% 1.15 / 1.06 / 1.04 / 1.05x, 3% 1.32 / 1.18 / 1.11 /
+  1.12x, 10% 1.81 / 1.23 / 1.18 / 1.19x; Zipf 0.99 0.3% 1.70 / 1.48 / 1.30 / 1.33x, 1% 1.86 / 1.82 / 1.54 / 1.54x (QVCache recall
+  0.77), 3% 2.05 / 1.71 / 1.69 / 1.72x, 10% 2.45 / 1.86 / 1.90 / 1.92x. Ours is fastest in all 8 cells.
 
 **11-27 20:00 results of the v7 runs (exact backend):**
 - Headline (`final_v7_noaudcand`, 2 seeds): within -1 to +0.5 points of v6 + debt everywhere except TriviaQA 0.6 10% (61.4 vs 64.2,
