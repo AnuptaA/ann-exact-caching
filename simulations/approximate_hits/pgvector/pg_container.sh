@@ -32,8 +32,8 @@ docker run -d --name "$NAME" --network none --user "$(id -u):$(id -g)" --cpuset-
   -v "$PGV/load:/load:ro" -v "$REPO/datasets/aker:/data:ro" \
   "$IMAGE" -c listen_addresses='' "${CONF[@]}" >/dev/null
 for i in $(seq 1 120); do
-  docker exec "$NAME" pg_isready -h /var/run/postgresql -q && break
+  docker exec "$NAME" pg_isready -h /var/run/postgresql -U postgres -q && break
   sleep 2
 done
-docker exec "$NAME" pg_isready -h /var/run/postgresql
+docker exec "$NAME" pg_isready -h /var/run/postgresql -U postgres
 echo "container $NAME up ($MODE, cpus $CPUS)"
