@@ -5,10 +5,12 @@ the SPTAG repository's 4 GB pieces of one int8 file: int32 count, int32 dimensio
 
   base   datasets/aker/spacev1b/spacev-100m-f32.npy: the first 100M vectors as float32 (40 GB, memory-mapped by the simulators)
   prep   results/online/<w>-n<N>/: like scale_prep.py (same queries and streams; meta n_db_prefix N, plus base_file = the 100M file),
-         exact top-500 over the first N vectors by FAISS brute force (faiss.knn per 10M block, all threads), merged by (distance, id)
+         exact top-500 over the first N vectors by brute force (one process per chunk of 256 queries, single-threaded BLAS,
+         500K-vector sub-blocks; exact integer distances), merged by (distance, id)
 
   .venv-core/bin/python simulations/approximate_hits/scale_big_prep.py base
-  .venv-core/bin/python simulations/approximate_hits/scale_big_prep.py prep spacev-aker-0.99 30000000
+  OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 .venv-core/bin/python simulations/approximate_hits/scale_big_prep.py check spacev-aker-0.99
+  OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PREP_WORKERS=40 .venv-core/bin/python simulations/approximate_hits/scale_big_prep.py prep spacev-aker-0.99 30000000
 """
 import os
 import sys
@@ -60,8 +62,32 @@ def base():
     logger.info("done; rows 0-1k, 5M-5M+1k, 9.999M-10M equal the 10M base")
 
 
-def prep(src_name, n):
-    import faiss
+def _topk_chunk(args):
+    """one worker: exact top-500 of a query chunk over the first n base vectors, in sub-blocks; single-threaded BLAS. SPACEV is int8, so
+    every distance |q|^2 + |x|^2 - 2 q.x is an integer below 2^24 and exact in float32 (ties broken by id, as a stable full sort)."""
+    lo_q, hi_q, n = args
+    db = np.load(BASE, mmap_mode="r")
+    q = _G["q"][lo_q:hi_q]
+    qq = (q * q).sum(1)[:, None]
+    bestD = np.full((len(q), 500), np.inf, np.float32)
+    bestI = np.full((len(q), 500), -1, np.int64)
+    SUB = 500_000
+    for lo in range(0, n, SUB):
+        X = np.asarray(db[lo:min(n, lo + SUB)])
+        d = qq + (X * X).sum(1)[None, :] - 2.0 * (q @ X.T)
+        part = np.argpartition(d, 499, axis=1)[:, :500]
+        Dk = np.take_along_axis(d, part, 1)
+        Dc, Ic = np.concatenate([bestD, Dk], 1), np.concatenate([bestI, part + lo], 1)
+        o = np.lexsort((Ic, Dc), axis=1)[:, :500]
+        bestD, bestI = np.take_along_axis(Dc, o, 1), np.take_along_axis(Ic, o, 1)
+    return lo_q, bestI.astype(np.int32)
+
+
+_G = {}
+
+
+def prep(src_name, n, workers=40, chunk=256):
+    import multiprocessing as mp
     src, dst = RES / src_name, RES / f"{src_name}-n{n}"
     if (dst / "PREP_DONE").exists():
         logger.info(f"{dst} done")
@@ -72,29 +98,37 @@ def prep(src_name, n):
     for f in ("q.npy", "streams.npz", "clusters.npy"):
         if (src / f).exists() and not (dst / f).exists():
             os.link(src / f, dst / f)
-    db = np.load(BASE, mmap_mode="r")
-    q = np.ascontiguousarray(np.load(src / "q.npy"), dtype=np.float32)
-    logger.info(f"{src_name}: exact top-500 of {len(q)} queries over the first {n:,} vectors ({faiss.omp_get_max_threads()} threads)")
+    _G["q"] = q = np.ascontiguousarray(np.load(src / "q.npy"), dtype=np.float32)
+    logger.info(f"{src_name}: exact top-500 of {len(q)} queries over the first {n:,} vectors ({workers} processes)")
     t0 = time.time()
-    bestD = np.full((len(q), 500), np.inf, np.float32)
-    bestI = np.full((len(q), 500), -1, np.int64)
-    for lo in range(0, n, BLOCK):
-        X = np.ascontiguousarray(db[lo:min(n, lo + BLOCK)])
-        Dk, Ik = faiss.knn(q, X, 500)
-        Ik = Ik + lo
-        Dc, Ic = np.concatenate([bestD, Dk], 1), np.concatenate([bestI, Ik], 1)
-        o = np.lexsort((Ic, Dc), axis=1)[:, :500]          # by distance, then by id (the stable order of a full sort)
-        bestD, bestI = np.take_along_axis(Dc, o, 1), np.take_along_axis(Ic, o, 1)
-        logger.info(f"  {min(n, lo + BLOCK):,} vectors done, {time.time() - t0:.0f} s")
-    np.save(dst / "top500.npy", bestI.astype(np.int32))
+    top = np.empty((len(q), 500), np.int32)
+    jobs = [(lo, min(len(q), lo + chunk), n) for lo in range(0, len(q), chunk)]
+    with mp.get_context("fork").Pool(workers) as pool:
+        for i, (lo, rows) in enumerate(pool.imap_unordered(_topk_chunk, jobs)):
+            top[lo:lo + len(rows)] = rows
+            if i % 25 == 0:
+                logger.info(f"  {i + 1} / {len(jobs)} query chunks, {time.time() - t0:.0f} s")
+    np.save(dst / "top500.npy", top)
     (dst / "meta.json").write_text(json.dumps({"kind": "trace", "trace": meta["trace"], "n_db_prefix": n, "source": src_name,
                                                "base_file": str(BASE.relative_to(REPO))}))
     (dst / "PREP_DONE").touch()
     logger.info(f"wrote {dst} in {time.time() - t0:.0f} s")
 
 
+def check(src_name, n_check=200):
+    """the new top-500 against the 10M prep's on the queries whose 10M top-500 is unchanged (a check of the code, at n = 10M)"""
+    t10 = np.load(RES / src_name / "top500.npy", mmap_mode="r")
+    _G["q"] = np.ascontiguousarray(np.load(RES / src_name / "q.npy"), dtype=np.float32)
+    _, rows = _topk_chunk((0, n_check, 10_000_000))
+    same = np.mean([len(set(a[:100]) & set(b[:100])) / 100 for a, b in zip(rows, t10[:n_check])])
+    first = np.mean(rows[:, :10] == np.asarray(t10[:n_check, :10]))
+    logger.info(f"{src_name} at 10M: top-100 overlap with the 10M prep {same:.4f}, top-10 identical positions {first:.4f}")
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "base":
         base()
+    elif sys.argv[1] == "check":
+        check(sys.argv[2])
     else:
-        prep(sys.argv[2], int(sys.argv[3]))
+        prep(sys.argv[2], int(sys.argv[3]), workers=int(os.environ.get("PREP_WORKERS", "40")))
