@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T-sweep figure (11-28; results/latest/tsweep.png): hit rate against the promised recall T (0.8, 0.85, 0.9, 0.95) on six cells (1%
-caches; MedRAG 100K 0.1%), exact backend, k = 10. Ours: the v7 default at each target (tsweep_v7_noaudcand; T = 0.9: the headline run,
-seed 0). Aker (adaptive thresholds) and Proximity+: the best hit rate among their tuned runs (aker_v2, bisection at each target) whose
+caches; MedRAG 100K 0.1%), exact backend, k = 10. Ours: the v7 default at each target (tsweep_v7_noaudcand[_s1]; T = 0.9: the headline runs;
+mean of seeds 0 and 1, recall: the lower seed). Aker (adaptive thresholds) and Proximity+: the best hit rate among their tuned runs (aker_v2, bisection at each target) whose
 mean recall over hits is >= T - 0.01. QVCache: its full-stream confirmation at each target (qvcache_det/<w>/b<b>/final_T<T>.json; 0.9:
 final.json). Hollow: no setting reaches T - 0.01 (the highest-recall setting is drawn). Strip: recall of hits minus T.
 
@@ -23,7 +23,7 @@ CELLS = [("SPACEV, Zipf 0.6, 1%", "spacev-aker-0.6", "0.01"), ("SPACEV, Zipf 0.9
          ("TriviaQA, Zipf 0.99, 1%", "triviaqa-ip-0.99", "0.01"), ("MedRAG-Zipf 100K, 0.1%", "medrag-ip-100k", "0.001")]
 TS = (0.8, 0.85, 0.9, 0.95)
 TOL = 0.01
-STYLE = {"ours": ("Ours (v7 default)", "#D55E00", "o", 2.4), "aker": ("Aker (adaptive thresholds), tuned to each T", "#0072B2", "D", 1.5),
+STYLE = {"ours": ("Ours (v7 default; 2 seeds)", "#D55E00", "o", 2.4), "aker": ("Aker (adaptive thresholds), tuned to each T", "#0072B2", "D", 1.5),
          "prox": ("Proximity+, tuned to each T", "#56B4E9", "v", 1.5), "qvcache": ("QVCache (official), tuned to each T", "#009E73", "s", 1.5)}
 
 
@@ -62,9 +62,13 @@ def qv(w, b, T):
 
 def point(tech, w, b, T):
     if tech == "ours":
-        f = (RES / "final_v7_noaudcand" / w / f"b{b}" / "headline_s0" / "ogreedy.json") if abs(T - 0.9) < 1e-9 else \
-            (RES / "tsweep_v7_noaudcand" / f"T{T:g}" / w / f"b{b}" / "ogreedy.json")
-        return sim(f)
+        # 11-28: mean of seeds 0 and 1 (hit rate: mean; recall: the lower of the two, so the strip never hides a miss)
+        if abs(T - 0.9) < 1e-9:
+            fs = [RES / "final_v7_noaudcand" / w / f"b{b}" / f"headline_s{s_}" / "ogreedy.json" for s_ in (0, 1)]
+        else:
+            fs = [RES / r / f"T{T:g}" / w / f"b{b}" / "ogreedy.json" for r in ("tsweep_v7_noaudcand", "tsweep_v7_noaudcand_s1")]
+        v = [x for x in (sim(f) for f in fs) if x]
+        return (float(np.mean([x[0] for x in v])), min(x[1] for x in v)) if v else None
     if tech in ("aker", "prox"):
         return aker_best(w, b, tech, T)
     return qv(w, b, T)
