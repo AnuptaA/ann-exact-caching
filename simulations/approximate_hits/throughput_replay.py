@@ -179,6 +179,10 @@ def main():
     ap.add_argument("--stream-name", default=None, help="stream of the workload's streams.npz (default: the workload's)")
     ap.add_argument("--warm", type=int, default=None, help="requests before the replayed ones (default min(20000, len/5))")
     ap.add_argument("--per-batch", type=int, default=0, help="also report the throughput of every batch of this many requests")
+    ap.add_argument("--skip", type=int, default=0,
+                    help="11-28: start the replay this many recorded requests after the warm-up (e.g. the last 20,000 of a stream: the "
+                         "steady state, where the first 20,000 still include the cache filling up); every arm's per-request record is "
+                         "shifted the same way")
     ap.add_argument("--no-reread", action="store_true", help="--io-complete without the vector re-reads")
     ap.add_argument("--pace-rereads", action="store_true",
                     help="11-27: a batch's re-reads (vectors of entries chosen at the batch's end) are spread evenly over the next batch's "
@@ -196,7 +200,7 @@ def main():
         info["index_dir"] = a.index_dir
     stream = np.asarray(np.load(w.prep_dir / "streams.npz")[a.stream_name or w.stream], dtype=np.int64)
     warm = a.warm if a.warm is not None else min(20000, len(stream) // 5)
-    post = stream[warm:]
+    post = stream[warm + a.skip:]
     arms = []
     for spec in a.arm:
         if spec == "none":
@@ -216,6 +220,15 @@ def main():
                 cum = np.array([x["fetched"] + x.get("samp_new", x["samp_fetched"]) for x in r["log"]], dtype=np.int64)
                 tt = np.array([x["t"] for x in r["log"]], dtype=np.int64) - W - 1
                 t["reread_at"] = (tt[1:], np.diff(cum))
+            if a.skip:
+                for key_ in ("hit", "dt_ms", "fetched"):
+                    if key_ in t:
+                        t[key_] = list(t[key_])[a.skip:]
+                if "audit_post" in t:
+                    t["audit_post"] = np.asarray(t["audit_post"]) - a.skip
+                if "reread_at" in t:
+                    at_, m_ = t["reread_at"]
+                    t["reread_at"] = (np.asarray(at_) - a.skip, m_)
             arms.append((name, t))
     n = min(a.n, len(post), *[len(t["hit"]) for _, t in arms if t])
     qids = post[:n]
