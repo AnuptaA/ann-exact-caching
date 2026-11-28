@@ -21,7 +21,11 @@ KS = (100, 5, 1)
 V7 = ["og_credit_age=True", "debt_budget=60", "mini_cache_share=0", "og_cand_audits=False"]
 
 
-def settings(src_args, k):
+def settings(src_args, k, fixed=False):
+    if fixed:
+        # 11-28 variant: for k < 10 keep the k = 10 ball menu (10 ... 500) and admission (20): balls smaller than 10 cover too little
+        # (k = 1 scaled: balls of 1-50 vectors, admitted at 2; hit rates came out below k = 5's)
+        return [f"k={k}", f"og_admit_all={max(20, 2 * k)}", f"core_ef2={max(int(src_args.get('core_ef2') or 0), 2 * k)}"]
     R10 = int(src_args["R"])
     R = max(R10, min(500, 5 * k))
     kvals = [m * k for m in (1, 2, 5, 10, 20, 50) if m * k <= 500]
@@ -39,13 +43,16 @@ def line(src, out, sets):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1])
+    ap.add_argument("--fixed-balls", action="store_true", help="k < 10 only: the k = 10 ball menu and admission -> varyk_v7_fixed")
+    ap.add_argument("--ks", type=int, nargs="+", default=list(KS))
     a = ap.parse_args()
     for seed in a.seeds:
-        for k in KS:
+        for k in a.ks:
             for w, b in CELLS:
                 src = f"{RES}/final/{w}/{b}/headline/ogreedy.json"
                 sa = json.load(open(src))["args"]
-                print(line(src, f"{RES}/varyk_v7/k{k}/{w}/{b}/headline_s{seed}", V7 + settings(sa, k) + [f"seed={seed}"]))
+                root = "varyk_v7_fixed" if a.fixed_balls else "varyk_v7"
+                print(line(src, f"{RES}/{root}/k{k}/{w}/{b}/headline_s{seed}", V7 + settings(sa, k, a.fixed_balls) + [f"seed={seed}"]))
 
 
 if __name__ == "__main__":
