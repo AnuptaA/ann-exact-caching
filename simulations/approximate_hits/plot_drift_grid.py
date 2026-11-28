@@ -33,6 +33,8 @@ BASE = RES / "drift_base"
 OURS = ([("none", "ours, recalibration only", "#7F7F7F", "-", 1.2), ("debt", "ours, debt technique", "#D55E00", "-", 2.0),
          ("hold", "ours, score alarm + hold", "#CC79A7", "--", 1.2)] if TIMED.name == "drift_v5_timed" else
         [("none", "ours, recalibration only", "#7F7F7F", "-", 1.2), ("debt", "ours + debt technique", "#D55E00", "-", 2.0)])
+if TIMED.name.startswith("drift_v7"):            # 11-28: the v7 default (debt technique, PQ shells; runs named ours_s0)
+    OURS = [("ours", "ours (v7 default: debt technique, PQ shells)", "#D55E00", "-", 2.0)]
 BASELINES = [("aker", "Aker (adaptive thresholds)", "#0072B2", "-"), ("prox", "Proximity+", "#56B4E9", "-"),
              ("qvcache", "QVCache (official)", "#009E73", "-")]
 CELLS = [("spacev-aker-0.6", "multishift", "SPACEV Zipf 0.6 (multishift)"), ("triviaqa-ip-0.6", "shift", "TriviaQA Zipf 0.6 (shift)"),
@@ -106,6 +108,8 @@ def baseline(w, st, mode, back_ms):
 def oracle(w, ph):
     """the oracle run (stationary stream of the phase's mix, its own warm-up): (t, hit rate per batch), or None"""
     order = ("drift_v6", "drift_v5", "drift_v4") if TIMED.name != "drift_v5_timed" else ("drift_v5", "drift_v4")
+    if TIMED.name.startswith("drift_v7"):         # 11-28: the v7 oracle runs use the drift runs' DiskANN answers (v4 / v6: exact backend)
+        order = (TIMED.name.replace("_timed", ""),)
     for top in order:
         rs = [json.loads((Path(d) / "ogreedy.json").read_text()) for d in sorted(glob.glob(str(RES / top / w / "oracle" / f"or{ph}_s*")))
               if (Path(d) / "DONE").exists()]
@@ -137,7 +141,7 @@ def main():
             ax[0, c].plot(t, 100 * hit, color=col, ls=ls, lw=lw, label=lab)
             ax[1, c].plot(t, lat, color=col, ls=ls, lw=lw)
             ax[3, c].plot(t, ret, color=col, ls=ls, lw=lw)
-            x = replay.get(f"ours_{v}")
+            x = replay.get("ours" if v == "ours" else f"ours_{v}")
             if x and "batch_qps" in x:
                 ax[2, c].plot(t[:len(x["batch_qps"])], x["batch_qps"], color=col, ls=ls, lw=lw)
         for mode, lab, col, ls in BASELINES:
