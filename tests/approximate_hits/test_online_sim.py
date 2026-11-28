@@ -391,3 +391,16 @@ def test_shell_balls_count_grows_with_balls_and_reaches_full_count():
         counts[nb] = X[:, 6]
     assert (counts[3] <= counts[5] + 1e-12).all() and (counts[5] <= counts[8] + 1e-12).all()
     assert np.allclose(counts[8], full)            # all 8 balls: the whole shell sample
+
+
+def test_debt_auto_budget_scales_with_spread():
+    """11-28 noise-scaled budget: a noisier per-hit retention (k = 1: 0 or 1) gets a larger budget than k = 10, a quieter one (k = 100)
+    a smaller one; the k = 10-like case lands near the fixed budget of 60; no margin falls back to the zero-drift formula."""
+    from simulations.approximate_hits.online_sim import debt_auto_budget
+    rng = np.random.default_rng(1)
+    p = np.clip(rng.beta(0.92 * 6, 0.08 * 6, 20000), 0, 1)
+    b = {k: debt_auto_budget(rng.binomial(k, p) / k, np.ones(len(p)), 0.9, 0.1, 3.1e5)[0] for k in (1, 10, 100)}
+    assert b[1] > b[10] > b[100]
+    assert 35 < b[10] < 80
+    B0, info = debt_auto_budget(np.full(1000, 0.9), np.ones(1000), 0.9, 0.1, 3.1e5)
+    assert 18 <= B0 <= 540 and abs(info["step_mean"]) < 1e-9

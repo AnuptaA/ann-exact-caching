@@ -152,6 +152,36 @@ def measured_recall(truth_rows, answer_rows, k, n=20000, seed=0):
     return float(np.mean([len(np.intersect1d(x, y)) / k for x, y in zip(t, a)]))
 
 
+def debt_auto_budget(y, w, T, rate, arl0):
+    """11-28 noise-scaled debt budget. The debt is a one-sided CUSUM over audited hits with steps X = (T - y) / rate (y = the hit's
+    retention); in control E[y] = T + margin, so the steps have mean -mu < 0 and variance s2. Siegmund's approximation of the CUSUM's
+    average run length to a false alarm, ARL(h) = (exp(2 mu b / s2) - 1 - 2 mu b / s2) / (2 mu^2 / s2) with b = h + 1.166 sqrt(s2), is
+    solved for the stop level h with ARL(h) = arl0; the budget is h plus one worst-case charge (T / rate: the stop rule keeps that much
+    headroom). mu and s2 come from the would-be hits' retentions y (weights w) in the calibration labels. Clamped to [2, 60] x T / rate."""
+    w = np.asarray(w, float)
+    w = w / w.sum()
+    my = float((w * y).sum())
+    vy = float((w * (np.asarray(y, float) - my) ** 2).sum())
+    mu, s2 = (my - T) / rate, max(vy, 1e-6) / rate ** 2
+    wmax = T / rate
+    if mu > 1e-9:
+        def arl(h):
+            b = h + 1.166 * np.sqrt(s2)
+            x = 2 * mu * b / s2
+            return (np.expm1(x) - x) / (2 * mu * mu / s2) if x < 700 else np.inf
+        lo, hi = 0.0, 1.0
+        while arl(hi) < arl0 and hi < 1e6:
+            hi *= 2
+        for _ in range(100):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if arl(mid) < arl0 else (lo, mid)
+        h = hi
+    else:                                   # no margin: the zero-drift limit, ARL ~ (h + 1.166 sd)^2 / s2
+        h = np.sqrt(s2) * (np.sqrt(arl0) - 1.166)
+    B = float(np.clip(h + wmax, 2 * wmax, 60 * wmax))
+    return B, {"mean_y": my, "sd_y": float(np.sqrt(vy)), "step_mean": -mu, "step_sd": float(np.sqrt(s2)), "stop_level": float(h)}
+
+
 def topk_present(D, qidx, n, key="rank"):
     """First n present ids of each query's list: the backend's deep list
     (key "rank"), its top-k answer ("answer") or the exact ranking
@@ -578,10 +608,18 @@ class Sim:
         if getattr(a, "og_every", 0) and self.ref:
             self.ref_sample = np.concatenate([r[1] for r in self.ref])[-a.drift_queries:]    # post-alarm scores, same cache until the next patch
 
+    def debt_budget_now(self):
+        """11-28 (--debt-auto): the budget in force: the noise-scaled one once calibration has measured it (debt_auto_budget), else
+        --debt-budget. Without --debt-auto: --debt-budget."""
+        B0 = getattr(self.a, "debt_budget", 0.0)
+        if B0 <= 0 or not getattr(self.a, "debt_auto", False):
+            return B0
+        return getattr(self, "debt_B", None) or B0
+
     def cal_target(self):
         """11-27 debt technique (--debt-budget B > 0): the retention target calibration aims at rises with the measured shortfall
         (debt): T with no debt, --debt-max-aim at the budget, linear in between. Without the technique: T."""
-        B = getattr(self.a, "debt_budget", 0.0)
+        B = self.debt_budget_now()
         if B <= 0:
             return self.T
         hi = getattr(self.a, "debt_max_aim", 0.99)
@@ -598,6 +636,7 @@ class Sim:
         self.n_checks = 0
         self.hold_until = t + self.a.batch
         self.debt = 0.0
+        self.debt_B = None          # 11-28 --debt-auto: measured again on the labels after the stop
 
     def reset_detection(self):
         """Start calibration and the drift tests afresh (after an alarm or a
@@ -656,6 +695,12 @@ class Sim:
         self.lam = select_weighted(s, y, w, threshold_grid(s), self.cal_target(), self.a.delta,
                                    start=getattr(self, "lam_start", None)) \
             if len(s) >= 2 else None
+        if getattr(self.a, "debt_auto", False) and getattr(self, "debt_B", None) is None and self.lam is not None \
+                and getattr(self.a, "debt_budget", 0.0) > 0:
+            m_ = s >= self.lam
+            if m_.sum() >= 200:
+                self.debt_B, info = debt_auto_budget(y[m_], w[m_], self.T, self.a.audit_rate, getattr(self.a, "debt_arl", 3.1e5))
+                self.events.append(dict(info, t=int(t), event="debt_budget", B=float(self.debt_B), n=int(m_.sum())))
 
     # -- warm-up -----------------------------------------------------------
 
@@ -2328,7 +2373,7 @@ class Sim:
                 rate = float(np.clip(target / max(hits_prev, 1), rate, 1.0))
             audit = serve & (rng.random(len(qb)) < rate)
             held_now = bool(s < getattr(self, "hold_until", 0))
-            B_ = getattr(a, "debt_budget", 0.0)
+            B_ = self.debt_budget_now()
             if B_ > 0 and method != "static":
                 # 11-27 debt technique. Each audited hit adds (T - its retention) / audit rate to the debt (an unbiased estimate of the
                 # shortfall of the hits it stands for); the debt never goes below zero. In stream order: once the debt is within one
@@ -2718,6 +2763,12 @@ def make_parser():
     ap.add_argument("--debt-budget", type=float, default=0.0,
                     help="11-27 debt technique: budget of measured shortfall (sum over audited hits of (T - retention) / audit rate) "
                          "before the cache stops serving, recalibrates on fresh queries and restarts (0 = off)")
+    ap.add_argument("--debt-auto", action=argparse.BooleanOptionalAction, default=False,
+                    help="11-28 noise-scaled budget: the debt is a CUSUM; its stop level is set so that a cache whose hits meet the target "
+                         "stops needlessly once per --debt-arl audited hits, from the mean and spread of the retention of would-be hits in "
+                         "the calibration labels (measured after the warm-up and again after each stop; --debt-budget until then)")
+    ap.add_argument("--debt-arl", type=float, default=3.1e5,
+                    help="--debt-auto: audited hits between needless stops; 3.1e5 gives the median k = 10 headline cell its budget of 60")
     ap.add_argument("--debt-max-aim", type=float, default=0.99,
                     help="debt technique: the retention target calibration aims at when the debt reaches the budget")
     ap.add_argument("--update-probe", action=argparse.BooleanOptionalAction, default=True,
