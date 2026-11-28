@@ -55,6 +55,17 @@ cache serving live queries in front of the real backend, maintenance included) i
 
 ## Experiments
 
+**11-28 evening decisions (Jialin):** the known-change hold is DROPPED (informed data changes: debt technique only; data_v7 `debt`
+variant, 2 seeds, is the default). Audited-hit candidates stay dropped. Noise-scaled debt budget approved for testing
+(`--debt-auto`, CUSUM stop level from the in-control mean and spread of hit retention; `auto_test/`, 48 untimed runs: vary k,
+data changes, drift, six 1% cells). Serving: covering balls are rare (share of hits whose best ball covers the query, saved
+states: SPACEV 10% 8.6%, TriviaQA 0.6 10% 4.8%, LAION 10% 5.2%; median rho / r 0.97-0.98 in high dimensions), so certified serving
+(`--core-serve-cert`, built and tested) was not run; scanning the 3 / 10 best balls (11-27, `serve_test/serve_balls*`) lost 4-29
+points of hit rate (LAION 10% 72.5 -> 43.5 / 48.1). Replays may run next to CPU-only jobs (interference test: replay on physical
+cores 0-15, background on the rest at load 62: QPS identical, 94.7 / 106.2 in both), but not next to heavy disk writes (20 GB
+direct writes stalled the replay's start for > 15 min): no pgvector loads / builds during replays. pgvector with the index in
+shared buffers (8 GB, prewarmed): SPACEV 7.96 / 9.64 ms per search (Zipf 0.99 / 0.6) vs 15.7 / 19.5 ms in the Aker setting.
+
 **11-28 results (v7 default; seeds 0 / 1 where both exist):**
 - **Re-timing with the faster PQ core** (c2562ef, `run_newcore_timed.sh`; the 20 timed cells and 4 timed drift runs; old ones under
   `results/v7_oldcore/`): decide time -19% on average (TriviaQA 0.6 1% 7.16 -> 4.98 ms, LAION 1% 4.18 -> 2.80 ms), hit rates

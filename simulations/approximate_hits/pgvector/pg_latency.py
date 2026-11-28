@@ -37,6 +37,9 @@ def main():
     ap.add_argument("--gap-ms", type=float, default=10.0)
     ap.add_argument("--warm", type=int, default=2000, help="untimed requests first (the warm-up's queries: fills the OS cache)")
     ap.add_argument("--deep-k", type=int, nargs="*", default=[100])
+    ap.add_argument("--out-root", default="timing_pg", help="11-28: results/<out-root>/<w>/ (another pgvector configuration)")
+    ap.add_argument("--prewarm", action="store_true", help="11-28: load the table's HNSW index into shared buffers first (pg_prewarm)")
+    ap.add_argument("--n-max", type=int, default=0, help="time only the first N sampled requests (0 = all)")
     a = ap.parse_args()
     prep = Path(a.prep)
     w = prep.name
@@ -45,7 +48,9 @@ def main():
     q = np.load(prep / "q.npy", mmap_mode="r")
     stream = np.load(prep / "streams.npz")[a.stream]
     pos = np.arange(a.warmup, len(stream), a.sample_every)
-    out = RES / "timing_pg" / w
+    if a.n_max:
+        pos = pos[:a.n_max]
+    out = RES / a.out_root / w
     out.mkdir(parents=True, exist_ok=True)
     if os.environ.get("QUIET_FLAG"):          # under /tmp/mx/quiet_tp.sh: every other simulator job pauses from now on
         Path(os.environ["QUIET_FLAG"]).touch()
@@ -53,6 +58,11 @@ def main():
     c = psycopg.connect(host=str(PGV / "sock"), user="postgres", dbname="postgres", autocommit=True)
     c.execute("SET enable_seqscan = off")
     c.execute("SET max_parallel_workers_per_gather = 0")
+    if a.prewarm:
+        c.execute("CREATE EXTENSION IF NOT EXISTS pg_prewarm")
+        t0 = time.time()
+        nb = c.execute(f"SELECT pg_prewarm('{a.table}_hnsw')").fetchone()[0]
+        print(f"prewarmed {nb} index blocks in {time.time() - t0:.0f} s", flush=True)
     res = {"workload": w, "table": a.table, "ef_search": ef, "sample_every": a.sample_every, "gap_ms": a.gap_ms, "n": int(len(pos)),
            "settings": {k: c.execute(f"SHOW {k}").fetchone()[0] for k in ("shared_buffers", "work_mem", "jit")}}
     warm = stream[max(0, a.warmup - a.warm):a.warmup]
