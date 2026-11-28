@@ -1,13 +1,77 @@
-| workload | size | ours | ours hit | alternative | alt | alt hit | node cache |
-|---|---|---|---|---|---|---|---|
-| SPACEV, Zipf 0.6 | 1% | 0.992 | 0.181 | aker | 1.04 | 0.0376 | 1.13 |
-| SPACEV, Zipf 0.6 | 10% | 1.24 | 0.329 | aker | 1.14 | 0.126 | 1.43 |
-| SPACEV, Zipf 0.99 | 10% | 1.94 | 0.581 | aker | 1.8 | 0.449 | 1.4 |
-| TriviaQA, Zipf 0.6 | 1% | 1.18 | 0.23 | aker | 1.07 | 0.0653 | - |
-| TriviaQA, Zipf 0.6 | 10% | 2.14 | 0.607 | aker | 1.37 | 0.271 | 1.1 |
-| TriviaQA, Zipf 0.99 | 10% | 4.52 | 0.883 | qvcache | 2.48 | 0.597 | - |
-| MedRAG-Zipf (Proximity) | 0.1% | 3.5 | 0.862 | qvcache | 1.85 | 0.464 | - |
-| MedRAG-Zipf (Proximity) | 0.3% | 4.06 | 0.892 | qvcache | 1.86 | 0.464 | 1.05 |
-| TripClick real health-search log | 1% | 1.05 | 0.131 | aker | 1.12 | 0.111 | 1.1 |
-| TripClick real health-search log | 10% | 1.05 | 0.292 | aker | 1.22 | 0.183 | 1.33 |
-| TripClick real health-search log | 30% | 1.51 | 0.477 | aker | 1.31 | 0.242 | 1.82 |
+| cell | DiskANN QPS | arm | QPS | speedup | hit % | audits / query | re-reads / query | p99 ms |
+|---|---|---|---|---|---|---|---|---|
+| spacev-aker-0.6 1% | 94.6 | aker | 99.0 | 1.05 | 4.5 | 0.000 | 0.0 | 201 |
+| spacev-aker-0.6 1% | 94.6 | none | 94.6 | 1.00 | 0.0 | 0.000 | 0.0 | 203 |
+| spacev-aker-0.6 1% | 94.6 | ours | 107.6 | 1.14 | 17.8 | 0.030 | 3.7 | 214 |
+| spacev-aker-0.6 1% | 94.6 | proximity | 99.4 | 1.05 | 4.9 | 0.000 | 0.0 | 205 |
+| spacev-aker-0.6 1% | 94.6 | qvcache_official | 93.5 | 0.99 | 4.8 | 0.000 | 9.5 | 209 |
+| spacev-aker-0.6 10% | 94.6 | aker | 103.9 | 1.10 | 9.1 | 0.000 | 0.0 | 202 |
+| spacev-aker-0.6 10% | 94.6 | none | 94.6 | 1.00 | 0.0 | 0.000 | 0.0 | 202 |
+| spacev-aker-0.6 10% | 94.6 | ours | 108.9 | 1.15 | 24.7 | 0.033 | 12.4 | 228 |
+| spacev-aker-0.6 10% | 94.6 | proximity | 104.9 | 1.11 | 10.1 | 0.000 | 0.0 | 204 |
+| spacev-aker-0.6 10% | 94.6 | qvcache_official | 99.0 | 1.05 | 10.2 | 0.000 | 9.0 | 208 |
+| spacev-aker-0.99 1% | 94.9 | aker | 142.3 | 1.50 | 33.5 | 0.000 | 0.0 | 198 |
+| spacev-aker-0.99 1% | 94.9 | none | 94.9 | 1.00 | 0.0 | 0.000 | 0.0 | 202 |
+| spacev-aker-0.99 1% | 94.9 | ours | 172.9 | 1.82 | 53.4 | 0.055 | 3.6 | 232 |
+| spacev-aker-0.99 1% | 94.9 | proximity | 145.3 | 1.53 | 35.1 | 0.000 | 0.0 | 200 |
+| spacev-aker-0.99 1% | 94.9 | qvcache_official | 144.4 | 1.52 | 38.4 | 0.000 | 6.2 | 204 |
+| spacev-aker-0.99 10% | 94.9 | aker | 160.9 | 1.70 | 41.3 | 0.000 | 0.0 | 197 |
+| spacev-aker-0.99 10% | 94.9 | none | 94.9 | 1.00 | 0.0 | 0.000 | 0.0 | 201 |
+| spacev-aker-0.99 10% | 94.9 | ours | 170.3 | 1.79 | 55.5 | 0.057 | 7.8 | 244 |
+| spacev-aker-0.99 10% | 94.9 | proximity | 164.5 | 1.73 | 42.7 | 0.000 | 0.0 | 197 |
+| spacev-aker-0.99 10% | 94.9 | qvcache_official | 145.7 | 1.54 | 39.0 | 0.000 | 6.1 | 200 |
+| rc-diffusiondb 0.3% | 26.9 | aker | 28.4 | 1.05 | 5.0 | 0.000 | 0.0 | 687 |
+| rc-diffusiondb 0.3% | 26.9 | none | 26.9 | 1.00 | 0.0 | 0.000 | 0.0 | 697 |
+| rc-diffusiondb 0.3% | 26.9 | ours | 33.9 | 1.26 | 23.9 | 0.031 | 0.6 | 748 |
+| rc-diffusiondb 0.3% | 26.9 | proximity | 28.4 | 1.05 | 5.0 | 0.000 | 0.0 | 685 |
+| rc-diffusiondb 0.3% | 26.9 | qvcache_official | 27.3 | 1.01 | 2.9 | 0.000 | 9.7 | 718 |
+| rc-diffusiondb 1% | 26.9 | aker | 31.1 | 1.16 | 13.5 | 0.000 | 0.0 | 683 |
+| rc-diffusiondb 1% | 26.9 | none | 26.9 | 1.00 | 0.0 | 0.000 | 0.0 | 686 |
+| rc-diffusiondb 1% | 26.9 | ours | 40.6 | 1.51 | 37.8 | 0.038 | 1.5 | 744 |
+| rc-diffusiondb 1% | 26.9 | proximity | 31.1 | 1.15 | 13.3 | 0.000 | 0.0 | 676 |
+| rc-diffusiondb 1% | 26.9 | qvcache_official | 29.5 | 1.10 | 10.4 | 0.000 | 9.0 | 712 |
+| rc-diffusiondb 3% | 26.9 | aker | 33.3 | 1.24 | 19.2 | 0.000 | 0.0 | 686 |
+| rc-diffusiondb 3% | 26.9 | none | 26.9 | 1.00 | 0.0 | 0.000 | 0.0 | 691 |
+| rc-diffusiondb 3% | 26.9 | ours | 43.3 | 1.61 | 43.5 | 0.045 | 6.5 | 752 |
+| rc-diffusiondb 3% | 26.9 | proximity | 33.4 | 1.24 | 19.4 | 0.000 | 0.0 | 693 |
+| rc-diffusiondb 3% | 26.9 | qvcache_official | 31.1 | 1.15 | 14.9 | 0.000 | 8.5 | 709 |
+| rc-diffusiondb 10% | 27.0 | aker | 33.3 | 1.24 | 19.2 | 0.000 | 0.0 | 681 |
+| rc-diffusiondb 10% | 27.0 | none | 27.0 | 1.00 | 0.0 | 0.000 | 0.0 | 689 |
+| rc-diffusiondb 10% | 27.0 | ours | 44.2 | 1.64 | 44.9 | 0.046 | 6.8 | 730 |
+| rc-diffusiondb 10% | 27.0 | proximity | 33.4 | 1.24 | 19.4 | 0.000 | 0.0 | 684 |
+| rc-diffusiondb 10% | 27.0 | qvcache_official | 31.1 | 1.15 | 14.9 | 0.000 | 8.5 | 696 |
+| triviaqa-ip-0.6 1% | 14.1 | aker | 15.9 | 1.13 | 11.6 | 0.000 | 0.0 | 1291 |
+| triviaqa-ip-0.6 1% | 14.1 | none | 14.1 | 1.00 | 0.0 | 0.000 | 0.0 | 1294 |
+| triviaqa-ip-0.6 1% | 14.1 | ours | 18.4 | 1.31 | 27.3 | 0.032 | 4.6 | 1445 |
+| triviaqa-ip-0.6 1% | 14.1 | proximity | 16.0 | 1.13 | 11.8 | 0.000 | 0.0 | 1280 |
+| triviaqa-ip-0.6 1% | 14.1 | qvcache_official | 15.3 | 1.09 | 8.9 | 0.000 | 9.1 | 1341 |
+| triviaqa-ip-0.6 10% | 14.1 | aker | 17.6 | 1.25 | 19.9 | 0.000 | 0.0 | 1277 |
+| triviaqa-ip-0.6 10% | 14.1 | none | 14.1 | 1.00 | 0.0 | 0.000 | 0.0 | 1296 |
+| triviaqa-ip-0.6 10% | 14.1 | ours | 26.8 | 1.90 | 54.1 | 0.056 | 11.0 | 1498 |
+| triviaqa-ip-0.6 10% | 14.1 | proximity | 17.8 | 1.26 | 20.8 | 0.000 | 0.0 | 1281 |
+| triviaqa-ip-0.6 10% | 14.1 | qvcache_official | 17.1 | 1.21 | 18.4 | 0.000 | 8.2 | 1329 |
+| triviaqa-ip-0.99 1% | 14.1 | aker | 28.6 | 2.03 | 50.8 | 0.000 | 0.0 | 1215 |
+| triviaqa-ip-0.99 1% | 14.1 | none | 14.1 | 1.00 | 0.0 | 0.000 | 0.0 | 1272 |
+| triviaqa-ip-0.99 1% | 14.1 | ours | 33.7 | 2.39 | 64.9 | 0.065 | 1.9 | 1633 |
+| triviaqa-ip-0.99 1% | 14.1 | proximity | 28.7 | 2.04 | 51.0 | 0.000 | 0.0 | 1238 |
+| triviaqa-ip-0.99 1% | 14.1 | qvcache_official | 29.4 | 2.09 | 52.6 | 0.000 | 4.7 | 1309 |
+| triviaqa-ip-0.99 10% | 14.1 | aker | 30.6 | 2.17 | 54.1 | 0.000 | 0.0 | 1255 |
+| triviaqa-ip-0.99 10% | 14.1 | none | 14.1 | 1.00 | 0.0 | 0.000 | 0.0 | 1296 |
+| triviaqa-ip-0.99 10% | 14.1 | ours | 50.8 | 3.61 | 81.7 | 0.083 | 9.9 | 1761 |
+| triviaqa-ip-0.99 10% | 14.1 | proximity | 32.2 | 2.28 | 56.2 | 0.000 | 0.0 | 1250 |
+| triviaqa-ip-0.99 10% | 14.1 | qvcache_official | 29.4 | 2.09 | 52.6 | 0.000 | 4.7 | 1309 |
+| medrag-ip-100k 0.03% | 71.2 | aker | 71.3 | 1.00 | 0.1 | 0.000 | 0.0 | 266 |
+| medrag-ip-100k 0.03% | 71.2 | none | 71.2 | 1.00 | 0.0 | 0.000 | 0.0 | 270 |
+| medrag-ip-100k 0.03% | 71.2 | ours | 152.5 | 2.14 | 60.1 | 0.062 | 0.1 | 304 |
+| medrag-ip-100k 0.03% | 71.2 | proximity | 71.3 | 1.00 | 0.1 | 0.000 | 0.0 | 266 |
+| medrag-ip-100k 0.03% | 71.2 | qvcache_official | 68.0 | 0.95 | 0.0 | 0.000 | 10.0 | 270 |
+| medrag-ip-100k 0.1% | 71.2 | aker | 71.7 | 1.01 | 0.7 | 0.000 | 0.0 | 270 |
+| medrag-ip-100k 0.1% | 71.2 | none | 71.2 | 1.00 | 0.0 | 0.000 | 0.0 | 274 |
+| medrag-ip-100k 0.1% | 71.2 | ours | 242.9 | 3.41 | 79.5 | 0.081 | 0.2 | 343 |
+| medrag-ip-100k 0.1% | 71.2 | proximity | 71.5 | 1.00 | 0.4 | 0.000 | 0.0 | 269 |
+| medrag-ip-100k 0.1% | 71.2 | qvcache_official | 76.4 | 1.07 | 11.2 | 0.000 | 8.9 | 269 |
+| medrag-ip-100k 0.3% | 71.2 | aker | 72.5 | 1.02 | 1.8 | 0.000 | 0.0 | 267 |
+| medrag-ip-100k 0.3% | 71.2 | none | 71.2 | 1.00 | 0.0 | 0.000 | 0.0 | 272 |
+| medrag-ip-100k 0.3% | 71.2 | ours | 358.0 | 5.03 | 94.6 | 0.096 | 0.2 | 415 |
+| medrag-ip-100k 0.3% | 71.2 | proximity | 72.2 | 1.01 | 1.4 | 0.000 | 0.0 | 266 |
+| medrag-ip-100k 0.3% | 71.2 | qvcache_official | 79.2 | 1.11 | 14.4 | 0.000 | 8.6 | 267 |
