@@ -22,7 +22,8 @@ from drift_baselines import aker_settings          # noqa: E402
 RES = "simulations/approximate_hits/results"
 HOME = str(Path.home())
 B = f"{HOME}/third_party/boost-install/lib:{HOME}/third_party/faiss-install/lib64"
-BUDGETS = {"medrag-ip-100k": ("b0.003", "b0.001", "b0.0003", "b0.0001")}
+BUDGETS = {"medrag-ip-100k": ("b0.003", "b0.001", "b0.0003", "b0.0001"),
+           "triviaqa-ip-0.6": ("b0.1", "b0.01"), "triviaqa-ip-0.99": ("b0.1", "b0.01")}   # TriviaQA: the DiskANN timed cells
 ALL = ("triviaqa-ip-0.6", "triviaqa-ip-0.99", "rc-diffusiondb", "medrag-ip-100k", "spacev-aker-0.6", "spacev-aker-0.99")
 CELLS = [(w, b) for w in ("spacev-aker-0.6", "spacev-aker-0.99") for b in ("b0.1", "b0.03", "b0.01", "b0.003")]
 V8 = ["debt_auto=True", "debt_auto_rule=var", "debt_ref_sd=0.163"]     # 11-28 v8: the noise-scaled debt budget

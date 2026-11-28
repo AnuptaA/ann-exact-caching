@@ -22,6 +22,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 REPO = Path("/local/home/jialind/ann-exact-caching")
 RES = REPO / "simulations/approximate_hits/results"
 CELLS = [(w, b) for w in ("spacev-aker-0.6", "spacev-aker-0.99") for b in ("0.003", "0.01", "0.03", "0.1")]
+ALL = ("spacev-aker-0.6", "spacev-aker-0.99", "triviaqa-ip-0.6", "triviaqa-ip-0.99", "rc-diffusiondb", "medrag-ip-100k")
+BUDGETS = {"medrag-ip-100k": ("0.0001", "0.0003", "0.001", "0.003"), "triviaqa-ip-0.6": ("0.01", "0.1"), "triviaqa-ip-0.99": ("0.01", "0.1")}
 
 
 def make(w, b):
@@ -59,7 +61,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--fetch", action="store_true")
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--workloads", nargs="+", default=None, help="11-28: all, or names (default: the SPACEV cells)")
     a = ap.parse_args()
+    if a.workloads:
+        ws = ALL if a.workloads == ["all"] else a.workloads
+        CELLS[:] = [(w, b) for w in ws for b in BUDGETS.get(w, ("0.003", "0.01", "0.03", "0.1"))]
     if not a.fetch:
         for w, b in CELLS:
             make(w, b)

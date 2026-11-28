@@ -8,7 +8,9 @@
 #     MODE=build   loading and index builds: large shared buffers and maintenance memory, durability off (the database is rebuilt
 #                  from the .npy files if lost)
 #     MODE=serve   search measurements, the Aker paper's memory-constrained deployment: a 16 GB container and the minimum shared
-#                  buffers (PostgreSQL's own page cache out of the way; the OS cache inside the container's 16 GB still works)
+#                  buffers (PostgreSQL's own page cache out of the way; the OS cache inside the container's 16 GB still works);
+#                  SB=4GB: the same container with pgvector's README tuning (25% of memory)
+#     MODE=host    no memory limit, shared_buffers SB (e.g. 92GB = 25% of this host)
 set -euo pipefail
 PGV=${PGV:-/local/home/jialind/pgv}
 NAME=${NAME:-pgv}
@@ -18,13 +20,21 @@ IMAGE=${IMAGE:-pgvector/pgvector:0.8.0-pg16}
 REPO=/local/home/jialind/ann-exact-caching
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 if [ "$MODE" = build ]; then
-  MEM=(); SHM=40g
+  MEM=(); SHM=${SHM:-40g}      # a parallel HNSW build keeps its graph in shared memory: SHM >= maintenance_work_mem
   CONF=(-c shared_buffers=8GB -c maintenance_work_mem=28GB -c max_parallel_maintenance_workers=31 -c max_worker_processes=64
         -c max_parallel_workers=64 -c wal_level=minimal -c max_wal_senders=0 -c fsync=off -c synchronous_commit=off
         -c full_page_writes=off -c checkpoint_timeout=1h -c max_wal_size=64GB -c autovacuum=off)
+elif [ "$MODE" = host ]; then
+  # 11-28 host: no memory limit (the Aker paper's host deployment) with shared_buffers SB (pgvector's README: 25% of the server's
+  # memory, 92GB here); with pg_latency.py --prewarm the index is in shared buffers
+  MEM=(); SHM=$(( ${SB%GB} + 4 ))g
+  CONF=(-c shared_buffers=$SB -c max_parallel_workers_per_gather=0 -c jit=off -c autovacuum=off -c fsync=off -c synchronous_commit=off)
 else
+  # serve: the Aker paper's 16 GB container; SB = shared_buffers (default the paper's minimum, 128kB; pgvector's README suggests
+  # 25% of memory, i.e. SB=4GB in this container)
   MEM=(--memory 16g --memory-swap 16g); SHM=1g
-  CONF=(-c shared_buffers=128kB -c max_parallel_workers_per_gather=0 -c jit=off -c autovacuum=off -c fsync=off -c synchronous_commit=off)
+  [ -n "${SB:-}" ] && [ "${SB}" != 128kB ] && SHM=$(( ${SB%GB} + 1 ))g
+  CONF=(-c shared_buffers=${SB:-128kB} -c max_parallel_workers_per_gather=0 -c jit=off -c autovacuum=off -c fsync=off -c synchronous_commit=off)
 fi
 docker run -d --name "$NAME" --network none --user "$(id -u):$(id -g)" --cpuset-cpus "$CPUS" "${MEM[@]}" --shm-size "$SHM" \
   -e POSTGRES_PASSWORD_FILE=/run/secrets/pgpass -e PGDATA=/var/lib/postgresql/data/pg \
