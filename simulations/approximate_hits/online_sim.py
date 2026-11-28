@@ -152,7 +152,7 @@ def measured_recall(truth_rows, answer_rows, k, n=20000, seed=0):
     return float(np.mean([len(np.intersect1d(x, y)) / k for x, y in zip(t, a)]))
 
 
-def debt_auto_budget(y, w, T, rate, arl0):
+def debt_auto_budget(y, w, T, rate, arl0, rule="cusum", B0=60.0, ref_sd=0.15):
     """11-28 noise-scaled debt budget. The debt is a one-sided CUSUM over audited hits with steps X = (T - y) / rate (y = the hit's
     retention); in control E[y] = T + margin, so the steps have mean -mu < 0 and variance s2. Siegmund's approximation of the CUSUM's
     average run length to a false alarm, ARL(h) = (exp(2 mu b / s2) - 1 - 2 mu b / s2) / (2 mu^2 / s2) with b = h + 1.166 sqrt(s2), is
@@ -164,6 +164,15 @@ def debt_auto_budget(y, w, T, rate, arl0):
     vy = float((w * (np.asarray(y, float) - my) ** 2).sum())
     mu, s2 = (my - T) / rate, max(vy, 1e-6) / rate ** 2
     wmax = T / rate
+    if rule == "var":
+        # 11-28: the stop level scaled by the variance of per-hit retention relative to a typical k = 10 cell (ref_sd), B0 at ref_sd.
+        # With the calibration's margin held fixed, a floored random walk's chance of reaching h depends on h x margin / variance,
+        # so this keeps the needless-stop rate of B0 at k = 10; it avoids the margin estimate, which the calibration labels make
+        # thin and noisy (0.007-0.025 above T at the warm-up), and which the CUSUM formula below is very sensitive to.
+        h = (B0 - wmax) * max(vy, 1e-6) / ref_sd ** 2
+        B = float(np.clip(h + wmax, 2 * wmax, 60 * wmax))
+        return B, {"mean_y": my, "sd_y": float(np.sqrt(vy)), "step_mean": -mu, "step_sd": float(np.sqrt(s2)), "stop_level": float(h),
+                   "rule": "var"}
     if mu > 1e-9:
         def arl(h):
             b = h + 1.166 * np.sqrt(s2)
@@ -699,7 +708,9 @@ class Sim:
                 and getattr(self.a, "debt_budget", 0.0) > 0:
             m_ = s >= self.lam
             if m_.sum() >= 200:
-                self.debt_B, info = debt_auto_budget(y[m_], w[m_], self.T, self.a.audit_rate, getattr(self.a, "debt_arl", 3.1e5))
+                self.debt_B, info = debt_auto_budget(y[m_], w[m_], self.T, self.a.audit_rate, getattr(self.a, "debt_arl", 3.1e5),
+                                                     rule=getattr(self.a, "debt_auto_rule", "cusum"), B0=self.a.debt_budget,
+                                                     ref_sd=getattr(self.a, "debt_ref_sd", 0.15))
                 self.events.append(dict(info, t=int(t), event="debt_budget", B=float(self.debt_B), n=int(m_.sum())))
 
     # -- warm-up -----------------------------------------------------------
@@ -2767,6 +2778,12 @@ def make_parser():
                     help="11-28 noise-scaled budget: the debt is a CUSUM; its stop level is set so that a cache whose hits meet the target "
                          "stops needlessly once per --debt-arl audited hits, from the mean and spread of the retention of would-be hits in "
                          "the calibration labels (measured after the warm-up and again after each stop; --debt-budget until then)")
+    ap.add_argument("--debt-auto-rule", choices=["cusum", "var"], default="cusum",
+                    help="11-28 --debt-auto: cusum = Siegmund ARL from the measured margin and spread; var = --debt-budget scaled by the "
+                         "variance of hit retention relative to --debt-ref-sd (no margin estimate)")
+    ap.add_argument("--debt-ref-sd", type=float, default=0.15,
+                    help="--debt-auto-rule var: the spread of hit retention (calibration labels at the warm-up) at which the budget is "
+                         "--debt-budget (a typical k = 10 cell)")
     ap.add_argument("--debt-arl", type=float, default=3.1e5,
                     help="--debt-auto: audited hits between needless stops; 3.1e5 gives the median k = 10 headline cell its budget of 60")
     ap.add_argument("--debt-max-aim", type=float, default=0.99,
