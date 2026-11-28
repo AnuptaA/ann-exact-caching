@@ -38,6 +38,8 @@ def query_file(w):
 
 
 def worker(info, qfile, jobs, done, dtype):
+    if info.get("backend") == "pgvector":
+        return pg_worker(info, qfile, jobs, done)
     from simulations.approximate_hits.diskann_aio import open_disk_index
     q = np.load(qfile, mmap_mode="r")
     ix = open_disk_index(max_wait=3600, index_directory=info["index_dir"], num_threads=2,
@@ -59,6 +61,36 @@ def worker(info, qfile, jobs, done, dtype):
         # a deep list of k > L needs a search list of at least k (SPACEV / ESCI: L 100 < 128)
         ix.search(np.ascontiguousarray(q[qi], dtype=dtype), k_neighbors=k, complexity=max(info["L"], k),
                   beam_width=info["W"])
+        done.put(("bg" if i < -1 else "done", i, time.perf_counter()))
+
+
+def pg_worker(info, qfile, jobs, done):
+    """11-28 --backend pgvector: one PostgreSQL connection (pgvector/pg_container.sh, Unix socket) per backend process. A search is
+    ORDER BY embedding <-> q LIMIT k at hnsw.ef_search max(tuned, k); a re-read of m vectors fetches m random rows by id (the id btree
+    index), the way a cache fetches the vectors it chose (ours) or a miss's answer vectors (QVCache)."""
+    import psycopg
+    q = np.load(qfile, mmap_mode="r")
+    c = psycopg.connect(host=info["sock"], user="postgres", dbname="postgres", autocommit=True)
+    c.execute("SET enable_seqscan = off")
+    c.execute("SET max_parallel_workers_per_gather = 0")
+    table, cur_ef, rng = info["table"], None, np.random.default_rng()
+    done.put(("ready", 0, 0.0))
+    while True:
+        job = jobs.get()
+        if job is None:
+            return
+        i, qi, k = job
+        if i == -3:
+            c.execute(f"SELECT embedding FROM {table} WHERE id = ANY(%s)", (rng.integers(0, info["n_db"], size=int(qi)).tolist(),),
+                      prepare=True).fetchall()
+            done.put(("bg", i, time.perf_counter()))
+            continue
+        ef = max(int(info["ef"]), int(k))
+        if ef != cur_ef:
+            c.execute(f"SET hnsw.ef_search = {ef}")
+            cur_ef = ef
+        v = "[" + ",".join("%.9g" % x for x in np.asarray(q[qi], np.float32).tolist()) + "]"
+        c.execute(f"SELECT id FROM {table} ORDER BY embedding <-> %s::vector LIMIT {int(k)}", (v,), prepare=True).fetchall()
         done.put(("bg" if i < -1 else "done", i, time.perf_counter()))
 
 
@@ -192,10 +224,19 @@ def main():
                     help="11-27: arms whose timing lists per-request vector fetches (QVCache: it fetches each miss's answer vectors "
                          "from the backend to insert them; qv_fetch_runs.py) issue those fetches as background reads right after the "
                          "request, the same charge as ours")
+    ap.add_argument("--backend", choices=["diskann", "pgvector"], default="diskann",
+                    help="11-28: pgvector = PostgreSQL + pgvector HNSW (pgvector/pg_container.sh MODE=serve), table and hnsw.ef_search "
+                         "from results/backends/<w>/pgvector.json")
+    ap.add_argument("--pg-sock", default="/local/home/jialind/pgv/sock")
     a = ap.parse_args()
     w = get(a.workload)
-    info = w.backend_info()
-    info["nodes"] = w.node_cache() if a.nodes is None else a.nodes
+    if a.backend == "pgvector":
+        pg = json.loads((RES / "backends" / w.name / "pgvector.json").read_text())
+        info = {"backend": "pgvector", "table": pg["table"], "ef": int(pg["ef_search"]), "L": int(pg["ef_search"]), "W": 0,
+                "n_db": int(pg["pg"]["n"]), "sock": a.pg_sock, "nodes": 0}
+    else:
+        info = w.backend_info()
+        info["nodes"] = w.node_cache() if a.nodes is None else a.nodes
     if a.index_dir:
         info["index_dir"] = a.index_dir
     stream = np.asarray(np.load(w.prep_dir / "streams.npz")[a.stream_name or w.stream], dtype=np.int64)
@@ -295,6 +336,7 @@ def main():
                 fe[:len(ff)] += ff
             r = run_arm(name, hit, dt, qids, c, jobs, done, audit=aud, k_miss=km, fetch=fe, per_batch=a.per_batch)
             r["nodes"] = info["nodes"]
+            r["backend"] = a.backend
             out.append(r)
             logger.info(f"clients {c:3d} {name:12s} hit {100 * r['hit_rate']:5.1f}% audits {r['audits']} rereads {r['vector_rereads']} k {km}  {r['qps']:7.1f} QPS  "
                         f"mean {r['mean_ms']:.1f} ms  p50 {r['p50_ms']:.1f}  p99 {r['p99_ms']:.1f}")

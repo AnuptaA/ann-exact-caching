@@ -22,7 +22,11 @@ def load_prep(prep, native=False):
     top = np.load(prep / "top500.npy", mmap_mode="r")
     if meta.get("kind") == "trace":
         from simulations.approximate_hits.run_e2e_oracle_trace import load_base, load_base_f32
-        db = load_base(meta["trace"]) if native else load_base_f32(meta["trace"])
+        if meta.get("base_file"):            # 11-28 scaling past 10M (scale_big_prep.py): a longer float32 base of the same data
+            db = np.load(meta["base_file"], mmap_mode="r")[:int(meta["n_db_prefix"])]
+            db = np.asarray(db, np.int8) if native else db
+        else:
+            db = load_base(meta["trace"]) if native else load_base_f32(meta["trace"])
         if meta.get("n_db_prefix"):          # 11-28 dataset scaling: the first N vectors of the base (scale_prep.py)
             db = db[:int(meta["n_db_prefix"])]
         q = np.ascontiguousarray(np.load(prep / "q.npy"), dtype=np.float32)

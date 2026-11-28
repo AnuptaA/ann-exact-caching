@@ -2,7 +2,7 @@
 """pgvector-alone latency per request (11-28), the pgvector counterpart of eval_timing_backend.py's DiskANN-alone arm: every
 --sample-every-th request after the warm-up (by stream position, the requests the timed cache runs charge), one query at a time on one
 connection, --gap-ms between queries, at the tuned hnsw.ef_search (backends/<w>/pgvector.json). Run with pg_container.sh MODE=serve
-(the Aker paper's memory-constrained deployment) on a quiet machine. Also times the deeper searches a cache issues on a miss
+(the Aker paper's memory-constrained deployment) on a quiet machine (or under /tmp/mx/quiet_tp.sh, which pauses the other jobs). Also times the deeper searches a cache issues on a miss
 (--deep-k: ours' admission list, LIMIT k at ef_search max(tuned, k)).
 
 -> results/timing_pg/<w>/backend_s<every>_lat.npy (seconds, LIMIT 10) and backend_s<every>_deep<k>_lat.npy, plus backend_s<every>.json
@@ -10,6 +10,7 @@ connection, --gap-ms between queries, at the tuned hnsw.ef_search (backends/<w>/
   .venv-pg/bin/python simulations/approximate_hits/pgvector/pg_latency.py --prep simulations/approximate_hits/results/online/spacev-aker-0.6 \
       --table spacev --deep-k 100
 """
+import os
 import json
 import time
 import argparse
@@ -46,6 +47,9 @@ def main():
     pos = np.arange(a.warmup, len(stream), a.sample_every)
     out = RES / "timing_pg" / w
     out.mkdir(parents=True, exist_ok=True)
+    if os.environ.get("QUIET_FLAG"):          # under /tmp/mx/quiet_tp.sh: every other simulator job pauses from now on
+        Path(os.environ["QUIET_FLAG"]).touch()
+        time.sleep(12)
     c = psycopg.connect(host=str(PGV / "sock"), user="postgres", dbname="postgres", autocommit=True)
     c.execute("SET enable_seqscan = off")
     c.execute("SET max_parallel_workers_per_gather = 0")

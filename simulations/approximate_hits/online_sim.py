@@ -2490,7 +2490,8 @@ def load(prep, args):
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {"kind": "esci"}
     if meta["kind"] == "trace":
         from simulations.approximate_hits.run_e2e_oracle_trace import load_base_f32
-        db = load_base_f32(meta["trace"])
+        # 11-28 scaling past 10M (scale_big_prep.py): a longer base of the same data (base_file, float32, memory-mapped)
+        db = np.load(meta["base_file"], mmap_mode="r") if meta.get("base_file") else load_base_f32(meta["trace"])
         if meta.get("n_db_prefix"):          # 11-28 dataset scaling: the first N vectors of the base (scale_prep.py)
             db = db[:int(meta["n_db_prefix"])]
         q = np.load(Path(prep) / "q.npy").astype(np.float32)
