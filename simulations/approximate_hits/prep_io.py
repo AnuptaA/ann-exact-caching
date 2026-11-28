@@ -23,6 +23,8 @@ def load_prep(prep, native=False):
     if meta.get("kind") == "trace":
         from simulations.approximate_hits.run_e2e_oracle_trace import load_base, load_base_f32
         db = load_base(meta["trace"]) if native else load_base_f32(meta["trace"])
+        if meta.get("n_db_prefix"):          # 11-28 dataset scaling: the first N vectors of the base (scale_prep.py)
+            db = db[:int(meta["n_db_prefix"])]
         q = np.ascontiguousarray(np.load(prep / "q.npy"), dtype=np.float32)
         return db, q, top, "trace"
     db = np.load(ESCI / f"esci_db{meta.get('n_db', 1000000)}_s42.npy", mmap_mode="r")

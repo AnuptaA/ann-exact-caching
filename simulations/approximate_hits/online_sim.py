@@ -2491,6 +2491,8 @@ def load(prep, args):
     if meta["kind"] == "trace":
         from simulations.approximate_hits.run_e2e_oracle_trace import load_base_f32
         db = load_base_f32(meta["trace"])
+        if meta.get("n_db_prefix"):          # 11-28 dataset scaling: the first N vectors of the base (scale_prep.py)
+            db = db[:int(meta["n_db_prefix"])]
         q = np.load(Path(prep) / "q.npy").astype(np.float32)
     else:
         db = np.load(ESCI / f"esci_db{meta.get('n_db', args.n_db)}_s42.npy").astype(np.float32)
