@@ -883,23 +883,28 @@ private:
     // per-request data for the packed-code distance: a = x - lo, split into even / odd dimensions
     // ||x - v||^2 = ||x||^2 + ||v||^2 - 2 x.lo - 2 sum_i x_i step_i c_i (v = lo + step * c; ||v||^2 stored
     // per sample): one multiply-add per dimension on the codes (the simulator's form, sv_sq - 2 sv.x + x.x)
-    struct QPrep { std::vector<float> we, wo; float base = 0.f; std::vector<float> tab; float qn = 0.f, qsum = 0.f; };
+    struct QPrep { std::vector<float> we, wo; float base = 0.f; std::vector<float> tab; float qn = 0.f, qsum = 0.f;
+                   const float* ptab = nullptr; };       // 11-28 PQ: the ADC table lives in a per-thread buffer
     void qprep(const float* x, QPrep& p) const {
         if (pq_) {
             // tab[c][j] = || (x - centroid)[chunk c] - pivot_j[chunk c] ||^2
-            std::vector<float> xc(d_);
+            // 11-28: pivot rows read in order (j outer, chunks inner: the same arithmetic per entry, so identical values) into a
+            // per-thread buffer (no 0.5 MB allocation and zeroing per lookup); the ADC table build was most of the shell stage
+            thread_local std::vector<float> xc, tabbuf;
+            xc.resize(d_);
             for (int i = 0; i < d_; ++i) xc[i] = x[i] - pq_cen_[i];
-            p.tab.assign((size_t)pq_M_ * 256, 0.f);
-            for (int c = 0; c < pq_M_; ++c) {
-                int a = (int)pq_chunk_[c], b = (int)pq_chunk_[c + 1];
-                float* t = &p.tab[(size_t)c * 256];
-                for (int j = 0; j < 256; ++j) {
-                    const float* pv = &pq_piv_[(size_t)j * d_];
+            tabbuf.resize((size_t)pq_M_ * 256);
+            float* tab = tabbuf.data();
+            for (int j = 0; j < 256; ++j) {
+                const float* pv = &pq_piv_[(size_t)j * d_];
+                for (int c = 0; c < pq_M_; ++c) {
+                    int a = (int)pq_chunk_[c], b = (int)pq_chunk_[c + 1];
                     float acc = 0.f;
                     for (int i = a; i < b; ++i) { float u = xc[i] - pv[i]; acc += u * u; }
-                    t[j] = acc;
+                    tab[(size_t)c * 256 + j] = acc;
                 }
             }
+            p.ptab = tab;
             return;
         }
         if (rq_) {
@@ -942,7 +947,7 @@ private:
     inline float sample_d2(const float* x, const QPrep& p, int s) const {
         if (pq_) {
             const uint8_t* c = pq_codes_ + (size_t)sid_[s] * pq_M_;
-            const float* t = p.tab.data();
+            const float* t = p.ptab;
             float S = 0.f;
             for (int j = 0; j < pq_M_; ++j) S += t[(size_t)j * 256 + c[j]];
             return S;
