@@ -59,6 +59,9 @@ def main():
     ap.add_argument("--quiet-after-warm", action="store_true",
                     help="11-29: under quiet_tp.sh, pause the other jobs only after the warm-up (it just fills caches), for the timed part")
     ap.add_argument("--rewarm", type=int, default=20, help="with --quiet-after-warm: untimed searches after the pause starts")
+    ap.add_argument("--warm-par", type=int, default=1, help="11-29: warm-up searches in parallel (connections)")
+    ap.add_argument("--warm-read-gb", type=float, default=0.0,
+                    help="11-29: end the warm-up once the container has read this many GB (0: the whole --warm list)")
     a = ap.parse_args()
     prep = Path(a.prep)
     w = prep.name
@@ -108,10 +111,15 @@ def main():
         c.execute(f"SET hnsw.ef_search = {e}")
         sql = f"SELECT id FROM {a.table} ORDER BY embedding <-> %s::vector LIMIT {limit}"
         wl = np.empty(len(warm))
-        for j, qi in enumerate(warm):
-            t0 = time.perf_counter()
-            c.execute(sql, (lit(np.asarray(q[qi], np.float32)),), prepare=True).fetchall()
-            wl[j] = time.perf_counter() - t0
+        if a.warm_par > 1 or a.warm_read_gb > 0:
+            wl, wrep = warm_parallel(a, sql, q, warm, e, io)
+            res[f"warm_limit{limit}"] = wrep
+            print(w, f"LIMIT {limit}: parallel warm-up {wrep}", flush=True)
+        else:
+            for j, qi in enumerate(warm):
+                t0 = time.perf_counter()
+                c.execute(sql, (lit(np.asarray(q[qi], np.float32)),), prepare=True).fetchall()
+                wl[j] = time.perf_counter() - t0
         if len(wl):
             h = len(wl) // 2
             print(w, f"LIMIT {limit}: warm-up {len(wl)} queries, mean {1e3 * wl.mean():.1f} ms (first half {1e3 * wl[:h].mean():.1f}, "
@@ -150,6 +158,53 @@ def main():
     if a.evict:
         res["resident_gb_end"] = pg_evict.resident_bytes(pg_evict.table_files(c, a.table)) / 1e9
     (out / f"backend_s{a.sample_every}.json").write_text(json.dumps(res, indent=1))
+
+
+def warm_parallel(a, sql, q, warm, ef, io):
+    """11-29: the warm-up with --warm-par connections at once (the disk serves parallel reads far faster than one at a time, so the
+    container's page cache reaches its steady state sooner), in stream order, until the warm list ends or the container has read
+    --warm-read-gb since the warm-up began (2x a 16 GB container's memory: its cache has turned over twice). Returns the latencies
+    (in completion order; they include the queueing of parallel reads) and a report."""
+    import threading
+    lock = threading.Lock()
+    nxt = [0]
+    lats = []
+    d0 = io.read()
+    start = time.time()
+
+    def read_gb():
+        d = io.delta(d0)
+        return (d["container_gb"] if d and d.get("container_gb") is not None else (d["device_gb"] if d else 0.0))
+
+    def run():
+        cc = psycopg.connect(host=str(PGV / "sock"), user="postgres", dbname="postgres", autocommit=True)
+        cc.execute("SET enable_seqscan = off")
+        cc.execute("SET max_parallel_workers_per_gather = 0")
+        cc.execute(f"SET hnsw.ef_search = {ef}")
+        while True:
+            with lock:
+                if nxt[0] >= len(warm) or (a.warm_read_gb > 0 and read_gb() >= a.warm_read_gb):
+                    break
+                j = nxt[0]
+                nxt[0] += 1
+            t0 = time.perf_counter()
+            cc.execute(sql, (lit(np.asarray(q[warm[j]], np.float32)),), prepare=True).fetchall()
+            dt = time.perf_counter() - t0
+            with lock:
+                lats.append(dt)
+        cc.close()
+
+    ths = [threading.Thread(target=run, daemon=True) for _ in range(max(1, a.warm_par))]
+    for t_ in ths:
+        t_.start()
+    for t_ in ths:
+        t_.join()
+    lats = np.asarray(lats)
+    rep = {"queries": int(len(lats)), "par": a.warm_par, "read_gb": round(read_gb(), 2), "s": round(time.time() - start, 1),
+           "stopped_by": "read_gb" if (a.warm_read_gb > 0 and nxt[0] < len(warm)) else "list",
+           "mean_ms_first_tenth": round(1e3 * float(lats[:max(1, len(lats) // 10)].mean()), 1) if len(lats) else None,
+           "mean_ms_last_tenth": round(1e3 * float(lats[-max(1, len(lats) // 10):].mean()), 1) if len(lats) else None}
+    return lats, rep
 
 
 class IOCount:
