@@ -3,7 +3,7 @@
 Living checklist of the experiments the paper needs, their status, and the decisions behind them. Update it when an experiment
 starts, finishes, or a decision changes. Details and history: `docs/approximate_cache_hits_context.md`.
 
-Last updated: 2026-11-28 18:00 UTC (re-timing, seed 1, scaling, vary-k menu, update overhead, pgvector).
+Last updated: 2026-11-29 07:10 UTC (v8 figures, pgvector latency protocol, TriviaQA 0.6 pgvector answers).
 
 ## Scope (decided)
 
@@ -54,6 +54,29 @@ cache serving live queries in front of the real backend, maintenance included) i
   audits). If adopted, it replaces the score / retention / hit-rate detectors, the size rule and the zero-risk hold.
 
 ## Experiments
+
+**11-29 morning (v8 runs; pgvector latency redone; agent, monitoring loop):**
+- **v8 figures regenerated** (`results/latest/`: headline, tsweep, varyk (new, `plot_varyk.py`), drift (replays pending), data,
+  update_cost). Headline v8 vs v7 (2 seeds each): mean +0.15 points over the 24 cells, range -0.5 to +2.2 (MedRAG 0.3% 93.1 ->
+  95.4%); recall of hits 0.913-0.923. T sweep: ours highest at every T in all six cells, recall above T at every point. Vary k
+  (k = 1 / 5 / 10 / 100): ours highest at every k (SPACEV 0.99 1% 58.6 / 57.8 / 55.9 / 44.2%; TriviaQA 0.6 1% 37.3 / 31.9 / 26.1 /
+  11.3%; MedRAG 0.1% 95.6 / 87.4 / 78.2 / 43.8%); QVCache k = 100 still running. Data changes without the hold: each run's own
+  budget 55-65, true damage stays far below it. Update cost (v8): ours 158-519 us per insert and 70-405 us per delete, 10-28% of
+  DiskANN's own insert cost.
+- **pgvector latency: measurement protocol fixed.** (1) An in-memory search is 2.1-2.2x slower with CPU jobs on OTHER cores
+  (SPACEV, aker deployment, container on vCPUs 0-14: 33.5 / 42.8 ms vs 15.7 / 19.5 ms quiet; shared L3 / memory), so every timed
+  part runs with all other jobs paused (`--quiet-after-warm`: warm-ups run under load). (2) Pages cached by an earlier container
+  are charged to no memory limit (155 GB of MedRAG were still cached after its build), so each 16 GB-container cell first drops its
+  table from the host page cache (`pg_evict.py`, `--evict`). (3) The data disk is an EBS volume (~0.6 ms per random read one at a
+  time): TriviaQA in the 16 GB container needs 8,000-16,000 reads per search, 5-13 s; such cells use a parallel warm-up (8
+  connections) until the container has read 32 GB (twice its memory), then 200 timed requests spread over the stream.
+  pg25 (4 GB shared buffers): SPACEV 11.7 / 16.6 ms (Zipf 0.99 / 0.6), vs 15.7 / 19.5 ms at 128 kB. TriviaQA Zipf 0.6 had no pgvector
+  answers (the container was restarted for the MedRAG build while they were computed, 11-28 23:48; the monitor hid the failure):
+  recomputed in the host deployment (`pg_answers.py --ladder-from 1000`). Orchestrator: `/tmp/mx/run_late_stages5.sh`.
+- **pgvector replays (stage P):** host deployment all 20 cells; aker / pg25 only SPACEV. The disk-bound cells (TriviaQA, LAION,
+  MedRAG in the 16 GB container: seconds per search) cannot be replayed with 20,000 requests; decision for Jialin.
+
+## Experiments (earlier)
 
 **11-28 23:15: v8 = v7 + noise-scaled debt budget, adopted (Jialin approved testing; results below), no known-change hold, series
 ball menu for vary k.** Budget rule (`--debt-auto --debt-auto-rule var --debt-ref-sd 0.163`): B = 9 + 51 x (sd / 0.163)^2, sd = the
