@@ -19,6 +19,9 @@ MODE=${MODE:-build}
 IMAGE=${IMAGE:-pgvector/pgvector:0.8.0-pg16}
 REPO=/local/home/jialind/ann-exact-caching
 docker rm -f "$NAME" >/dev/null 2>&1 || true
+# 11-29: removal of a large container (92 GB shared memory) can finish after `docker rm -f` returns, or fail once; a `docker run` with
+# the same name then fails with a name conflict (the host deployment's six latency cells failed so): retry until the old one is gone
+for i in $(seq 1 90); do docker inspect "$NAME" >/dev/null 2>&1 || break; docker rm -f "$NAME" >/dev/null 2>&1 || true; sleep 2; done
 if [ "$MODE" = build ]; then
   MEM=(); SHM=${SHM:-40g}      # a parallel HNSW build keeps its graph in shared memory: SHM >= maintenance_work_mem
   CONF=(-c shared_buffers=8GB -c maintenance_work_mem=28GB -c max_parallel_maintenance_workers=31 -c max_worker_processes=64
