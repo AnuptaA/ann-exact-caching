@@ -41,6 +41,7 @@ def main():
     ap.add_argument("--ef-construction", type=int, required=True)
     ap.add_argument("--workers", type=int, default=31, help="max_parallel_maintenance_workers for the index build")
     ap.add_argument("--chunk", type=int, default=100000)
+    ap.add_argument("--mwm", default="28GB", help="maintenance_work_mem of the build (the graph should fit; pg_container.sh SHM >= it)")
     ap.add_argument("--skip-load", action="store_true")
     ap.add_argument("--skip-index", action="store_true", help="load only (the build runs later on more cores: --skip-load)")
     a = ap.parse_args()
@@ -54,7 +55,9 @@ def main():
         c.execute("CREATE EXTENSION IF NOT EXISTS vector")
         if not a.skip_load:
             c.execute(f"DROP TABLE IF EXISTS {a.table}")
-            c.execute(f"CREATE TABLE {a.table} (id int4 NOT NULL, embedding vector({d}) NOT NULL)")
+            # STORAGE PLAIN (pgvector's README, 'Use PLAIN storage for best performance'): vectors over ~2 KB stay in the heap page
+            # instead of TOAST
+            c.execute(f"CREATE TABLE {a.table} (id int4 NOT NULL, embedding vector({d}) STORAGE PLAIN NOT NULL)")
             t0 = time.time()
             with c.cursor() as cur:
                 with cur.copy(f"COPY {a.table} (id, embedding) FROM STDIN WITH (FORMAT BINARY)") as cp:
@@ -71,14 +74,14 @@ def main():
         assert cnt == n, (cnt, n)
         if a.skip_index:
             return
-        c.execute(f"SET maintenance_work_mem = '28GB'")
+        c.execute(f"SET maintenance_work_mem = '{a.mwm}'")
         c.execute(f"SET max_parallel_maintenance_workers = {a.workers}")
         c.execute(f"DROP INDEX IF EXISTS {a.table}_hnsw")
         t0 = time.time()
         print(f"{time.strftime('%H:%M:%S')} building HNSW m {a.m} ef_construction {a.ef_construction}, {a.workers} workers", flush=True)
         c.execute(f"CREATE INDEX {a.table}_hnsw ON {a.table} USING hnsw (embedding vector_l2_ops) "
                   f"WITH (m = {a.m}, ef_construction = {a.ef_construction})")
-        info.update(m=a.m, ef_construction=a.ef_construction, build_workers=a.workers, build_s=time.time() - t0)
+        info.update(m=a.m, ef_construction=a.ef_construction, build_workers=a.workers, build_s=time.time() - t0, mwm=a.mwm)
         # ids -> vectors (re-reads of shell samples, QVCache's fetches after a miss): a unique btree index on id
         t1 = time.time()
         c.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {a.table}_id ON {a.table} (id)")
