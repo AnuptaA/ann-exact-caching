@@ -3,7 +3,7 @@
 Living checklist of the experiments the paper needs, their status, and the decisions behind them. Update it when an experiment
 starts, finishes, or a decision changes. Details and history: `docs/approximate_cache_hits_context.md`.
 
-Last updated: 2026-11-29 07:10 UTC (v8 figures, pgvector latency protocol, TriviaQA 0.6 pgvector answers).
+Last updated: 2026-11-29 17:30 UTC (pgvector latency and composed speedups, scaling to 100M, v8 ablations, replay changes).
 
 ## Scope (decided)
 
@@ -76,7 +76,30 @@ cache serving live queries in front of the real backend, maintenance included) i
 - **pgvector replays (stage P):** host deployment all 20 cells; aker / pg25 only SPACEV. The disk-bound cells (TriviaQA, LAION,
   MedRAG in the 16 GB container: seconds per search) cannot be replayed with 20,000 requests; decision for Jialin.
 
-## Experiments (earlier)
+**11-29 afternoon:**
+- **pgvector latency, all 18 cells** (`results/latest/pg_latency.md`, mean ms, aker / pg25 / host): SPACEV 0.99 15.7 / 11.7 / 6.6;
+  SPACEV 0.6 19.5 / 16.6 / 8.2; TriviaQA 0.99 6,637 / 8,217 / 46.2; TriviaQA 0.6 8,267 / 9,705 / 45.7; LAION 1,036 / 1,595 / 25.0;
+  MedRAG 826 / 1,406 / 151 (host MedRAG did not fit in memory beside the other jobs: redone before stage P). Disk-bound cells: the
+  warm-up runs until reads per search stop falling (TriviaQA ~200 searches, MedRAG ~2,000; LAION until 96 GB read).
+- **pgvector composed speedups** (`pg_compose.py` -> `results/latest/pg_compose.md`, `plot_pg_compose.py` -> `pg_speedup.png`; cache
+  path measured, a miss costs pgvector's mean in that deployment): ours fastest in all 60 cells (20 cells x 3 deployments). Host
+  (in memory): ours 1.12-2.15x on SPACEV, 1.26-3.04x on TriviaQA, 1.25-1.59x on LAION; Aker / Proximity+ 1.01-2.60x; QVCache
+  0.88-1.98x (its cache path costs about as much as an in-memory pgvector search). 16 GB container: ours up to 6.0x (TriviaQA 0.99
+  10%) and 13.9x (MedRAG 0.3%). Caveat: misses are charged LIMIT 10; ours' deeper admission list (LIMIT 128-500) costs one heap read
+  per extra row in the disk-bound cells (not measured; ~+5% per miss for TriviaQA).
+- **Dataset scaling to 100M** (`plot_scaling.py` -> `scaling.png`; ours v8 2 seeds / Aker / Proximity+, cache = fixed share):
+  Zipf 0.99 1%: 30M 59.0 / 43.3 / 45.1, 100M 61.9 / 44.3 / 46.5; 10%: 30M 63.3 / 44.7 / 46.2, 100M 62.4 / 44.3 / 46.5; Zipf 0.6 1%:
+  30M 23.7 / 10.1 / 11.8, 100M 35.8 / 12.0 / 14.8; 10%: 30M 41.4 / 12.5 / 13.9, 100M 37.2 / 12.0 / 14.8. At 100M both cache sizes
+  are large in absolute terms and converge (the stream's near-repeats bound the hits); ours' 10% falls slightly after 10M because a
+  denser database makes each query's top-10 more specific. QVCache scaling still queued.
+- **Ablations, v8, 2 seeds** (`analyze_ablations.py` -> `results/latest/ablations.md`, mean change over six cells): mini cache on
+  -0.24, debt technique off +1.09 (v7 runs, same configuration), no admission into free memory +0.02, no shell sample -1.22,
+  entries of 20 vectors -2.50, no recalibration -1.35.
+- **Replays:** E (DiskANN steady state) and P (pgvector) now replay the last 10,000 requests of each stream instead of 20,000
+  (D2 alone runs ~14 h; 10,000 requests are >= 12 minutes per arm even at 14 QPS). D2: the SPACEV multishift line was disturbed by
+  other disk reads (a pre-read of the QVCache bases) and is rerun at the end of D2; TriviaQA's no-cache arm had a 5-minute
+  disturbance (its QPS 14.0 matches D1's 14.1; rerun queued after P, optional). Lesson: a DiskANN replay drives the EBS volume at
+  ~15,000 reads/s, its limit, so nothing else may read the disk then.
 
 **11-28 23:15: v8 = v7 + noise-scaled debt budget, adopted (Jialin approved testing; results below), no known-change hold, series
 ball menu for vary k.** Budget rule (`--debt-auto --debt-auto-rule var --debt-ref-sd 0.163`): B = 9 + 51 x (sd / 0.163)^2, sd = the
