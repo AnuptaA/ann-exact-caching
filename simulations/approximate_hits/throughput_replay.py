@@ -28,6 +28,53 @@ import numpy as np
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%H:%M:%S")
 logger = logging.getLogger(__name__)
+
+
+class DiskShare:
+    """11-29: bytes read from the data disk during an arm, by the whole host (/proc/diskstats) and by the backend (the DiskANN worker
+    processes' /proc/<pid>/io, or the pgvector container's cgroup io.stat). With the other disk users paused (quiet_disk.sh /
+    quiet_tp.sh) the backend's share is ~1; a low share means another job's reads competed with the measurement."""
+
+    def __init__(self, pids=(), container=None, dev="nvme0n1"):
+        import subprocess
+        self.dev, self.pids, self.cg = dev, list(pids), None
+        p = Path(f"/sys/block/{dev}/dev")
+        self.majmin = p.read_text().strip() if p.exists() else None
+        if container:
+            try:
+                cid = subprocess.run(["docker", "inspect", container, "--format", "{{.Id}}"], capture_output=True, text=True,
+                                     check=True).stdout.strip()
+                cg = Path(f"/sys/fs/cgroup/system.slice/docker-{cid}.scope/io.stat")
+                self.cg = cg if cg.exists() else None
+            except (OSError, subprocess.CalledProcessError):
+                self.cg = None
+
+    def read(self):
+        import re
+        dev = None
+        for l in open("/proc/diskstats"):
+            f = l.split()
+            if f[2] == self.dev:
+                dev = int(f[5]) * 512
+        be = 0
+        if self.cg is not None and self.majmin:
+            for l in self.cg.read_text().splitlines():
+                f = l.split()
+                if f and f[0] == self.majmin:
+                    be += int(dict(x.split("=") for x in f[1:])["rbytes"])
+        for pid in self.pids:
+            try:
+                be += int(re.search(r"read_bytes: (\d+)", open(f"/proc/{pid}/io").read()).group(1))
+            except (OSError, AttributeError):
+                pass
+        return dev, be
+
+    def delta(self, before):
+        (d0, b0), (d1, b1) = before, self.read()
+        if d0 is None or d1 is None:
+            return None
+        dg = (d1 - d0) / 1e9
+        return {"device_gb": dg, "backend_gb": (b1 - b0) / 1e9, "backend_share": (b1 - b0) / (d1 - d0) if d1 > d0 else None}
 RES = Path("simulations/approximate_hits/results")
 
 
@@ -228,6 +275,9 @@ def main():
                     help="11-28: pgvector = PostgreSQL + pgvector HNSW (pgvector/pg_container.sh MODE=serve), table and hnsw.ef_search "
                          "from results/backends/<w>/pgvector.json")
     ap.add_argument("--pg-sock", default="/local/home/jialind/pgv/sock")
+    ap.add_argument("--pg-prewarm", action="store_true",
+                    help="11-29: before the backend processes start, load the table's HNSW index into shared buffers and read the "
+                         "table into the OS page cache (pg_prewarm), as pg_latency.py --prewarm --prewarm-heap (the host deployment)")
     a = ap.parse_args()
     w = get(a.workload)
     if a.backend == "pgvector":
@@ -273,6 +323,14 @@ def main():
             arms.append((name, t))
     n = min(a.n, len(post), *[len(t["hit"]) for _, t in arms if t])
     qids = post[:n]
+    if a.backend == "pgvector" and a.pg_prewarm:
+        import psycopg
+        with psycopg.connect(host=a.pg_sock, user="postgres", dbname="postgres", autocommit=True) as c:
+            c.execute("CREATE EXTENSION IF NOT EXISTS pg_prewarm")
+            t0 = time.time()
+            nb = c.execute(f"SELECT pg_prewarm('{info['table']}_hnsw')").fetchone()[0]
+            nh = c.execute(f"SELECT pg_prewarm('{info['table']}', 'read')").fetchone()[0]
+            logger.info(f"prewarmed {nb} index blocks (shared buffers) and {nh} table blocks (OS cache) in {time.time() - t0:.0f} s")
     ctx = mp.get_context("fork")
     jobs, done = ctx.Queue(), ctx.Queue()
     procs = [ctx.Process(target=worker, args=(info, str(query_file(w)), jobs, done, np.int8 if w.name.startswith("spacev") else np.float32), daemon=True)
@@ -291,6 +349,8 @@ def main():
         jobs.put((-1, int(qids[i]), 10))
     for i in range(300):
         done.get(timeout=600)
+    disk = DiskShare(pids=[] if a.backend == "pgvector" else [p.pid for p in procs],
+                     container="pgv" if a.backend == "pgvector" else None)
     out = []
     for c in a.clients:
         for name, t in arms:
@@ -334,12 +394,16 @@ def main():
                 ff = np.asarray(t["fetched"][:n], np.int64)
                 fe = (np.zeros(n, np.int64) if fe is None else fe)
                 fe[:len(ff)] += ff
+            io0 = disk.read()
             r = run_arm(name, hit, dt, qids, c, jobs, done, audit=aud, k_miss=km, fetch=fe, per_batch=a.per_batch)
+            r["io"] = disk.delta(io0)
             r["nodes"] = info["nodes"]
             r["backend"] = a.backend
             out.append(r)
             logger.info(f"clients {c:3d} {name:12s} hit {100 * r['hit_rate']:5.1f}% audits {r['audits']} rereads {r['vector_rereads']} k {km}  {r['qps']:7.1f} QPS  "
-                        f"mean {r['mean_ms']:.1f} ms  p50 {r['p50_ms']:.1f}  p99 {r['p99_ms']:.1f}")
+                        f"mean {r['mean_ms']:.1f} ms  p50 {r['p50_ms']:.1f}  p99 {r['p99_ms']:.1f}  disk {r['io']}")
+            if r["io"] and r["io"]["device_gb"] > 0.05 and r["io"]["backend_share"] is not None and r["io"]["backend_share"] < 0.9:
+                logger.warning(f"{name}: other processes read {100 * (1 - r['io']['backend_share']):.0f}% of the disk's bytes during the arm")
     if flag:
         Path(flag).unlink(missing_ok=True)
     for _ in procs:

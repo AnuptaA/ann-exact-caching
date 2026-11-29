@@ -18,7 +18,7 @@ K_DEEP = {"spacev-aker-0.99": 100, "spacev-aker-0.6": 100, "triviaqa-ip-0.99": 5
           "medrag-ip-100k": 128}     # ours' miss list (R), as final_replay_jobs.py
 REPLAY = ("sh /tmp/mx/quiet_tp.sh taskset -c 0-15 env PYTHONPATH=. .venv-pg/bin/python simulations/approximate_hits/throughput_replay.py "
           "--workload {w} --backend pgvector {arms} --clients 16 --backend-procs 8 --n 20000 --skip 60000 --io-complete --k-deep {kd} "
-          "--pace-rereads --out {out} > {log} 2>&1")
+          "--pace-rereads{extra} --out {out} > {log} 2>&1")
 
 
 def done(f):
@@ -31,6 +31,7 @@ def main():
     ap.add_argument("--workloads", nargs="+", default=None, help="all = every workload (four sizes each); default the SPACEV cells")
     ap.add_argument("--tag", default="pg", help="output: results/throughput/replay_<tag>_<w>_b<b>.json (pg_<deployment> from 11-28)")
     ap.add_argument("--v8", action="store_true", help="ours from pg_v8 (the v8 default) instead of pg_v7")
+    ap.add_argument("--extra", default="", help="11-29: more throughput_replay.py flags (the host deployment: --pg-prewarm)")
     a = ap.parse_args()
     if a.workloads:
         ws = ALL if a.workloads == ["all"] else a.workloads
@@ -47,6 +48,7 @@ def main():
                 arms.append(f"--arm {name}={f}")
         out = f"{RES}/throughput/replay_{a.tag}_{w}_b{b}.json"
         print(f"[ -f {ours} ] && [ ! -f {out} ] && " + REPLAY.format(w=w, arms=" ".join(arms), out=out, kd=K_DEEP[w],
+                                                                    extra=f" {a.extra}" if a.extra else "",
                                                                     log=f"/tmp/mx/replay_{a.tag}_{w}_b{b}.log"))
 
 
