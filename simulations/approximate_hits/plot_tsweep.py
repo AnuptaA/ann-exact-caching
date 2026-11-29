@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """T-sweep figure (11-28; results/latest/tsweep.png): hit rate against the promised recall T (0.8, 0.85, 0.9, 0.95) on six cells (1%
 caches; MedRAG 100K 0.1%), exact backend, k = 10. Ours: the v7 default at each target (tsweep_v7_noaudcand[_s1]; T = 0.9: the headline runs;
+TSWEEP_VERSION=v8: the v8 default, tsweep_v8[_s1] and final_v8);
 mean of seeds 0 and 1, recall: the lower seed). Aker (adaptive thresholds) and Proximity+: the best hit rate among their tuned runs (aker_v2, bisection at each target) whose
 mean recall over hits is >= T - 0.01. QVCache: its full-stream confirmation at each target (qvcache_det/<w>/b<b>/final_T<T>.json; 0.9:
 final.json). Hollow: no setting reaches T - 0.01 (the highest-recall setting is drawn). Strip: recall of hits minus T.
@@ -23,7 +24,12 @@ CELLS = [("SPACEV, Zipf 0.6, 1%", "spacev-aker-0.6", "0.01"), ("SPACEV, Zipf 0.9
          ("TriviaQA, Zipf 0.99, 1%", "triviaqa-ip-0.99", "0.01"), ("MedRAG-Zipf 100K, 0.1%", "medrag-ip-100k", "0.001")]
 TS = (0.8, 0.85, 0.9, 0.95)
 TOL = 0.01
-STYLE = {"ours": ("Ours (v7 default; 2 seeds)", "#D55E00", "o", 2.4), "aker": ("Aker (adaptive thresholds), tuned to each T", "#0072B2", "D", 1.5),
+import os as _os
+# 11-29: TSWEEP_VERSION=v8 -> ours from final_v8 (T = 0.9) and tsweep_v8[_s1]; default v7 (final_v7_noaudcand, tsweep_v7_noaudcand[_s1])
+VERSION = _os.environ.get("TSWEEP_VERSION", "v7")
+OURS_ROOTS = {"v7": ("final_v7_noaudcand", ("tsweep_v7_noaudcand", "tsweep_v7_noaudcand_s1")),
+              "v8": ("final_v8", ("tsweep_v8", "tsweep_v8_s1"))}[VERSION]
+STYLE = {"ours": (f"Ours ({VERSION} default; 2 seeds)", "#D55E00", "o", 2.4), "aker": ("Aker (adaptive thresholds), tuned to each T", "#0072B2", "D", 1.5),
          "prox": ("Proximity+, tuned to each T", "#56B4E9", "v", 1.5), "qvcache": ("QVCache (official), tuned to each T", "#009E73", "s", 1.5)}
 
 
@@ -64,9 +70,9 @@ def point(tech, w, b, T):
     if tech == "ours":
         # 11-28: mean of seeds 0 and 1 (hit rate: mean; recall: the lower of the two, so the strip never hides a miss)
         if abs(T - 0.9) < 1e-9:
-            fs = [RES / "final_v7_noaudcand" / w / f"b{b}" / f"headline_s{s_}" / "ogreedy.json" for s_ in (0, 1)]
+            fs = [RES / OURS_ROOTS[0] / w / f"b{b}" / f"headline_s{s_}" / "ogreedy.json" for s_ in (0, 1)]
         else:
-            fs = [RES / r / f"T{T:g}" / w / f"b{b}" / "ogreedy.json" for r in ("tsweep_v7_noaudcand", "tsweep_v7_noaudcand_s1")]
+            fs = [RES / r / f"T{T:g}" / w / f"b{b}" / "ogreedy.json" for r in OURS_ROOTS[1]]
         v = [x for x in (sim(f) for f in fs) if x]
         return (float(np.mean([x[0] for x in v])), min(x[1] for x in v)) if v else None
     if tech in ("aker", "prox"):

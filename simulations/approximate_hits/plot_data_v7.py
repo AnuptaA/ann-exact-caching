@@ -32,6 +32,24 @@ LINES = [("ours", "known_hold_debt_s0", "ours (known-change hold + debt techniqu
          ("base", "aker", "Aker (tuned)", "#0072B2", "-", 1.3),
          ("base", "aker_d10", "Aker with its update reserve (Delta 10)", "#0072B2", "--", 1.1),
          ("base", "prox", "Proximity+ (tuned)", "#56B4E9", "-", 1.3)]
+# 11-29 --v8: the v8 default (debt technique with the noise-scaled budget, no known-change hold; data_v8, seed 0). The references
+# without the debt technique (recalibration only; threshold frozen) are the same configuration under v7 and v8 (the budget only acts
+# through the debt technique), so they come from the v7 runs.
+LINES_V8 = [("data_v8", "debt_s0", "ours (v8 default: debt technique, noise-scaled budget, no hold)", "#D55E00", "-", 2.2),
+            ("data_v7_noaudcand", "none_s0", "ours, recalibration only", "#555555", "-", 1.1),
+            ("data_v7_noaudcand", "frozen_s0", "ours, threshold frozen before the changes", "#999999", ":", 1.2),
+            ("base", "aker", "Aker (tuned)", "#0072B2", "-", 1.3),
+            ("base", "aker_d10", "Aker with its update reserve (Delta 10)", "#0072B2", "--", 1.1),
+            ("base", "prox", "Proximity+ (tuned)", "#56B4E9", "-", 1.3)]
+
+
+def budget_steps(r, t_end):
+    """(t, B) steps of a run's noise-scaled debt budget ("debt_budget" events), or None"""
+    ev = [e for e in r.get("events", []) if e.get("event") == "debt_budget"]
+    if not ev:
+        return None
+    t = [e["t"] for e in ev] + [t_end]
+    return np.array(t), np.array([e["B"] for e in ev] + [ev[-1]["B"]])
 
 
 def series(log, held_key=True):
@@ -55,21 +73,26 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ours-root", default="data_v7_noaudcand")
     ap.add_argument("--out", default=str(RES / "latest" / "data.png"))
+    ap.add_argument("--v8", action="store_true", help="11-29: the v8 default's lines (LINES_V8)")
     a = ap.parse_args()
     fig, ax = plt.subplots(3, len(COLS), figsize=(5.0 * len(COLS), 9.6), sharex="col", squeeze=False)
     for c, (title, w, sched) in enumerate(COLS):
         first_ev = None
-        for src, stem, lab, col, ls, lw in LINES:
-            if src == "ours":
-                f = RES / a.ours_root / w / f"shell_{sched}" / stem / "ogreedy.json"
+        steps = None
+        for src, stem, lab, col, ls, lw in (LINES_V8 if a.v8 else LINES):
+            if src != "base":
+                f = RES / (a.ours_root if src == "ours" else src) / w / f"shell_{sched}" / stem / "ogreedy.json"
                 if not (f.parent / "DONE").exists():
                     continue
             else:
                 f = RES / "data_base" / w / f"shell_{sched}" / f"{stem}.json"
                 if not f.exists():
                     continue
-            t, hit, ret, dmg, ev = series(json.loads(f.read_text())["log"])
+            r = json.loads(f.read_text())
+            t, hit, ret, dmg, ev = series(r["log"])
             first_ev = first_ev or ev
+            if a.v8 and src == "data_v8":
+                steps = budget_steps(r, t[-1])
             ax[0, c].plot(t, hit, color=col, ls=ls, lw=lw, label=lab)
             ax[1, c].plot(t, ret, color=col, ls=ls, lw=lw)
             ax[2, c].plot(t, dmg, color=col, ls=ls, lw=lw)
@@ -79,11 +102,16 @@ def main():
             ax[k, c].grid(alpha=0.25, lw=0.5)
         ax[1, c].axhline(T, color="red", ls=":", lw=0.8)
         ax[1, c].set_ylim(0.7, 1.0)
-        ax[2, c].axhline(60, color="red", ls="--", lw=0.9, label="debt budget (60)")
+        if a.v8 and steps is not None:
+            ax[2, c].step(steps[0], steps[1], where="post", color="red", ls="--", lw=0.9,
+                          label=f"ours' debt budget ({', '.join(f'{x:.0f}' for x in steps[1][:-1])})")
+        elif not a.v8:
+            ax[2, c].axhline(60, color="red", ls="--", lw=0.9, label="debt budget (60)")
         ax[0, c].set_title(title, fontsize=10)
         ax[2, c].set_xlabel("query")
     ax[0, 0].legend(fontsize=7.5, loc="upper right")
-    ax[2, 0].legend(fontsize=7.5, loc="upper left")
+    for c in range(len(COLS)) if a.v8 else (0,):
+        ax[2, c].legend(fontsize=7.5, loc="upper left")
     for k, lab in enumerate(["hit rate (%)", "mean recall of hits", "true damage (hits' worth of recall)"]):
         ax[k, 0].set_ylabel(lab)
     fig.suptitle("Informed data changes: 11% of the database inserted and as many vectors deleted, at once at query 40K (burst) "

@@ -15,7 +15,7 @@ DiskANN's own cost for the same update and a DiskANN search.
   search      mean DiskANN search time per query of the timed runs (timing_compose of final_v7_noaudcand/<w>/b0.01/timed)
 
 -> results/latest/update_cost.png, update_cost.md
-  .venv-ann/bin/python simulations/approximate_hits/plot_update_cost.py
+  .venv-ann/bin/python simulations/approximate_hits/plot_update_cost.py      (UPDATE_COST_VERSION=v8: data_v8 / final_v8)
 """
 import json
 from pathlib import Path
@@ -28,11 +28,16 @@ import matplotlib.pyplot as plt
 RES = Path("simulations/approximate_hits/results")
 OUT = RES / "latest"
 WORKLOADS = [("spacev-aker-0.6", "SPACEV (Zipf 0.6)"), ("triviaqa-ip-0.6", "TriviaQA (Zipf 0.6)")]
-OURS_VARIANT = {"burst": "known_hold_debt", "gradual": "debt"}
+import os as _os
+# 11-29: UPDATE_COST_VERSION=v8 -> ours from data_v8 (the v8 default: debt technique, no known-change hold, on both schedules)
+VERSION = _os.environ.get("UPDATE_COST_VERSION", "v7")
+DATA_ROOT = {"v7": "data_v7_noaudcand", "v8": "data_v8"}[VERSION]
+OURS_VARIANT = {"v7": {"burst": "known_hold_debt", "gradual": "debt"}, "v8": {"burst": "debt", "gradual": "debt"}}[VERSION]
+FINAL_ROOT = {"v7": "final_v7_noaudcand", "v8": "final_v8"}[VERSION]
 
 
 def ours(w, sched):
-    f = RES / "data_v7_noaudcand" / w / f"shell_{sched}" / f"{OURS_VARIANT[sched]}_s0" / "ogreedy.json"
+    f = RES / DATA_ROOT / w / f"shell_{sched}" / f"{OURS_VARIANT[sched]}_s0" / "ogreedy.json"
     U = json.loads(f.read_text())["cost"]["updates"]
     ev = sum(u["events"] for u in U)
     ins = sum(u.get("probe_inserts", 0) for u in U)
@@ -55,7 +60,7 @@ def diskann(w):
 
 
 def search_ms(w):
-    r = json.loads((RES / "final_v7_noaudcand" / w / "b0.01" / "timed" / "ogreedy.json").read_text())
+    r = json.loads((RES / FINAL_ROOT / w / "b0.01" / "timed" / "ogreedy.json").read_text())
     return 1e3 * float(np.mean(np.load(r["args"]["timing_compose"])))
 
 
