@@ -56,6 +56,9 @@ def main():
     ap.add_argument("--evict", action="store_true",
                     help="11-29: drop the table's files from the host page cache first (pg_evict.py: a memory-limited container "
                          "would otherwise read pages cached by earlier containers for free)")
+    ap.add_argument("--quiet-after-warm", action="store_true",
+                    help="11-29: under quiet_tp.sh, pause the other jobs only after the warm-up (it just fills caches), for the timed part")
+    ap.add_argument("--rewarm", type=int, default=20, help="with --quiet-after-warm: untimed searches after the pause starts")
     a = ap.parse_args()
     prep = Path(a.prep)
     w = prep.name
@@ -91,8 +94,8 @@ def main():
                 t0 = time.time()
                 nb = c.execute(f"SELECT pg_prewarm('{rel}', 'read')").fetchone()[0]
                 print(f"read {nb} blocks of {rel} into the OS page cache in {time.time() - t0:.0f} s", flush=True)
-    if os.environ.get("QUIET_FLAG"):          # under /tmp/mx/quiet_tp.sh / quiet_disk.sh: the other jobs pause from now on
-        Path(os.environ["QUIET_FLAG"]).touch()  # (11-29: after the eviction and prewarm, which measure nothing)
+    if os.environ.get("QUIET_FLAG") and not a.quiet_after_warm:   # under /tmp/mx/quiet_tp.sh / quiet_disk.sh: the other jobs pause
+        Path(os.environ["QUIET_FLAG"]).touch()                     # from now on (11-29: after the eviction and prewarm)
         time.sleep(12)
     res = {"workload": w, "table": a.table, "ef_search": ef, "sample_every": a.sample_every, "gap_ms": a.gap_ms, "n": int(len(pos)),
            "warm": a.warm, "n_max": a.n_max, "spread": a.spread, "evicted": evicted, "prewarm": a.prewarm, "prewarm_heap": a.prewarm_heap,
@@ -113,6 +116,13 @@ def main():
             h = len(wl) // 2
             print(w, f"LIMIT {limit}: warm-up {len(wl)} queries, mean {1e3 * wl.mean():.1f} ms (first half {1e3 * wl[:h].mean():.1f}, "
                   f"second half {1e3 * wl[h:].mean():.1f})", flush=True)
+        if a.quiet_after_warm and os.environ.get("QUIET_FLAG") and not Path(os.environ["QUIET_FLAG"]).exists():
+            # 11-29: the warm-up only fills the caches (the OS page cache's content does not depend on other jobs' CPU use), so the
+            # other jobs pause just for the timed part; --rewarm untimed searches first refill the CPU caches they used
+            Path(os.environ["QUIET_FLAG"]).touch()
+            time.sleep(12)
+            for qi in warm[len(warm) - min(a.rewarm, len(warm)):]:
+                c.execute(sql, (lit(np.asarray(q[qi], np.float32)),), prepare=True).fetchall()
         lat = np.empty(len(pos))
         t_start = time.time()
         io0 = io.read()
