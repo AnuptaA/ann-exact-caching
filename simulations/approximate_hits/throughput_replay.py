@@ -61,7 +61,7 @@ class DiskShare:
             for l in self.cg.read_text().splitlines():
                 f = l.split()
                 if f and f[0] == self.majmin:
-                    be += int(dict(x.split("=") for x in f[1:])["rbytes"])
+                    be += int(dict(x.split("=", 1) for x in f[1:] if "=" in x).get("rbytes", 0))
         for pid in self.pids:
             try:
                 be += int(re.search(r"read_bytes: (\d+)", open(f"/proc/{pid}/io").read()).group(1))

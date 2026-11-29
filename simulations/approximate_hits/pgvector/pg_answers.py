@@ -70,6 +70,8 @@ def main():
     ap.add_argument("--answer-depth", type=int, default=20)
     ap.add_argument("--deep", type=int, default=500)
     ap.add_argument("--workers", type=int, default=24)
+    ap.add_argument("--ladder-from", type=int, default=0,
+                    help="11-29: start the ladder at this ef_search (a rerun whose ladder is known: TriviaQA 0.6 -> 1000, log of 11-28 23:14)")
     a = ap.parse_args()
     prep = Path(a.prep)
     w = prep.name
@@ -84,7 +86,7 @@ def main():
     uq, inv = np.unique(req, return_inverse=True)
     T = float(a.target)
     ladder, chosen = [], None
-    for ef in LADDER:
+    for ef in [x for x in LADDER if x >= a.ladder_from]:
         t0 = time.time()
         ans = run(qfile, a.table, ef, 10, uq, a.workers)[inv]
         r = recall(ans, truth[req])

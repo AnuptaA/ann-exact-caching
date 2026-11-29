@@ -244,8 +244,9 @@ class IOCount:
             for l in self.cg.read_text().splitlines():
                 f = l.split()
                 if f and f[0] == self.majmin:
-                    d = dict(x.split("=") for x in f[1:])
-                    cont = (int(d["rios"]), int(d["rbytes"]))
+                    # 11-29: a fresh container's line can lack fields (KeyError 'rios' at the first read): missing = 0
+                    d = dict(x.split("=", 1) for x in f[1:] if "=" in x)
+                    cont = (int(d.get("rios", 0)), int(d.get("rbytes", 0)))
             cont = cont or (0, 0)
         return dev, cont
 
