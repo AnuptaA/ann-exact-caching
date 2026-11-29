@@ -62,6 +62,10 @@ def main():
     ap.add_argument("--warm-par", type=int, default=1, help="11-29: warm-up searches in parallel (connections)")
     ap.add_argument("--warm-read-gb", type=float, default=0.0,
                     help="11-29: end the warm-up once the container has read this many GB (0: the whole --warm list)")
+    ap.add_argument("--plateau-window", type=int, default=0,
+                    help="11-29: with --warm-read-gb, also require the reads per search to stop falling over two windows of this "
+                         "many searches (a multiple of 50; 0: off)")
+    ap.add_argument("--warm-max-gb", type=float, default=0.0, help="11-29: end the warm-up at this read volume regardless (0: none)")
     a = ap.parse_args()
     prep = Path(a.prep)
     w = prep.name
@@ -162,19 +166,45 @@ def main():
 
 def warm_parallel(a, sql, q, warm, ef, io):
     """11-29: the warm-up with --warm-par connections at once (the disk serves parallel reads far faster than one at a time, so the
-    container's page cache reaches its steady state sooner), in stream order, until the warm list ends or the container has read
-    --warm-read-gb since the warm-up began (2x a 16 GB container's memory: its cache has turned over twice). Returns the latencies
-    (in completion order; they include the queueing of parallel reads) and a report."""
+    container's page cache reaches its steady state sooner), in stream order. It ends when the warm list ends, or once the container
+    has read --warm-read-gb (2x a 16 GB container's memory) AND the disk reads per search have stopped falling (--plateau-window W:
+    the last W searches read at least 95% as much per search as the W before them; 11-29: LAION in the pg25 deployment was still
+    getting faster through the timed part after a fixed 32 GB warm-up), or at --warm-max-gb. Returns the latencies (in completion
+    order; they include the queueing of parallel reads) and a report with the reads per search of every window."""
     import threading
     lock = threading.Lock()
     nxt = [0]
     lats = []
+    marks = [(0, 0.0)]            # (searches completed, GB read by the container), every 50 completions
     d0 = io.read()
     start = time.time()
+    W = 50 * round(max(0, a.plateau_window) / 50)       # a multiple of the 50-search marks
 
     def read_gb():
         d = io.delta(d0)
         return (d["container_gb"] if d and d.get("container_gb") is not None else (d["device_gb"] if d else 0.0))
+
+    def per_search(lo, hi):
+        """GB per search between completion counts lo and hi (from the marks)"""
+        m = dict(marks)
+        return (m[hi] - m[lo]) / max(1, hi - lo)
+
+    def done_reason():
+        if a.warm_read_gb <= 0:
+            return None
+        g = read_gb()
+        if a.warm_max_gb and g >= a.warm_max_gb:
+            return "max_gb"
+        if g < a.warm_read_gb:
+            return None
+        if W == 0:
+            return "read_gb"
+        n = marks[-1][0]
+        if n >= 2 * W and n % 50 == 0 and per_search(n - W, n) >= 0.95 * per_search(n - 2 * W, n - W):
+            return "plateau"
+        return None
+
+    stop = [None]
 
     def run():
         cc = psycopg.connect(host=str(PGV / "sock"), user="postgres", dbname="postgres", autocommit=True)
@@ -183,7 +213,9 @@ def warm_parallel(a, sql, q, warm, ef, io):
         cc.execute(f"SET hnsw.ef_search = {ef}")
         while True:
             with lock:
-                if nxt[0] >= len(warm) or (a.warm_read_gb > 0 and read_gb() >= a.warm_read_gb):
+                if stop[0] is None:
+                    stop[0] = done_reason()
+                if nxt[0] >= len(warm) or stop[0] is not None:
                     break
                 j = nxt[0]
                 nxt[0] += 1
@@ -192,6 +224,8 @@ def warm_parallel(a, sql, q, warm, ef, io):
             dt = time.perf_counter() - t0
             with lock:
                 lats.append(dt)
+                if len(lats) % 50 == 0:
+                    marks.append((len(lats), read_gb()))
         cc.close()
 
     ths = [threading.Thread(target=run, daemon=True) for _ in range(max(1, a.warm_par))]
@@ -200,8 +234,10 @@ def warm_parallel(a, sql, q, warm, ef, io):
     for t_ in ths:
         t_.join()
     lats = np.asarray(lats)
+    traj = [round(1e3 * per_search(marks[i][0], marks[i + 1][0]), 1) for i in range(0, len(marks) - 1)]
     rep = {"queries": int(len(lats)), "par": a.warm_par, "read_gb": round(read_gb(), 2), "s": round(time.time() - start, 1),
-           "stopped_by": "read_gb" if (a.warm_read_gb > 0 and nxt[0] < len(warm)) else "list",
+           "stopped_by": stop[0] or "list", "plateau_window": W,
+           "mb_per_search_per_50": traj if len(traj) <= 120 else traj[::max(1, len(traj) // 120)],
            "mean_ms_first_tenth": round(1e3 * float(lats[:max(1, len(lats) // 10)].mean()), 1) if len(lats) else None,
            "mean_ms_last_tenth": round(1e3 * float(lats[-max(1, len(lats) // 10):].mean()), 1) if len(lats) else None}
     return lats, rep
