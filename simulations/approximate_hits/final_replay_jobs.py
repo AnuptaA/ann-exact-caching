@@ -60,12 +60,13 @@ def qv_timed(w, b, final="final.json", root="qvcache_det"):
     return str(f) if f.exists() else None
 
 
-def final(ours_root, ours_sub="timed", ours2_sub=None):
+def final(ours_root, ours_sub="timed", ours2_sub=None, ours2_root=None, ours2_name=None):
     for w, b, R in CELLS:
         ours = f"{ours_root}/{w}/b{b:g}/{ours_sub}/ogreedy.json"
         arms = ["--arm none", f"--arm ours={ours}"]
-        if ours2_sub and exists(f"{ours_root}/{w}/b{b:g}/{ours2_sub}/ogreedy.json"):
-            arms.append(f"--arm ours_{ours2_sub.replace('timed_', '')}={ours_root}/{w}/b{b:g}/{ours2_sub}/ogreedy.json")
+        if ours2_sub and exists(f"{ours2_root or ours_root}/{w}/b{b:g}/{ours2_sub}/ogreedy.json"):
+            nm = ours2_name or f"ours_{ours2_sub.replace('timed_', '')}"
+            arms.append(f"--arm {nm}={ours2_root or ours_root}/{w}/b{b:g}/{ours2_sub}/ogreedy.json")
         qv = qv_timed(w, b)
         if qv:
             arms.append(f"--arm qvcache_official={qv}")
@@ -130,6 +131,31 @@ def varyk(ours_root):
                                                         n=N, log=f"/tmp/mx/replay_{TAG}_varyk{tag}_{w}_b{b:g}.log"))
 
 
+def scale(ours_root):
+    """11-30: dataset scaling, one replay per (Zipf, prefix size) with both cache sizes' arms: ours_b<b> (<ours-root>/<w>/b<b>/timed),
+    aker_b<b> / proximity_b<b> (scale_aker), qvcache_b<b> (qvcache_det/<w>/b<b>, its final setting), on the prefix's own DiskANN
+    index (workload <w>: backends/spacev-n<N>) -> results/throughput/replay_<tag>_scale_<w>.json (10M: the final cells)"""
+    for n in (1000000, 3000000, 30000000, 100000000):
+        for z in ("0.6", "0.99"):
+            w = f"spacev-aker-{z}-n{n}"
+            arms = ["--arm none"]
+            for b in (0.01, 0.1):
+                o = f"{ours_root}/{w}/b{b:g}/timed/ogreedy.json"
+                if exists(o):
+                    arms.append(f"--arm ours_b{b:g}={o}")
+                for mode, name in (("aker", "aker"), ("prox", "proximity")):
+                    f = f"{RES}/scale_aker/{w}/b{b:g}/{mode}_timed/aker.json"
+                    if exists(f):
+                        arms.append(f"--arm {name}_b{b:g}={f}")
+                qv = qv_timed(w, b)
+                if qv:
+                    arms.append(f"--arm qvcache_b{b:g}={qv}")
+            idx = f"--index-dir {B_}/spacev-n{n}/diskann_tp5k" if USE_TP else ""
+            out = f"{T}/replay_{TAG}_scale_{w}.json"
+            print(f"[ ! -f {out} ] && " + REPLAY.format(w=w, arms=" ".join(arms), R=100, extra=(idx + " " + EXTRA).strip(), out=out, n=N,
+                                                        log=f"/tmp/mx/replay_{TAG}_scale_{w}.log"))
+
+
 def drift(root=f"{RES}/drift_v5_timed", variants=("none", "debt", "hold")):
     for w, st, R in DRIFT:
         d = f"{root}/{w}/{st}"
@@ -149,10 +175,12 @@ def drift(root=f"{RES}/drift_v5_timed", variants=("none", "debt", "hold")):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("group", choices=["final", "drift", "tsweep", "varyk"])
+    ap.add_argument("group", choices=["final", "drift", "tsweep", "varyk", "scale"])
     ap.add_argument("--ours-root", default=f"{RES}/final")
     ap.add_argument("--ours-sub", default="timed", help="e.g. timed_debt (results/final_agesplit/<w>/b<b>/timed_debt)")
     ap.add_argument("--ours2-sub", default=None, help="a second ours arm from the same root, e.g. timed_debt (arm ours_debt)")
+    ap.add_argument("--ours2-root", default=None, help="11-30: the second ours arm's root (default: --ours-root)")
+    ap.add_argument("--ours2-name", default=None, help="11-30: the second ours arm's name (default ours_<sub>)")
     ap.add_argument("--drift-root", default=f"{RES}/drift_v5_timed", help="e.g. results/drift_v6_timed")
     ap.add_argument("--variants", nargs="+", default=["none", "debt", "hold"])
     ap.add_argument("--n", type=int, default=1000000, help="queries replayed per arm (11-27: 20000 for a quick first version)")
@@ -165,10 +193,12 @@ if __name__ == "__main__":
     a = ap.parse_args()
     N, TAG, USE_TP, QV_PREFIX, QV_DRIFT, EXTRA = a.n, a.tag, a.tp_index, a.qv_prefix, a.qv_drift, a.extra
     if a.group == "final":
-        final(a.ours_root, a.ours_sub, a.ours2_sub)
+        final(a.ours_root, a.ours_sub, a.ours2_sub, a.ours2_root, a.ours2_name)
     elif a.group == "tsweep":
         tsweep(a.ours_root)
     elif a.group == "varyk":
         varyk(a.ours_root)
+    elif a.group == "scale":
+        scale(a.ours_root)
     else:
         drift(a.drift_root, a.variants)

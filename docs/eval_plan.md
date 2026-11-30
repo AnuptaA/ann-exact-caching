@@ -3,7 +3,8 @@
 Living checklist of the experiments the paper needs, their status, and the decisions behind them. Update it when an experiment
 starts, finishes, or a decision changes. Details and history: `docs/approximate_cache_hits_context.md`.
 
-Last updated: 2026-11-30 14:50 UTC (all planned runs done: E, D2, P, scaling with QVCache, pgvector host MedRAG redone).
+Last updated: 2026-11-30 18:45 UTC (11-30 evening: automatic ef2 tested; parallel cache workers in the replay; T-sweep / vary-k /
+scaling latency and throughput running).
 
 ## Scope (decided)
 
@@ -54,6 +55,31 @@ cache serving live queries in front of the real backend, maintenance included) i
   audits). If adopted, it replaces the score / retention / hit-rate detectors, the size rule and the zero-risk hold.
 
 ## Experiments
+
+**11-30 evening (Jialin approved: parallel cache workers in the replay, option (a); latency and throughput for the T sweep, vary k
+and scaling; a test of an automatic serving search list):**
+- **Correction:** ef1 / ef2 of the timed runs were never one fixed value: tune_core.py chose them per cell offline on the warm-up
+  cache (ef2 32-2048). "512 stays" below refers to the fixed-value ef2 test of 11-28.
+- **Automatic ef2 (`--core-ef2 2048 --core-ef2-auto 0.99`, tested; `ef2auto_jobs.py`, `analyze_ef2auto.py` ->
+  `results/latest/ef2auto_table.md`):** the cache picks the smallest ef2 on a ladder (16 ... 2048) whose answers share >= 99% of
+  their k results with an exact search over the cached vectors, in the warm-up (before any label) and every 10 batches. All 20
+  timed cells side by side with the tuned default: hit rate -0.5 to +0.6 points (mean -0.06), recall of hits unchanged, speedup
+  ratio geometric mean 1.012 (0.978-1.16; 17 of 20 within 3%; LAION 10% 1.63x -> 1.89x, MedRAG 0.3% 6.94x -> 7.63x, TriviaQA 0.6
+  1% 1.35x -> 1.32x). TriviaQA 10% reaches only 0.975-0.981 overlap at 2048 and stays there. Used for every new timed run
+  (T sweep, vary k, scaling: cells without a tuned value); adopting it as the default is Jialin's decision.
+- **Parallel cache in the replay (`throughput_replay.py --cache-workers 8`):** validated (SPACEV 0.99 10%: identical QPS with the
+  single thread, 1 and 8 workers; LAION 10% ours 100.5 -> 105.4 QPS, DiskANN saturated by misses + audits). E rerun as
+  `replay_v8w8_*` with an extra arm `ours_auto` (the automatic-ef2 recordings of the test), then the T-sweep, vary-k and scaling
+  replays, all with 8 cache workers. D2 and P with 8 workers: after these (P pending Jialin's choice of pgvector setting).
+- **Vary k at k = 100:** DiskANN's k = 10 setting gives recall@100 below 0.95 (TriviaQA 0.915), so `k_backend.py` tunes a search
+  list for recall@100 >= 0.95 (SPACEV 0.99: L 500, recall 0.959), answers the stream and measures the latency at it
+  (`results/backends/<w>-k100`, `timing_v6/<w>-k100`; workloads `<w>@k100`). k = 1 / 5 reuse the k = 10 setting.
+- **Scaling:** `scale_backend.py` builds each SPACEV prefix's DiskANN index (R 64, L 100, PQ 32 x N / 1e9 GB, as at 10M) on /dev/shm,
+  tunes and answers there (1M: L 64, recall 0.953), then copies it to the data disk for the latency and the replays
+  (`results/backends/spacev-n<N>`, per-stream answers in `backends/spacev-aker-<z>-n<N>`).
+- Orchestration: `/tmp/mx/run_cpu_p2.sh` (timed: T sweep, vary k = 1 / 5, QVCache), `run_cpu_p3.sh` (scaling builds, k = 100 and
+  scaling timed runs), `run_disk_p3.sh` (k = 100 answers and latency, T-sweep / vary-k / scaling replays). Pitfall found: never
+  SIGSTOP a DiskANN process (its AIO aborts on resume); the disk guard no longer pauses them.
 
 **11-29 morning (v8 runs; pgvector latency redone; agent, monitoring loop):**
 - **v8 figures regenerated** (`results/latest/`: headline, tsweep, varyk (new, `plot_varyk.py`), drift (replays pending), data,

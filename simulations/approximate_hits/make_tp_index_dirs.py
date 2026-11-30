@@ -5,7 +5,7 @@ after another); with the full sample (100K points) that takes about an hour per 
 count is unchanged (node_cache.json); which nodes are chosen comes from fewer sample searches. Every arm of a replay uses the same
 backend, so arms stay comparable.
 
-  python3 simulations/approximate_hits/make_tp_index_dirs.py [--n 5000]  -> <index dir>_tp5k next to each index
+  python3 simulations/approximate_hits/make_tp_index_dirs.py [--n 5000] [DIR ...]  -> <index dir>_tp5k next to each index
 """
 import os
 import argparse
@@ -21,8 +21,9 @@ INDEXES = [B / "spacev10m" / "diskann", B / "index_study" / "aker_tqa" / "index"
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=5000)
+    ap.add_argument("dirs", nargs="*", help="11-30: these index folders only (default: the workloads' indexes)")
     a = ap.parse_args()
-    for src in INDEXES:
+    for src in ([Path(x) for x in a.dirs] or INDEXES):
         dst = src.with_name(src.name + f"_tp{a.n // 1000}k")
         dst.mkdir(exist_ok=True)
         for f in src.iterdir():

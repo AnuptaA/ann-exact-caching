@@ -103,6 +103,13 @@ for _n in ("spacev-aker-0.99", "triviaqa-ip-0.6", "medrag-ip-100k"):
     _b = WORKLOADS[_n]
     WORKLOADS[f"{_n}@k100"] = Workload(f"{_n}@k100", f"{_b.title}, k = 100", _b.prep, stream=_b.stream, backend=f"{_n}-k100",
                                        budgets=_b.budgets, group="varyk")
+# 11-30, dataset scaling (latency / throughput): SPACEV prefixes of 1M-100M vectors (scale_prep.py / scale_big_prep.py), each with its
+# own DiskANN index (results/backends/spacev-n<N>/diskann, shared by both Zipf streams) and per-stream answers (scale_backend.py ->
+# results/backends/<workload>, as at 10M)
+for _z in ("0.6", "0.99"):
+    for _N in (1000000, 3000000, 30000000, 100000000):
+        _nm = f"spacev-aker-{_z}-n{_N}"
+        WORKLOADS[_nm] = Workload(_nm, f"SPACEV, Zipf {_z}, {_N / 1e6:g}M vectors", _nm, budgets=(0.01, 0.1), group="scale")
 
 
 def get(name):

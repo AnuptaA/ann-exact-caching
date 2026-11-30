@@ -69,7 +69,7 @@ def scale(auto):
         for z in ("0.6", "0.99"):
             for b in ("b0.1", "b0.01"):
                 w = f"spacev-aker-{z}-n{n}"
-                sets = [f"prep={RES}/online/{w}", f"backend_file={RES}/backends/spacev-n{n}/diskann.npz",
+                sets = [f"prep={RES}/online/{w}", f"backend_file={RES}/backends/{w}/diskann.npz",
                         f"timing_compose={RES}/timing_v6/{w}/backend_s50_lat.npy", f"core_pq_dir={RES}/backends/spacev-n{n}/diskann"]
                 out.append(line(f"{RES}/final_v8/spacev-aker-{z}/{b}/timed/ogreedy.json", f"{root}/{w}/{b}/timed",
                                 sets + (AUTO if auto else [])))

@@ -74,6 +74,17 @@ def main():
                     ex += [f"backend_file={RES}/backends/{w}-k100/diskann.npz", f"timing_compose={RES}/timing_v6/{w}-k100/backend_s50_lat.npy"]
                 lines += lines_for(f"{RES}/final/{w}/{b}/timed/ogreedy.json", w, float(b[1:]), f"{RES}/varyk_aker/k{k}/{w}/{b}",
                                    root=f"aker_v2_k{k}", extra=ex)
+    elif g == "scale":
+        # 11-30: dataset scaling, SPACEV Zipf 0.6 / 0.99 at 1% / 10% on the 1M-100M prefixes, each mode at its setting tuned on that
+        # prefix (aker_v2/<w>-n<N>), the 10M timed run's arguments with the prefix's prep, DiskANN answers and latency
+        for n in (100000000, 30000000, 3000000, 1000000):
+            for z in ("0.6", "0.99"):
+                for b in ("b0.1", "b0.01"):
+                    w = f"spacev-aker-{z}-n{n}"
+                    ex = [f"prep={RES}/online/{w}", f"backend_file={RES}/backends/{w}/diskann.npz",
+                          f"timing_compose={RES}/timing_v6/{w}/backend_s50_lat.npy"]
+                    lines += lines_for(f"{RES}/final/spacev-aker-{z}/{b}/timed/ogreedy.json", w, float(b[1:]), f"{RES}/scale_aker/{w}/{b}",
+                                       extra=ex)
     else:
         for w, st in DRIFT_CELLS:
             src = f"{RES}/drift_v5_timed/{w}/{st}/none_s0/ogreedy.json"
