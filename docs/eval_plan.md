@@ -3,7 +3,7 @@
 Living checklist of the experiments the paper needs, their status, and the decisions behind them. Update it when an experiment
 starts, finishes, or a decision changes. Details and history: `docs/approximate_cache_hits_context.md`.
 
-Last updated: 2026-11-29 17:30 UTC (pgvector latency and composed speedups, scaling to 100M, v8 ablations, replay changes).
+Last updated: 2026-11-30 14:50 UTC (all planned runs done: E, D2, P, scaling with QVCache, pgvector host MedRAG redone).
 
 ## Scope (decided)
 
@@ -75,6 +75,26 @@ cache serving live queries in front of the real backend, maintenance included) i
   recomputed in the host deployment (`pg_answers.py --ladder-from 1000`). Orchestrator: `/tmp/mx/run_late_stages5.sh`.
 - **pgvector replays (stage P):** host deployment all 20 cells; aker / pg25 only SPACEV. The disk-bound cells (TriviaQA, LAION,
   MedRAG in the 16 GB container: seconds per search) cannot be replayed with 20,000 requests; decision for Jialin.
+
+**11-30 (monitoring loop ends; every planned run done):**
+- **E, DiskANN steady-state throughput** (v8, last 10,000 requests per stream; `results/latest/throughput.png`, `_table.md`): ours
+  fastest in 14 of 15 cells (e.g. MedRAG 0.3% 5.76x vs 1.25x, LAION 10% 3.73x vs 1.47x, TriviaQA 0.99 10% 5.29x vs 2.98x, SPACEV 0.99
+  10% 2.44x vs 1.96x). The exception, TriviaQA 0.99 1%: QVCache 2.79x vs ours 2.62x (QVCache's hits rise from 52.6% early in the
+  stream to 64.5% late; ours 69.2%, but 7.2% of ours' requests are audits, full backend searches).
+- **D2, drift throughput per batch:** done for all four streams (`results/latest/drift.png` row 3); ours highest except right after
+  TriviaQA's shift. Whole-stream QPS, none / ours / Aker / Proximity+ / QVCache: SPACEV multishift 94.0 / 112.1 / 99.9 / 100.7 / 94.9;
+  TriviaQA 14.1 / 22.3 / 17.3 / 17.4 / 16.3; LAION 27.0 / 44.2 / 33.2 / 33.3 / 31.0; MedRAG 71.2 / 394.9 / 72.3 / 72.1 / 78.3.
+- **P, pgvector throughput** (one cache thread, 16 clients, 8 connections, last 10,000 requests; `throughput_pg_{aker,pg25,host}.png`):
+  16 GB container (SPACEV only): ours fastest in 6 / 8 (aker) and 7 / 8 (pg25), ties at Zipf 0.99 1%. Host (data in memory): ours
+  fastest in only 10 / 20: wherever it loses, its QPS equals 1,000 / (its mean cache-path ms), i.e. the replay's single cache thread is
+  the bottleneck (cache path 0.8 ms per request on SPACEV 10%, 8.9-10.1 ms on LAION / TriviaQA 10%, mostly serving a hit over all
+  cached vectors at ef2 512; pgvector alone does 170-1,190 QPS with 8 connections). Decision for Jialin: model a parallel cache (as
+  many cache workers as backend connections) and / or a cheaper serving search for large caches. Aker's 128 kB shared buffers cannot
+  serve 8 concurrent scans ("no unpinned buffers available"): the replay now retries such statements. MedRAG host was redone: its
+  first no-cache arm ran on a still-warming cache (the 196 GB barely fit), so a second no-cache arm at the end is the one used.
+- **pgvector host MedRAG latency redone in memory:** 8.4 ms (151 ms under memory pressure). Composed host speedups for MedRAG: ours
+  1.59-5.41x, Aker / Proximity+ 1.00-1.02x.
+- Paper: design.tex updated locally (no known-change hold; damage budget scaled with the spread of hits' recall), unpushed.
 
 **11-29 afternoon:**
 - **pgvector latency, all 18 cells** (`results/latest/pg_latency.md`, mean ms, aker / pg25 / host): SPACEV 0.99 15.7 / 11.7 / 6.6;
