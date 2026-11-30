@@ -18,6 +18,8 @@
 | SPACEV Zipf 0.99, cache 1% | 1M | QVCache | 22.2 | 0.911 |
 | SPACEV Zipf 0.99, cache 1% | 3M | QVCache | 35.8 | 0.910 |
 | SPACEV Zipf 0.99, cache 1% | 10M | QVCache | 42.9 | 0.881 |
+| SPACEV Zipf 0.99, cache 1% | 30M | QVCache | 43.9 | 0.954 |
+| SPACEV Zipf 0.99, cache 1% | 100M | QVCache | 43.9 | 0.975 |
 | SPACEV Zipf 0.99, cache 10% | 1M | Ours | 59.2 | 0.917 |
 | SPACEV Zipf 0.99, cache 10% | 3M | Ours | 62.6 | 0.913 |
 | SPACEV Zipf 0.99, cache 10% | 10M | Ours | 64.9 | 0.913 |
@@ -36,6 +38,8 @@
 | SPACEV Zipf 0.99, cache 10% | 1M | QVCache | 43.9 | 0.665 |
 | SPACEV Zipf 0.99, cache 10% | 3M | QVCache | 43.9 | 0.963 |
 | SPACEV Zipf 0.99, cache 10% | 10M | QVCache | 43.9 | 0.982 |
+| SPACEV Zipf 0.99, cache 10% | 30M | QVCache | 43.9 | 0.981 |
+| SPACEV Zipf 0.99, cache 10% | 100M | QVCache | 43.9 | 0.975 |
 | SPACEV Zipf 0.6, cache 1% | 1M | Ours | 9.3 | 0.921 |
 | SPACEV Zipf 0.6, cache 1% | 3M | Ours | 13.3 | 0.921 |
 | SPACEV Zipf 0.6, cache 1% | 10M | Ours | 19.8 | 0.917 |
@@ -54,6 +58,8 @@
 | SPACEV Zipf 0.6, cache 1% | 1M | QVCache | 0.9 | 0.903 |
 | SPACEV Zipf 0.6, cache 1% | 3M | QVCache | 2.3 | 0.883 |
 | SPACEV Zipf 0.6, cache 1% | 10M | QVCache | 5.7 | 0.901 |
+| SPACEV Zipf 0.6, cache 1% | 30M | QVCache | 13.0 | 0.873 |
+| SPACEV Zipf 0.6, cache 1% | 100M | QVCache | 15.5 | 0.913 |
 | SPACEV Zipf 0.6, cache 10% | 1M | Ours | 22.6 | 0.924 |
 | SPACEV Zipf 0.6, cache 10% | 3M | Ours | 32.6 | 0.919 |
 | SPACEV Zipf 0.6, cache 10% | 10M | Ours | 44.2 | 0.915 |
@@ -72,3 +78,5 @@
 | SPACEV Zipf 0.6, cache 10% | 1M | QVCache | 6.0 | 0.878 |
 | SPACEV Zipf 0.6, cache 10% | 3M | QVCache | 13.5 | 0.878 |
 | SPACEV Zipf 0.6, cache 10% | 10M | QVCache | 15.5 | 0.914 |
+| SPACEV Zipf 0.6, cache 10% | 30M | QVCache | 15.5 | 0.915 |
+| SPACEV Zipf 0.6, cache 10% | 100M | QVCache | 15.5 | 0.913 |
