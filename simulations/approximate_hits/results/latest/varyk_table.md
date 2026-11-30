@@ -15,6 +15,7 @@
 | SPACEV, Zipf 0.99, 1% | 1 | QVCache | 43.8 | 0.970 |
 | SPACEV, Zipf 0.99, 1% | 5 | QVCache | 43.9 | 0.921 |
 | SPACEV, Zipf 0.99, 1% | 10 | QVCache | 42.9 | 0.881 |
+| SPACEV, Zipf 0.99, 1% | 100 | QVCache | 22.8 | 0.868 |
 | TriviaQA, Zipf 0.6, 1% | 1 | Ours | 37.3 | 0.917 |
 | TriviaQA, Zipf 0.6, 1% | 5 | Ours | 31.9 | 0.914 |
 | TriviaQA, Zipf 0.6, 1% | 10 | Ours | 26.1 | 0.916 |
@@ -30,6 +31,7 @@
 | TriviaQA, Zipf 0.6, 1% | 1 | QVCache | 27.4 | 0.945 |
 | TriviaQA, Zipf 0.6, 1% | 5 | QVCache | 17.8 | 0.871 |
 | TriviaQA, Zipf 0.6, 1% | 10 | QVCache | 10.0 | 0.899 |
+| TriviaQA, Zipf 0.6, 1% | 100 | QVCache | 1.2 | 0.901 |
 | MedRAG-Zipf 100K, 0.1% | 1 | Ours | 95.6 | 0.919 |
 | MedRAG-Zipf 100K, 0.1% | 5 | Ours | 87.4 | 0.914 |
 | MedRAG-Zipf 100K, 0.1% | 10 | Ours | 78.2 | 0.915 |
@@ -45,3 +47,4 @@
 | MedRAG-Zipf 100K, 0.1% | 1 | QVCache | 18.7 | 0.982 |
 | MedRAG-Zipf 100K, 0.1% | 5 | QVCache | 18.7 | 0.938 |
 | MedRAG-Zipf 100K, 0.1% | 10 | QVCache | 14.7 | 0.910 |
+| MedRAG-Zipf 100K, 0.1% | 100 | QVCache | 0.0 | 0.915 |
