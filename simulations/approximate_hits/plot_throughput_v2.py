@@ -37,9 +37,11 @@ def main():
     data = {}
     for f in glob.glob(str(RES / "throughput" / f"replay_{a.tag}_*_b*.json")):
         name = Path(f).stem[len(f"replay_{a.tag}_"):]
-        if "_coldcache" in name or "_contaminated" in name:
-            continue
         w, b = name.rsplit("_b", 1)
+        try:                                 # 11-30: skip kept-aside first attempts (_coldcache, _nonefirst, ...)
+            float(b)
+        except ValueError:
+            continue
         arms = {x["arm"]: x for x in json.loads(Path(f).read_text())}
         data.setdefault(w, {})[float(b)] = arms
     # 11-30: pgvector tags with every workload (pg_host) get all six panels; SPACEV-only tags (pg, pg_aker, pg_pg25) two
