@@ -15,6 +15,7 @@ every arm. Needs a quiet machine.
   PYTHONPATH=. .venv-ann/bin/python simulations/approximate_hits/throughput_replay.py --workload tripclick-ip \
       --arm none --arm ours=<run.json> --arm aker=<run.json> --clients 16 --n 20000
 """
+import os
 import sys
 import json
 import time
@@ -121,6 +122,22 @@ def pg_worker(info, qfile, jobs, done):
     c.execute("SET enable_seqscan = off")
     c.execute("SET max_parallel_workers_per_gather = 0")
     table, cur_ef, rng = info["table"], None, np.random.default_rng()
+    retries = [0]
+
+    def run(sql, params):
+        """11-30: with shared_buffers 128 kB (16 buffers: the Aker paper's setting) 8 concurrent scans can pin them all, and PostgreSQL
+        then fails a statement with 'no unpinned buffers available'; retry it after 2 ms (counted, reported every 100)"""
+        while True:
+            try:
+                return c.execute(sql, params, prepare=True).fetchall()
+            except psycopg.errors.InternalError_ as e:
+                if "no unpinned buffers" not in str(e):
+                    raise
+                retries[0] += 1
+                if retries[0] % 100 == 1:
+                    print(f"pg worker {os.getpid()}: {retries[0]} statements retried (no unpinned buffers)", file=sys.stderr, flush=True)
+                time.sleep(0.002)
+
     done.put(("ready", 0, 0.0))
     while True:
         job = jobs.get()
@@ -128,8 +145,7 @@ def pg_worker(info, qfile, jobs, done):
             return
         i, qi, k = job
         if i == -3:
-            c.execute(f"SELECT embedding FROM {table} WHERE id = ANY(%s)", (rng.integers(0, info["n_db"], size=int(qi)).tolist(),),
-                      prepare=True).fetchall()
+            run(f"SELECT embedding FROM {table} WHERE id = ANY(%s)", (rng.integers(0, info["n_db"], size=int(qi)).tolist(),))
             done.put(("bg", i, time.perf_counter()))
             continue
         ef = max(int(info["ef"]), int(k))
@@ -137,7 +153,7 @@ def pg_worker(info, qfile, jobs, done):
             c.execute(f"SET hnsw.ef_search = {ef}")
             cur_ef = ef
         v = "[" + ",".join("%.9g" % x for x in np.asarray(q[qi], np.float32).tolist()) + "]"
-        c.execute(f"SELECT id FROM {table} ORDER BY embedding <-> %s::vector LIMIT {int(k)}", (v,), prepare=True).fetchall()
+        run(f"SELECT id FROM {table} ORDER BY embedding <-> %s::vector LIMIT {int(k)}", (v,))
         done.put(("bg" if i < -1 else "done", i, time.perf_counter()))
 
 

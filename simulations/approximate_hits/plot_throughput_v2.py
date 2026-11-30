@@ -34,15 +34,19 @@ def main():
                     "written to throughput_pg.png / throughput_pg_table.md")
     a = ap.parse_args()
     pg = a.backend_name == "pgvector"
-    panels = PANELS[:2] if pg else PANELS
-    stem = "throughput_pg" if pg else "throughput"
     data = {}
     for f in glob.glob(str(RES / "throughput" / f"replay_{a.tag}_*_b*.json")):
         name = Path(f).stem[len(f"replay_{a.tag}_"):]
+        if "_coldcache" in name or "_contaminated" in name:
+            continue
         w, b = name.rsplit("_b", 1)
         arms = {x["arm"]: x for x in json.loads(Path(f).read_text())}
         data.setdefault(w, {})[float(b)] = arms
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4.6), squeeze=False) if pg else plt.subplots(2, 3, figsize=(15, 8.4), squeeze=False)
+    # 11-30: pgvector tags with every workload (pg_host) get all six panels; SPACEV-only tags (pg, pg_aker, pg_pg25) two
+    panels = PANELS[:2] if (pg and set(data) <= {w for _, w in PANELS[:2]}) else PANELS
+    stem = ("throughput_pg" if a.tag == "pg" else f"throughput_{a.tag}") if pg else "throughput"
+    two = len(panels) == 2
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4.6), squeeze=False) if two else plt.subplots(2, 3, figsize=(15, 8.4), squeeze=False)
     ncol = axes.shape[1]
     lines = [f"| cell | {a.backend_name} QPS | arm | QPS | speedup | hit % | audits / query | re-reads / query | p99 ms |", "|" + "---|" * 9]
     for i, (title, w) in enumerate(panels):
@@ -77,14 +81,16 @@ def main():
             if ll not in l:
                 h.append(hh)
                 l.append(ll)
-    fig.legend(h, l, loc="lower center", ncol=3 if pg else 4, fontsize=8.5, frameon=False)
+    fig.legend(h, l, loc="lower center", ncol=3 if two else 4, fontsize=8.5, frameon=False)
+    ns = sorted({x["n"] for dw in data.values() for arms in dw.values() for x in arms.values()}) or [0]
+    nq = f"{ns[0]:,}" if len(ns) == 1 else f"{ns[0]:,}-{ns[-1]:,}"
     if pg:
-        fig.suptitle("Closed-loop throughput in front of pgvector (HNSW; 16 GB container, 128 kB shared buffers as in the Aker paper; "
-                     "16 clients, 8 connections),\nspeedup over pgvector alone; last 20,000 queries of each stream", fontsize=9, y=0.995)
-        fig.tight_layout(rect=(0, 0.12, 1, 0.92))
+        dep = {"pg": "16 GB container, 128 kB shared buffers (Aker's setting), v7", "pg_aker": "16 GB container, 128 kB shared buffers (Aker's setting)",
+               "pg_pg25": "16 GB container, 4 GB shared buffers", "pg_host": "no memory limit, 92 GB shared buffers, data in memory"}.get(a.tag, a.tag)
+        fig.suptitle(f"Closed-loop throughput in front of pgvector (HNSW; {dep}; 16 clients, 8 connections; ONE cache thread),\n"
+                     f"speedup over pgvector alone; last {nq} requests of each stream", fontsize=9, y=0.995)
+        fig.tight_layout(rect=(0, 0.12, 1, 0.92) if two else (0, 0.06, 1, 0.95))
     else:
-        ns = sorted({x["n"] for dw in data.values() for arms in dw.values() for x in arms.values()})
-        nq = f"{ns[0]:,}" if len(ns) == 1 else f"{ns[0]:,}-{ns[-1]:,}"
         fig.suptitle(f"Closed-loop throughput (16 clients, 8 DiskANN processes; data on an EBS volume), speedup over DiskANN alone; "
                      f"replays of the timed runs ({a.tag}: {nq} requests per arm)", fontsize=9.5, y=0.995)
         fig.tight_layout(rect=(0, 0.06, 1, 0.97))
