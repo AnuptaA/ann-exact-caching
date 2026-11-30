@@ -83,8 +83,10 @@ def main():
                      "16 clients, 8 connections),\nspeedup over pgvector alone; last 20,000 queries of each stream", fontsize=9, y=0.995)
         fig.tight_layout(rect=(0, 0.12, 1, 0.92))
     else:
-        fig.suptitle(f"Closed-loop throughput (16 clients, 8 DiskANN processes on SSD), speedup over DiskANN alone; replays of the timed "
-                     f"runs ({a.tag}: 20,000 queries per arm, first version)", fontsize=9.5, y=0.995)
+        ns = sorted({x["n"] for dw in data.values() for arms in dw.values() for x in arms.values()})
+        nq = f"{ns[0]:,}" if len(ns) == 1 else f"{ns[0]:,}-{ns[-1]:,}"
+        fig.suptitle(f"Closed-loop throughput (16 clients, 8 DiskANN processes; data on an EBS volume), speedup over DiskANN alone; "
+                     f"replays of the timed runs ({a.tag}: {nq} requests per arm)", fontsize=9.5, y=0.995)
         fig.tight_layout(rect=(0, 0.06, 1, 0.97))
     out = RES / "latest" / f"{stem}.png"
     fig.savefig(out, dpi=120)
