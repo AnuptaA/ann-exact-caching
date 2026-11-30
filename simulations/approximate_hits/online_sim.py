@@ -740,6 +740,11 @@ class Sim:
                                              np.ones(len(score)), a.f * self.M, self.k, self.T)
         self.cache.replace(entries)
         self.cache.set_p_to_fill()
+        if getattr(a, "core_ef2_auto", 0) and getattr(self.cache, "ef2", 0):
+            # 11-30: the serving search list is chosen before any label is computed, so every calibration label describes the
+            # answers the cache will actually serve
+            self.ef2_max = int(self.cache.ef2)
+            self.tune_ef2(np.unique(np.asarray(fit)), a.warmup)
         X, nf = self.cache.features(fit)
         y_fit = self.y(fit, nf)
         self.model = fit_logistic(X, y_fit)
@@ -772,6 +777,44 @@ class Sim:
 
     # -- warm-up product (shared by timing runs of the same cell, doc 9ad) -------
 
+    EF2_LADDER = (16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048)
+
+    def tune_ef2(self, qidx, t, apply=True):
+        """11-30 automatic serving search list (--core-ef2-auto R): the smallest ef2 on EF2_LADDER (>= k, <= the configured --core-ef2)
+        whose stage-2 answers share at least R of their k results with the exact top-k over the cached vectors, averaged over up to
+        --core-ef2-auto-n of the given requests. No workload knob: R is a property of the serving search, not of the workload.
+        Returns the choice; apply=False leaves cache.ef2 as it is (the caller applies it later)."""
+        a, cache = self.a, self.cache
+        if not hasattr(self, "rng_ef2"):          # its own random stream: the run's other draws stay as without --core-ef2-auto
+            self.rng_ef2 = np.random.default_rng(1_000_003 + int(getattr(a, "seed", 0) or 0))
+        qs = np.asarray(qidx)
+        if len(qs) > a.core_ef2_auto_n:
+            qs = self.rng_ef2.choice(qs, a.core_ef2_auto_n, replace=False)
+        if len(qs) == 0 or cache.n_cached() < self.k:
+            return None
+        import time as _t
+        t0 = _t.perf_counter()
+        xs = [np.ascontiguousarray(np.asarray(self.D["q"][q], np.float32)) for q in qs]
+        exact = [set(np.asarray(cache.core.serve(x, 0)).tolist()) for x in xs]
+        top = getattr(self, "ef2_max", int(cache.ef2) or 512)
+        ladder = [e for e in self.EF2_LADDER if self.k <= e <= top] or [top]
+        if ladder[-1] != top:
+            ladder.append(top)
+        chosen, ov = ladder[-1], None
+        for e in ladder:
+            o = float(np.mean([len(set(np.asarray(cache.core.serve(x, e)).tolist()) & ex) / max(1, len(ex)) for x, ex in zip(xs, exact)]))
+            if o >= a.core_ef2_auto:
+                chosen, ov = e, o
+                break
+            ov = o
+        old = int(cache.ef2)
+        if apply:
+            cache.ef2 = int(chosen)
+        self.events.append({"t": int(t), "event": "ef2_auto", "ef2": int(chosen), "previous": old, "overlap": ov, "n": int(len(qs)),
+                            "cached": int(cache.n_cached()), "s": round(_t.perf_counter() - t0, 2)})
+        logger.info(f"ef2 auto at {t}: {old} -> {chosen} (overlap {ov:.4f} over {len(qs)} requests, {cache.n_cached()} cached vectors)")
+        return int(chosen)
+
     WARM_KEYS = ("budget", "seed", "warmup", "stream", "target", "delta", "k", "f", "R", "bits", "warm_split",
                  "oracle_score", "backend_file", "backend_target", "shell_scope", "shell_balls", "max_ball_k",
                  "start", "label", "audit_rate", "cal_span")
@@ -791,6 +834,8 @@ class Sim:
         calibration set and random state, without the greedy selection (minutes at 10%)."""
         if prod["key"] != self.warm_key():
             raise ValueError("warm-up product made with other options")
+        if getattr(self.a, "core_ef2_auto", 0):
+            raise ValueError("--core-ef2-auto tunes the serving search list inside warmup(): warm-up products are not used")
         self.cache.replace(prod["entries"])
         self.cache.set_p_to_fill()
         mp = prod["params"]
@@ -2256,6 +2301,12 @@ class Sim:
         for s in range(a.warmup, len(self.stream), a.batch):
             qb = self.stream[s:s + a.batch]
             t = s + len(qb)
+            nxt = getattr(self, "_ef2_next", None)
+            if nxt is not None:         # 11-30 auto ef2: a choice measured on an earlier batch takes effect one batch later
+                self._ef2_next = None
+                if nxt != int(self.cache.ef2):
+                    self.events.append({"t": int(s), "event": "ef2_set", "ef2": int(nxt), "previous": int(self.cache.ef2)})
+                    self.cache.ef2 = int(nxt)
             import time as _t
             _u0, _uc0 = _t.perf_counter(), _t.process_time()
             n_ev = self.apply_events(s)
@@ -2281,6 +2332,12 @@ class Sim:
             # and drift tests stay per batch. Default: once per batch.
             # policy updates (LRU / ogreedy admission and eviction) every UE requests of the batch
             # (--update-every; default once per batch); lookups one request at a time when timed
+            ev2 = getattr(a, "core_ef2_auto_every", 0)
+            if getattr(a, "core_ef2_auto", 0) and ev2 and getattr(self, "ef2_max", 0) and s > a.warmup \
+                    and ((s - a.warmup) // a.batch) % ev2 == 0:
+                # 11-30: measured on this batch's requests against the cache they meet (as a background tuner sampling live requests
+                # would; the previous batch's misses are already admitted, which would flatter the graph), applied from the next batch
+                self._ef2_next = self.tune_ef2(np.unique(np.asarray(qb)), s, apply=False)
             UE = getattr(a, "update_every", 0) or len(qb)
             timed = self.timing is not None
             UL = 1 if timed else UE
@@ -2860,6 +2917,13 @@ def make_parser():
     ap.add_argument("--core-ef1", type=int, default=0,
                     help="--cache-impl core: stage-1 search list over the cached vectors (0: exact scan, headline)")
     ap.add_argument("--core-ef2", type=int, default=0, help="--cache-impl core: stage-2 (served points) search list")
+    ap.add_argument("--core-ef2-auto", type=float, default=0.0,
+                    help="11-30 automatic stage-2 search list: with --core-ef2 > 0, the smallest ef2 on a ladder (16 ... --core-ef2) whose "
+                         "answers overlap the exact top-k over the cached vectors on at least this share of results (e.g. 0.99), "
+                         "measured on --core-ef2-auto-n requests: in the warm-up before any label is computed, then every "
+                         "--core-ef2-auto-every batches on the last batch's requests (0 = off)")
+    ap.add_argument("--core-ef2-auto-n", type=int, default=200)
+    ap.add_argument("--core-ef2-auto-every", type=int, default=10, help="batches between re-tunings (0: the warm-up only)")
     ap.add_argument("--core-ball-mode", choices=["fit", "fit-m", "near", "near-scan"], default="fit",
                     help="--cache-impl core (doc 9ai): fit = best-fitting balls over every entry; fit-m = best fit among "
                          "the --core-ball-m nearest centers; near = the nearest centers (3 for the score, the shell scope "

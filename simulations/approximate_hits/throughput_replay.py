@@ -11,6 +11,8 @@ a hit and how long the cache path took (dt_ms). This script replays those reques
 Reports completed requests per second (QPS) and the latency (issue to completion) percentiles. "none" = no cache
 (every request goes straight to the backend, cache time 0). Same backend processes and node-cache setting for
 every arm. Needs a quiet machine.
+11-30 --cache-workers W: W cache processes instead of the one cache thread (a cache serving requests in parallel; the same W for
+every arm); each result reports the cache's busy time (cache_cpu_s) and its utilization (cache_util = busy / (W x wall)).
 
   PYTHONPATH=. .venv-ann/bin/python simulations/approximate_hits/throughput_replay.py --workload tripclick-ip \
       --arm none --arm ours=<run.json> --arm aker=<run.json> --clients 16 --n 20000
@@ -184,6 +186,91 @@ def spin(seconds):
         pass
 
 
+def cache_worker(creq, jobs, done):
+    """11-30 --cache-workers W: one of W cache processes (Jialin's choice (a): a parallel cache, as many workers as backend
+    processes). Takes requests (index, query id, cache-path seconds, hit, audited, vectors to re-read, k of a miss) from creq,
+    spends the measured cache-path time (busy wait), finishes a hit here and hands a miss to the backend queue; audits and vector
+    re-reads are queued as background work, as in the single-thread model. Started with the backend processes (before any queue is
+    used), so one set serves every arm."""
+    while True:
+        job = creq.get()
+        if job is None:
+            return
+        i, qi, d, h, au, m, k_miss = job
+        if d > 0:
+            spin(d)
+        if h:
+            done.put(("done", i, time.perf_counter()))
+            if au:
+                jobs.put((-2 - i, qi, 10))
+        else:
+            jobs.put((i, qi, k_miss))
+        for c0 in range(0, m, 64):
+            jobs.put((-3, min(64, m - c0), 0))
+
+
+def run_arm_workers(name, hit, dt, qids, clients, jobs, done, creq, W, audit=None, k_miss=10, fetch=None, per_batch=0):
+    """run_arm with W cache processes instead of the main process as the one cache thread: the main process only keeps at most
+    `clients` requests in the system (waiting for a cache process, in one, or at the backend); a request's latency includes its wait
+    for a free cache process. W = 1 is the single-thread model with two extra queue hops per request."""
+    n = len(qids)
+    au = np.zeros(n, bool) if audit is None else (np.asarray(audit, bool) & np.asarray(hit, bool))
+    fe = np.zeros(n, np.int64) if fetch is None else np.asarray(fetch, np.int64)
+    n_bg = int(au.sum()) + int(np.sum((fe + 63) // 64))
+    issue = np.zeros(n)
+    finish = np.zeros(n)
+    inflight = ndone = bg_done = 0
+
+    def drain(block):
+        nonlocal inflight, ndone, bg_done
+        try:
+            kind, i, t = done.get(block=True, timeout=60) if block else done.get_nowait()
+        except Exception:
+            return False
+        if kind == "bg":
+            bg_done += 1
+            return True
+        finish[i] = t
+        inflight -= 1
+        ndone += 1
+        return True
+
+    t0 = time.perf_counter()
+    for i in range(n):
+        while inflight >= clients:
+            drain(True)
+        while drain(False):
+            pass
+        issue[i] = time.perf_counter()
+        creq.put((i, int(qids[i]), float(dt[i]), bool(hit[i]), bool(au[i]), int(fe[i]), int(k_miss)))
+        inflight += 1
+    while ndone < n or bg_done < n_bg:
+        drain(True)
+    wall = time.perf_counter() - t0
+    r = _arm_stats(name, hit, issue, finish, t0, wall, n, clients, audit, k_miss, fetch, per_batch)
+    r.update(cache_workers=W, cache_cpu_s=float(np.sum(dt)), cache_util=float(np.sum(dt)) / (W * wall))
+    return r
+
+
+def _arm_stats(name, hit, issue, finish, t0, wall, n, clients, audit, k_miss, fetch, per_batch):
+    lat = (finish - issue) * 1e3
+    extra = {}
+    if per_batch:
+        # throughput of each batch: requests of the batch / time between the completion of the previous and the batch's last
+        # request (completion order sorted; the closed loop finishes requests nearly in order)
+        fs = np.sort(finish - t0)
+        edges = np.arange(per_batch, n + 1, per_batch) - 1
+        ends = fs[edges]
+        starts = np.r_[0.0, ends[:-1]]
+        extra = {"batch_qps": (per_batch / np.maximum(ends - starts, 1e-9)).tolist(),
+                 "batch_mean_ms": [float(lat[b:b + per_batch].mean()) for b in range(0, len(edges) * per_batch, per_batch)]}
+    return {**extra, "arm": name, "n": n, "wall_s": wall, "qps": n / wall, "hit_rate": float(np.mean(hit)),
+            "audits": int(audit.sum()) if audit is not None else 0, "k_miss": k_miss,
+            "vector_rereads": int(fetch.sum()) if fetch is not None else 0,
+            "mean_ms": float(lat.mean()), "p50_ms": float(np.percentile(lat, 50)), "p90_ms": float(np.percentile(lat, 90)),
+            "p99_ms": float(np.percentile(lat, 99)), "clients": clients}
+
+
 def run_arm(name, hit, dt, qids, clients, jobs, done, audit=None, k_miss=10, fetch=None, per_batch=0):
     """audit (doc 9as, I/O-complete): requests whose hit is audited; each audit is a real backend search issued as
     background work (it occupies a backend process but no client waits for it). Misses search with k_miss results
@@ -236,22 +323,7 @@ def run_arm(name, hit, dt, qids, clients, jobs, done, audit=None, k_miss=10, fet
     while inflight > 0 or bg_out > 0:
         drain(True)
     wall = time.perf_counter() - t0
-    lat = (finish - issue) * 1e3
-    extra = {}
-    if per_batch:
-        # throughput of each batch: requests of the batch / time between the completion of the previous and the batch's last
-        # request (completion order sorted; the closed loop finishes requests nearly in order)
-        fs = np.sort(finish - t0)
-        edges = np.arange(per_batch, n + 1, per_batch) - 1
-        ends = fs[edges]
-        starts = np.r_[0.0, ends[:-1]]
-        extra = {"batch_qps": (per_batch / np.maximum(ends - starts, 1e-9)).tolist(),
-                 "batch_mean_ms": [float(lat[b:b + per_batch].mean()) for b in range(0, len(edges) * per_batch, per_batch)]}
-    return {**extra, "arm": name, "n": n, "wall_s": wall, "qps": n / wall, "hit_rate": float(np.mean(hit)),
-            "audits": int(audit.sum()) if audit is not None else 0, "k_miss": k_miss,
-            "vector_rereads": int(fetch.sum()) if fetch is not None else 0,
-            "mean_ms": float(lat.mean()), "p50_ms": float(np.percentile(lat, 50)), "p90_ms": float(np.percentile(lat, 90)),
-            "p99_ms": float(np.percentile(lat, 99)), "clients": clients}
+    return _arm_stats(name, hit, issue, finish, t0, wall, n, clients, audit, k_miss, fetch, per_batch)
 
 
 def main():
@@ -294,6 +366,10 @@ def main():
     ap.add_argument("--pg-prewarm", action="store_true",
                     help="11-29: before the backend processes start, load the table's HNSW index into shared buffers and read the "
                          "table into the OS page cache (pg_prewarm), as pg_latency.py --prewarm --prewarm-heap (the host deployment)")
+    ap.add_argument("--cache-workers", type=int, default=0,
+                    help="11-30: W >= 1 cache processes serve the cache path in parallel (each request's measured time, a hit finishes "
+                         "there, a miss goes to the backend); the same W for every arm. 0 (default): the main process is the one cache "
+                         "thread (the model of every replay before 11-30)")
     a = ap.parse_args()
     w = get(a.workload)
     if a.backend == "pgvector":
@@ -355,7 +431,14 @@ def main():
         p.start()
     for _ in procs:
         done.get(timeout=3600)
-    logger.info(f"{w.name}: {a.backend_procs} backend processes ready; L {info['L']} beam {info['W']}; {n} requests")
+    creq, cprocs = None, []
+    if a.cache_workers > 0:
+        creq = ctx.Queue()
+        cprocs = [ctx.Process(target=cache_worker, args=(creq, jobs, done), daemon=True) for _ in range(a.cache_workers)]
+        for p in cprocs:
+            p.start()
+    logger.info(f"{w.name}: {a.backend_procs} backend processes ready; L {info['L']} beam {info['W']}; {n} requests; "
+                f"{a.cache_workers or 'one (main process)'} cache worker(s)")
     import os
     flag = os.environ.get("QUIET_FLAG")      # doc 9at: the arms need a quiet machine (quiet_tp.sh pauses other jobs once set)
     if flag:
@@ -411,17 +494,25 @@ def main():
                 fe = (np.zeros(n, np.int64) if fe is None else fe)
                 fe[:len(ff)] += ff
             io0 = disk.read()
-            r = run_arm(name, hit, dt, qids, c, jobs, done, audit=aud, k_miss=km, fetch=fe, per_batch=a.per_batch)
+            if a.cache_workers > 0:
+                r = run_arm_workers(name, hit, dt, qids, c, jobs, done, creq, a.cache_workers, audit=aud, k_miss=km, fetch=fe,
+                                    per_batch=a.per_batch)
+            else:
+                r = run_arm(name, hit, dt, qids, c, jobs, done, audit=aud, k_miss=km, fetch=fe, per_batch=a.per_batch)
+                r.update(cache_workers=0, cache_cpu_s=float(np.sum(dt)), cache_util=float(np.sum(dt)) / r["wall_s"])
             r["io"] = disk.delta(io0)
             r["nodes"] = info["nodes"]
             r["backend"] = a.backend
             out.append(r)
             logger.info(f"clients {c:3d} {name:12s} hit {100 * r['hit_rate']:5.1f}% audits {r['audits']} rereads {r['vector_rereads']} k {km}  {r['qps']:7.1f} QPS  "
-                        f"mean {r['mean_ms']:.1f} ms  p50 {r['p50_ms']:.1f}  p99 {r['p99_ms']:.1f}  disk {r['io']}")
+                        f"mean {r['mean_ms']:.1f} ms  p50 {r['p50_ms']:.1f}  p99 {r['p99_ms']:.1f}  cache util {r['cache_util']:.2f} "
+                        f"(W {r['cache_workers']})  disk {r['io']}")
             if r["io"] and r["io"]["device_gb"] > 0.05 and r["io"]["backend_share"] is not None and r["io"]["backend_share"] < 0.9:
                 logger.warning(f"{name}: other processes read {100 * (1 - r['io']['backend_share']):.0f}% of the disk's bytes during the arm")
     if flag:
         Path(flag).unlink(missing_ok=True)
+    for _ in cprocs:
+        creq.put(None)
     for _ in procs:
         jobs.put(None)
     path = Path(a.out or RES / "throughput" / f"replay_{w.name}.json")

@@ -66,9 +66,9 @@ def merge(timed_f, fetch_f, out_f):
     return True
 
 
-def final_cell(w, b):
-    d = RES / "qvcache_det" / w / f"b{b}"
-    fin = json.loads((d / "final.json").read_text())
+def final_cell(w, b, target=0.9, root="qvcache_det"):
+    d = RES / root / w / f"b{b}"
+    fin = json.loads((d / ("final.json" if abs(target - 0.9) < 1e-9 else f"final_T{target:g}.json")).read_text())
     tag = fin["setting"]
     timed, full = d / "runs" / f"timed_{tag}.json", d / "runs" / f"full_{tag}.json"
     if not timed.exists():
@@ -90,9 +90,15 @@ def drift_cell(w, st):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--target", type=float, default=0.9, help="11-30, T sweep: the setting chosen for this target (final_T<T>.json)")
+    ap.add_argument("--cells", nargs="*", default=None, help="11-30: only these w:b cells (default: the final cells and drift streams)")
+    ap.add_argument("--root", default="qvcache_det", help="11-30: the cells' folder (vary k: qvcache_det_k<k>)")
     a = ap.parse_args()
     with ThreadPoolExecutor(a.workers) as ex:
-        fs = [ex.submit(final_cell, w, b) for w, b in FINAL] + [ex.submit(drift_cell, w, st) for w, st in DRIFT]
+        if a.cells is not None:
+            fs = [ex.submit(final_cell, *c.split(":"), a.target, a.root) for c in a.cells]
+        else:
+            fs = [ex.submit(final_cell, w, b) for w, b in FINAL] + [ex.submit(drift_cell, w, st) for w, st in DRIFT]
         for f in fs:
             f.result()
 

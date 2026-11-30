@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""DiskANN backends for the dataset-scaling points (11-30, Jialin: latency and throughput for scaling too). The scaling preps
+(scale_prep.py / scale_big_prep.py: results/online/spacev-aker-<z>-n<N>) take the first N vectors of SPACEV1B (our 10M base is its
+first 10M); each size gets the index and the backend procedure of the 10M point (results/backends/spacev10m, eval_real_backend.py):
+
+  build    diskannpy disk index over the prefix, R 64, L 100, in-memory PQ of 32 x N / 1e9 GB (34 bytes per vector at 10M),
+           written to --index-dir (build on /dev/shm, then copy to the data disk in a quiet window: no disk traffic during a replay)
+  answers  the smallest search list (GRIDS of eval_real_backend.py, beam 32 as at 10M) whose recall@10 over 5,000 sampled queries
+           reaches 0.95, then every query's answer (20 ids) at that list and its 500-deep list at max(L, 500), as at 10M
+           -> results/backends/spacev-n<N>/{diskann.json, diskann.npz} (both Zipf streams share the queries and the index)
+  latency  single-thread DiskANN latency at that list, every 50th request after each stream's warm-up, 10 ms gap, the SPACEV base
+           node cache (12k nodes), on the index on the data disk -> results/timing_v6/spacev-aker-<z>-n<N>/backend_s50_lat.npy
+
+  PYTHONPATH=. .venv-ann/bin/python simulations/approximate_hits/scale_backend.py build --n 30000000 --index-dir /dev/shm/spacev-n30000000
+"""
+import sys
+import json
+import time
+import argparse
+import logging
+from pathlib import Path
+
+sys.path.append(str(Path(__file__).parent.parent.parent))
+import numpy as np
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%H:%M:%S")
+logger = logging.getLogger(__name__)
+RES = Path("simulations/approximate_hits/results")
+GRID = [10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 160, 200, 256, 320, 400, 512, 640, 800, 1000]
+BIG = Path("datasets/aker/spacev1b/spacev-100m-f32.npy")
+
+
+def base(n):
+    """the first n vectors of SPACEV1B as int8 (the values are integers)"""
+    if n <= 10_000_000:
+        from simulations.approximate_hits.run_e2e_oracle_trace import load_base
+        return np.ascontiguousarray(load_base("spacev-aker-0.6")[:n])
+    src = np.load(BIG, mmap_mode="r")
+    out = np.empty((n, src.shape[1]), np.int8)
+    for c0 in range(0, n, 5_000_000):
+        out[c0:c0 + 5_000_000] = src[c0:min(n, c0 + 5_000_000)]
+        logger.info(f"base {min(n, c0 + 5_000_000)} / {n}")
+    return out
+
+
+def recall(truth, ids, k):
+    return float(np.mean([np.intersect1d(t[:k], a[:k]).size / k for t, a in zip(truth, ids)]))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("phase", choices=["build", "answers", "latency"])
+    ap.add_argument("--n", type=int, required=True)
+    ap.add_argument("--index-dir", required=True)
+    ap.add_argument("--threads", type=int, default=32)
+    ap.add_argument("--beam", type=int, default=32)
+    ap.add_argument("--target", type=float, default=0.95)
+    ap.add_argument("--nodes", type=int, default=None, help="base node cache for the latency (default: SPACEV's, node_cache.json)")
+    a = ap.parse_args()
+    out = RES / "backends" / f"spacev-n{a.n}"
+    out.mkdir(parents=True, exist_ok=True)
+    preps = [RES / "online" / f"spacev-aker-{z}-n{a.n}" for z in ("0.6", "0.99")]
+    if a.phase == "build":
+        import diskannpy
+        d = Path(a.index_dir)
+        d.mkdir(parents=True, exist_ok=True)
+        db = base(a.n)
+        t0 = time.time()
+        diskannpy.build_disk_index(data=db, distance_metric="l2", index_directory=str(d), complexity=100, graph_degree=64,
+                                   search_memory_maximum=32 * a.n / 1e9, build_memory_maximum=128, num_threads=a.threads,
+                                   pq_disk_bytes=0, index_prefix="ann")
+        (out / "diskann_build.json").write_text(json.dumps({"n_db": a.n, "build_s": time.time() - t0, "built_in": str(d),
+                                                            "R": 64, "L": 100, "pq_gb": 32 * a.n / 1e9}, indent=1))
+        logger.info(f"built {d} in {time.time() - t0:.0f} s")
+        return
+    from simulations.approximate_hits.diskann_aio import open_disk_index
+    q = np.load(preps[0] / "q.npy")
+    for p in preps[1:]:                   # one query pool for both streams (the same q.npy)
+        if not np.array_equal(np.load(p / "q.npy"), q):
+            raise SystemExit(f"{p}: other queries")
+    xs = q.astype(np.int8)
+    if a.phase == "answers":
+        truth = np.load(preps[0] / "top500.npy", mmap_mode="r")
+        ix = open_disk_index(max_wait=3600, index_directory=a.index_dir, num_threads=a.threads, num_nodes_to_cache=0, index_prefix="ann")
+
+        def search(idx, k, L):
+            ids, _ = ix.batch_search(np.ascontiguousarray(xs[idx]), k_neighbors=k, complexity=max(L, k), beam_width=a.beam,
+                                     num_threads=a.threads)
+            return ids.astype(np.int64)
+
+        rng = np.random.default_rng(1)
+        tune = rng.choice(len(q), 5000, replace=False)
+        curve, L = {}, None
+        for L_ in GRID:
+            r = recall(np.asarray(truth[tune, :10]), search(tune, 10, L_), 10)
+            curve[L_] = r
+            logger.info(f"L {L_}: recall@10 {r:.4f}")
+            if r >= a.target:
+                L = L_
+                break
+        if L is None:
+            raise SystemExit("target not reached")
+        allq = np.arange(len(q))
+        t0 = time.time()
+        ans = np.concatenate([search(allq[c:c + 8192], 20, L) for c in range(0, len(q), 8192)])
+        deep = np.concatenate([search(allq[c:c + 8192], 500, L) for c in range(0, len(q), 8192)])
+        stats = {"effort": L, "beam": a.beam, "recall_answer_at_k": recall(np.asarray(truth[:, :10]), ans, 10),
+                 "recall_deep_at_k": recall(np.asarray(truth[:, :10]), deep, 10),
+                 "recall_deep_at_R": recall(np.asarray(truth), deep, 500), "answer_s": time.time() - t0}
+        logger.info(f"answers: {stats}")
+        # the key names online_sim / workloads read: answer_<target> / deep_<target>, target as written ("0.95")
+        np.savez(out / "diskann.npz", **{"answer_0.95": ans.astype(np.int32), "deep_0.95": deep.astype(np.int32)})
+        res = {"index": "diskann", "index_dir": str(RES / "backends" / f"spacev-n{a.n}" / "diskann"), "beam": a.beam, "n_db": a.n,
+               "curve": {str(k): v for k, v in curve.items()}, "targets": {"0.95": stats}}
+        (out / "diskann.json").write_text(json.dumps(res, indent=1))
+        logger.info(f"wrote {out}/diskann.npz, .json")
+        return
+    # latency (index on the data disk: results/backends/spacev-n<N>/diskann)
+    from simulations.approximate_hits.eval_timing import time_backend, summary
+    res = json.loads((out / "diskann.json").read_text())
+    L = int(res["targets"]["0.95"]["effort"])
+    nodes = a.nodes if a.nodes is not None else int(json.loads((RES / "backends" / "spacev-aker-0.6" / "node_cache.json").read_text())["chosen"]["nodes"])
+    ix1 = open_disk_index(max_wait=3600, index_directory=a.index_dir, num_threads=32 if nodes else 2, num_nodes_to_cache=int(nodes),
+                          cache_mechanism=1 if nodes else 0, index_prefix="ann")
+    res["latency"] = {}
+    for p in preps:
+        stream = np.asarray(np.load(p / "streams.npz")["trace"], dtype=np.int64)
+        warm = min(20000, len(stream) // 5)
+        req = stream[warm:]
+        timed = req[np.arange(len(req)) % 50 == 0]
+        time_backend(ix1, np.ascontiguousarray(xs[stream[warm - 200:warm]]), 10, L, a.beam, 10.0)
+        lat = time_backend(ix1, np.ascontiguousarray(xs[timed]), 10, L, a.beam, 10.0)
+        lt = RES / "timing_v6" / p.name
+        lt.mkdir(parents=True, exist_ok=True)
+        np.save(lt / "backend_s50_lat.npy", lat)
+        res["latency"][p.name] = {"node_cache": int(nodes), "L": L, **summary(lat), "n": int(len(lat))}
+        logger.info(f"{p.name}: {summary(lat)}")
+    (out / "diskann.json").write_text(json.dumps(res, indent=1))
+
+
+if __name__ == "__main__":
+    main()

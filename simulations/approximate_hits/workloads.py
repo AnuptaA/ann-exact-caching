@@ -97,6 +97,12 @@ _W = [
              backend="spacev-aker-0.6-r97", target="0.97", budgets=(0.01, 0.1), group="sensitivity"),
 ]
 WORKLOADS = {w.name: w for w in _W}
+# 11-30, vary k at k = 100 (latency / throughput): the same index and stream, DiskANN at the search list tuned for recall@100 >= 0.95
+# (k_backend.py -> results/backends/<w>-k100); the k = 10 setting already gives recall@1 / @5 >= 0.958 (k = 1 / 5 reuse it)
+for _n in ("spacev-aker-0.99", "triviaqa-ip-0.6", "medrag-ip-100k"):
+    _b = WORKLOADS[_n]
+    WORKLOADS[f"{_n}@k100"] = Workload(f"{_n}@k100", f"{_b.title}, k = 100", _b.prep, stream=_b.stream, backend=f"{_n}-k100",
+                                       budgets=_b.budgets, group="varyk")
 
 
 def get(name):

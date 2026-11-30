@@ -43,9 +43,11 @@ def drift_args(w, st):
     raise FileNotFoundError(f"no drift run for {w} {st}")
 
 
-def aker_settings(w, b):
-    """{'aker': (series, x, hit, ret), 'prox': ...}: per mode the best hit rate with retention >= T - TOL (none: highest retention)"""
-    d = RES / "aker_v2" / w / f"trace_b{b:g}"
+def aker_settings(w, b, target=None, root="aker_v2"):
+    """{'aker': (series, x, hit, ret), 'prox': ...}: per mode the best hit rate with retention >= T - TOL (none: highest retention).
+    11-30: target = another promised recall (T sweep; default T = 0.9); root = the tuning runs' folder (vary k: aker_v2_k<k>)"""
+    t_ = T if target is None else float(target)
+    d = RES / root / w / f"trace_b{b:g}"
     cand = {"aker": [], "prox": []}
     for f in sorted(d.glob("*.json")):
         m = re.match(r"(prox|init_at[0-9.]+)_([0-9.e-]+)$", f.stem)
@@ -58,7 +60,7 @@ def aker_settings(w, b):
         cand["prox" if m.group(1) == "prox" else "aker"].append((m.group(1), float(m.group(2)), s["hit_rate"], s["retention_vs_backend"]))
     out = {}
     for mode, cs in cand.items():
-        ok = [c for c in cs if c[3] >= T - TOL]
+        ok = [c for c in cs if c[3] >= t_ - TOL]
         if cs:
             out[mode] = max(ok, key=lambda c: c[2]) if ok else max(cs, key=lambda c: c[3])
     return out

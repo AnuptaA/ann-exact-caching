@@ -77,7 +77,7 @@ def main():
     else:
         def one(c):
             w, b = c.split(":")
-            fin = load(RES / w / f"b{b}" / "final.json")
+            fin = load(RES / w / f"b{b}" / out_name)      # 11-30: the T sweep times the setting chosen for --target
             args = load(runs_dir(w, b) / f"full_{fin['setting']}.json")["args"]
             _run(w, b, f"timed_{fin['setting']}", extra_of(args, ["--timed"]))
             print("timed", w, b, fin["setting"], flush=True)
