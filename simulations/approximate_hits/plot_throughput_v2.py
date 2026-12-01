@@ -30,10 +30,12 @@ STYLE = {"ours": ("Ours", "#D55E00", "o"), "ours_debt": ("Ours + debt technique 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="v3short")
+    ap.add_argument("--ours-arm", default="ours", help="12-01: the arm drawn as ours (v9: ours_auto, the automatic-ef2 recording)")
     ap.add_argument("--backend-name", default="DiskANN", help="11-28: pgvector for the pgvector replays (--tag pg): SPACEV panels only, "
                     "written to throughput_pg.png / throughput_pg_table.md")
     a = ap.parse_args()
     pg = a.backend_name == "pgvector"
+    s3 = a.backend_name == "S3 Vectors"
     data = {}
     for f in glob.glob(str(RES / "throughput" / f"replay_{a.tag}_*_b*.json")):
         name = Path(f).stem[len(f"replay_{a.tag}_"):]
@@ -43,10 +45,12 @@ def main():
         except ValueError:
             continue
         arms = {x["arm"]: x for x in json.loads(Path(f).read_text())}
+        if a.ours_arm != "ours" and a.ours_arm in arms:          # 12-01: draw the chosen recording as ours
+            arms = {("ours" if k == a.ours_arm else ("ours_prev" if k == "ours" else k)): v for k, v in arms.items()}
         data.setdefault(w, {})[float(b)] = arms
     # 11-30: pgvector tags with every workload (pg_host) get all six panels; SPACEV-only tags (pg, pg_aker, pg_pg25) two
     panels = PANELS[:2] if (pg and set(data) <= {w for _, w in PANELS[:2]}) else PANELS
-    stem = ("throughput_pg" if a.tag == "pg" else f"throughput_{a.tag}") if pg else "throughput"
+    stem = ("throughput_pg" if a.tag == "pg" else f"throughput_{a.tag}") if pg else ("throughput_s3v" if s3 else "throughput")
     two = len(panels) == 2
     fig, axes = plt.subplots(1, 2, figsize=(10, 4.6), squeeze=False) if two else plt.subplots(2, 3, figsize=(15, 8.4), squeeze=False)
     ncol = axes.shape[1]
@@ -86,14 +90,20 @@ def main():
     fig.legend(h, l, loc="lower center", ncol=3 if two else 4, fontsize=8.5, frameon=False)
     ns = sorted({x["n"] for dw in data.values() for arms in dw.values() for x in arms.values()}) or [0]
     nq = f"{ns[0]:,}" if len(ns) == 1 else f"{ns[0]:,}-{ns[-1]:,}"
-    if pg:
+    cw = sorted({x.get("cache_workers", 0) for dw in data.values() for arms in dw.values() for x in arms.values()}) or [0]
+    cache_desc = "ONE cache thread" if cw == [0] else f"{cw[-1]} cache workers"
+    if s3:
+        fig.suptitle(f"Closed-loop throughput in front of Amazon S3 Vectors (us-east-1, from a machine in the same region; 16 clients, 16 "
+                     f"connections, {cache_desc}),\nspeedup over S3 Vectors alone; last {nq} requests of each stream", fontsize=9.5, y=0.995)
+        fig.tight_layout(rect=(0, 0.06, 1, 0.94))
+    elif pg:
         dep = {"pg": "16 GB container, 128 kB shared buffers (Aker's setting), v7", "pg_aker": "16 GB container, 128 kB shared buffers (Aker's setting)",
                "pg_pg25": "16 GB container, 4 GB shared buffers", "pg_host": "no memory limit, 92 GB shared buffers, data in memory"}.get(a.tag, a.tag)
-        fig.suptitle(f"Closed-loop throughput in front of pgvector (HNSW; {dep}; 16 clients, 8 connections; ONE cache thread),\n"
+        fig.suptitle(f"Closed-loop throughput in front of pgvector (HNSW; {dep}; 16 clients, 8 connections; {cache_desc}),\n"
                      f"speedup over pgvector alone; last {nq} requests of each stream", fontsize=9, y=0.995)
         fig.tight_layout(rect=(0, 0.12, 1, 0.92) if two else (0, 0.06, 1, 0.95))
     else:
-        fig.suptitle(f"Closed-loop throughput (16 clients, 8 DiskANN processes; data on an EBS volume), speedup over DiskANN alone; "
+        fig.suptitle(f"Closed-loop throughput (16 clients, 8 DiskANN processes, {cache_desc}; data on an EBS volume), speedup over DiskANN alone; "
                      f"replays of the timed runs ({a.tag}: {nq} requests per arm)", fontsize=9.5, y=0.995)
         fig.tight_layout(rect=(0, 0.06, 1, 0.97))
     out = RES / "latest" / f"{stem}.png"
