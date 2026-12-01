@@ -47,6 +47,8 @@ def main():
     ap.add_argument("--threads", type=int, default=16)
     ap.add_argument("--sample-every", type=int, default=50)
     ap.add_argument("--gap-ms", type=float, default=10.0)
+    ap.add_argument("--index-dir", default=None, help="latency phase: the index folder to open (e.g. its _tp5k folder: the node cache is "
+                    "chosen from 5,000 sample searches, minutes instead of most of an hour, as in the replays)")
     ap.add_argument("--phase", choices=["all", "answers", "latency"], default="all",
                     help="answers: tune L and answer the stream (disk-heavy, not timing-sensitive: may run beside timed CPU jobs); "
                          "latency: only the single-thread latency at the L already chosen (needs a quiet disk)")
@@ -73,7 +75,7 @@ def main():
         L = int(res["targets"][tgt]["effort"])
         # every --sample-every-th request after the warm-up, one at a time, the base node cache (as eval_timing_backend.py)
         nodes = w.node_cache()
-        ix1 = open_disk_index(max_wait=3600, index_directory=info["index_dir"], num_threads=32 if nodes else 2,
+        ix1 = open_disk_index(max_wait=3600, index_directory=a.index_dir or info["index_dir"], num_threads=32 if nodes else 2,
                               num_nodes_to_cache=int(nodes), cache_mechanism=1 if nodes else 0, index_prefix="ann")
         warm = min(20000, len(stream) // 5)
         req = stream[warm:]
@@ -82,7 +84,7 @@ def main():
         lat = time_backend(ix1, np.ascontiguousarray(xs[timed]), a.k, L, beam, a.gap_ms)
         lat10 = time_backend(ix1, np.ascontiguousarray(xs[timed[:200]]), 10, L10, beam, a.gap_ms)
         logger.info(f"latency at L {L}, k {a.k}: {summary(lat)}; same session, k = 10 setting on 200 requests: {summary(lat10)}")
-        res["latency"] = {"node_cache": int(nodes), "k": a.k, "L": L, **summary(lat), "n": int(len(lat)),
+        res["latency"] = {"node_cache": int(nodes), "k": a.k, "L": L, **summary(lat), "n": int(len(lat)), "index_dir": a.index_dir or info["index_dir"],
                           "k10_same_session": summary(lat10)}
         (out / "diskann.json").write_text(json.dumps(res, indent=1))
         lt = RES / "timing_v6" / f"{w.name}-k{a.k}"

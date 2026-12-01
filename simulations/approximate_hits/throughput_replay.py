@@ -90,6 +90,8 @@ def query_file(w):
 def worker(info, qfile, jobs, done, dtype):
     if info.get("backend") == "pgvector":
         return pg_worker(info, qfile, jobs, done)
+    if info.get("backend") == "s3v":
+        return s3v_worker(info, qfile, jobs, done)
     from simulations.approximate_hits.diskann_aio import open_disk_index
     q = np.load(qfile, mmap_mode="r")
     ix = open_disk_index(max_wait=3600, index_directory=info["index_dir"], num_threads=2,
@@ -156,6 +158,43 @@ def pg_worker(info, qfile, jobs, done):
             cur_ef = ef
         v = "[" + ",".join("%.9g" % x for x in np.asarray(q[qi], np.float32).tolist()) + "]"
         run(f"SELECT id FROM {table} ORDER BY embedding <-> %s::vector LIMIT {int(k)}", (v,))
+        done.put(("bg" if i < -1 else "done", i, time.perf_counter()))
+
+
+def s3v_worker(info, qfile, jobs, done):
+    """12-01 --backend s3v: Amazon S3 Vectors (s3v/s3v_load.py), one client per backend process, real API calls over the network: a
+    search is QueryVectors at topK k (paged above 100 results, as a client must); a re-read of m vectors is GetVectors of m random
+    keys with their data, 100 keys per call (the way a cache fetches the vectors it chose, or a miss's answer vectors)."""
+    sys.path.insert(0, str(Path(__file__).parent / "s3v"))
+    from s3v_load import client, BUCKET
+    q = np.load(qfile, mmap_mode="r")
+    c = client(pool=4)
+    rng = np.random.default_rng()
+    index, n_db = info["index"], int(info["n_db"])
+    done.put(("ready", 0, 0.0))
+    while True:
+        job = jobs.get()
+        if job is None:
+            return
+        i, qi, k = job
+        if i == -3:
+            m = int(qi)
+            for c0 in range(0, m, 100):
+                keys = [str(x) for x in rng.integers(0, n_db, size=min(100, m - c0))]
+                c.get_vectors(vectorBucketName=BUCKET, indexName=index, keys=keys, returnData=True)
+            done.put(("bg", i, time.perf_counter()))
+            continue
+        x = np.asarray(q[qi], np.float32).tolist()
+        tok, got = None, 0
+        while True:
+            kw = dict(vectorBucketName=BUCKET, indexName=index, queryVector={"float32": x}, topK=int(k))
+            if tok:
+                kw["nextToken"] = tok
+            r = c.query_vectors(**kw)
+            got += len(r["vectors"])
+            tok = r.get("nextToken")
+            if not tok or got >= k:
+                break
         done.put(("bg" if i < -1 else "done", i, time.perf_counter()))
 
 
@@ -359,7 +398,7 @@ def main():
                     help="11-27: arms whose timing lists per-request vector fetches (QVCache: it fetches each miss's answer vectors "
                          "from the backend to insert them; qv_fetch_runs.py) issue those fetches as background reads right after the "
                          "request, the same charge as ours")
-    ap.add_argument("--backend", choices=["diskann", "pgvector"], default="diskann",
+    ap.add_argument("--backend", choices=["diskann", "pgvector", "s3v"], default="diskann",
                     help="11-28: pgvector = PostgreSQL + pgvector HNSW (pgvector/pg_container.sh MODE=serve), table and hnsw.ef_search "
                          "from results/backends/<w>/pgvector.json")
     ap.add_argument("--pg-sock", default="/local/home/jialind/pgv/sock")
@@ -376,6 +415,10 @@ def main():
         pg = json.loads((RES / "backends" / w.name / "pgvector.json").read_text())
         info = {"backend": "pgvector", "table": pg["table"], "ef": int(pg["ef_search"]), "L": int(pg["ef_search"]), "W": 0,
                 "n_db": int(pg["pg"]["n"]), "sock": a.pg_sock, "nodes": 0}
+    elif a.backend == "s3v":
+        sv = json.loads((RES / "backends" / f"{w.name}-s3v" / "s3v.json").read_text())
+        ld = json.loads((RES / "backends" / "s3v" / sv["index"] / "load.json").read_text())
+        info = {"backend": "s3v", "index": sv["index"], "n_db": int(ld["n"]), "L": 0, "W": 0, "nodes": 0}
     else:
         info = w.backend_info()
         info["nodes"] = w.node_cache() if a.nodes is None else a.nodes
@@ -448,7 +491,7 @@ def main():
         jobs.put((-1, int(qids[i]), 10))
     for i in range(300):
         done.get(timeout=600)
-    disk = DiskShare(pids=[] if a.backend == "pgvector" else [p.pid for p in procs],
+    disk = DiskShare(pids=[] if a.backend in ("pgvector", "s3v") else [p.pid for p in procs],
                      container="pgv" if a.backend == "pgvector" else None)
     out = []
     for c in a.clients:
