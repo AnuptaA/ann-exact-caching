@@ -10,8 +10,9 @@ at most 100 results; a deeper list needs more round trips).
           -> /tmp/mx/s3v_timed.txt
   qv      QVCache cells results/qvcache_det_s3/<w>/b<b> (the pgvector cell with top = S3 Vectors' answers, same setting) and
           /tmp/mx/s3v_qv.sh (timed run + fetch counts)
-  replay  one replay per cell against the live index: none, ours, aker, proximity, qvcache_official; 16 clients, 16 backend processes
-          (a remote service: client-side concurrency, no local device), 8 cache workers, the last 10,000 queries of each stream
+  replay  one replay per cell against the live index: none, ours, aker, proximity, qvcache_official; 16 clients, 8 backend processes
+          (as for DiskANN and pgvector; the no-cache arm then stays under the index's throttling rate), 8 cache workers, the last
+          10,000 queries of each stream
           -> /tmp/mx/replay_s3v.txt (results/throughput/replay_s3v_<w>_b<b>.json)
 
   python3 simulations/approximate_hits/s3v/s3v_jobs.py timed|qv|replay --k-deep 100
@@ -85,9 +86,7 @@ def qv():
                                                    indent=1))
         tag = fin["setting"]
         shutil.copy(src / "runs" / f"full_{tag}.json", dst / "runs" / f"full_{tag}.json")     # its args (qv_fetch_runs.py reads them)
-        for f in src.glob("*.bin"):
-            if not (dst / f.name).exists():
-                (dst / f.name).symlink_to(f.resolve())
+        # (no links to the pgvector cell's base sample: qv_real.py writes its own in the cell, and a link would dangle in the container)
         names.append(f"{w}:{b[1:]}")
     env = (f"export QV_DIR={HOME}/third_party/qvcache-det QV_PCA_SAMPLE_RATE=10 QV_CPUSET=16-31\n"
            f"QV_RES=qvcache_det_s3 python3 simulations/approximate_hits/qv_det_final.py {' '.join(names)} --timed --workers 4\n"
@@ -112,7 +111,7 @@ def replay(kd):
         o = f"{RES}/throughput/replay_s3v_{w}_{b}.json"
         out.append(f"[ ! -f {o} ] && taskset -c 44-47,92-95 env PYTHONPATH=. AWS_PROFILE=s3v .venv/bin/python "
                    f"simulations/approximate_hits/throughput_replay.py --backend s3v --workload {w} {' '.join(arms)} --clients 16 "
-                   f"--backend-procs 16 --n 10000 --io-complete --k-deep {kd} --pace-rereads --skip 70000 --cache-workers 8 --out {o} "
+                   f"--backend-procs 8 --n 10000 --io-complete --k-deep {kd} --pace-rereads --skip 70000 --cache-workers 8 --out {o} "
                    f"> /tmp/mx/replay_s3v_{w}_{b}.log 2>&1")
     Path("/tmp/mx/replay_s3v.txt").write_text("\n".join(out) + "\n")
     print(f"{len(out)} lines -> /tmp/mx/replay_s3v.txt")

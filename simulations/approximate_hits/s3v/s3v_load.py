@@ -27,12 +27,14 @@ BUCKET, REGION = "ann-cache-eval-jialind", "us-east-1"
 CHUNK = 500
 
 
-def client(pool=32):
+def client(pool=32, mode="standard"):
+    """12-01: retries in botocore's standard mode (exponential backoff, each attempt signed again). The adaptive mode's client-side
+    rate limiter waits AFTER signing: queued queries then failed with 'Signature expired' (AccessDenied) after 5 minutes."""
     import boto3
     from botocore.config import Config
     return boto3.Session(profile_name=os.environ.get("AWS_PROFILE", "s3v")).client(
-        "s3vectors", region_name=REGION, config=Config(retries={"max_attempts": 20, "mode": "adaptive"}, max_pool_connections=pool,
-                                                     read_timeout=120, connect_timeout=20))
+        "s3vectors", region_name=REGION, config=Config(retries={"max_attempts": 12, "mode": mode}, max_pool_connections=pool,
+                                                     read_timeout=60, connect_timeout=20))
 
 
 def ensure(index, dim):
@@ -80,13 +82,30 @@ def worker(p, procs, threads, base, n, index, out, rate):
         with lock:
             done[j] = True
             if time.time() - last[0] > 30:
-                np.save(df, done)
+                save(df, done)
                 last[0] = time.time()
 
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(threads) as ex:
         list(ex.map(put, todo))
-    np.save(df, done)
+    save(df, done)
+
+
+def save(f, a):
+    """atomic: the main process reads these files while the workers write them (12-01: a half-written file crashed its count)"""
+    tmp = f.with_name(f"tmp_{os.getpid()}_{f.name}")
+    np.save(tmp, a)
+    os.replace(tmp, f)
+
+
+def count(out):
+    n = 0
+    for f in out.glob("done_*.npy"):
+        try:
+            n += int(np.load(f).sum())
+        except (ValueError, OSError, EOFError):
+            pass
+    return n
 
 
 def main():
@@ -108,12 +127,12 @@ def main():
         p.start()
     while any(p.is_alive() for p in ps):
         time.sleep(60)
-        dn = sum(int(np.load(f).sum()) for f in out.glob("done_*.npy"))
+        dn = count(out)
         el = time.time() - t0
         print(f"{time.strftime('%H:%M:%S')} {a.index}: {dn * CHUNK} / {n} vectors ({dn * CHUNK / max(el, 1):.0f}/s)", flush=True)
     for p in ps:
         p.join()
-    total = sum(int(np.load(f).sum()) for f in out.glob("done_*.npy"))
+    total = count(out)
     nch = (n + CHUNK - 1) // CHUNK
     info = {"bucket": BUCKET, "region": REGION, "index": a.index, "base": a.base, "n": int(n), "dimension": int(dim),
             "chunks_done": total, "chunks": nch, "complete": total == nch, "load_s": time.time() - t0,

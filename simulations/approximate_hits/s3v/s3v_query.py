@@ -32,13 +32,22 @@ STREAM = "trace"
 
 
 def query(c, index, x, k):
-    """ids of the top-k (paged above 100 results), the number of API calls"""
+    """ids of the top-k (paged above 100 results, if the service pages: on 12-01 a vector query returned at most 100 results and no
+    nextToken), the number of API calls. A failed call is retried (5 times, 1 s apart) on top of botocore's own retries."""
     out, tok, calls = [], None, 0
     while True:
         kw = dict(vectorBucketName=BUCKET, indexName=index, queryVector={"float32": x}, topK=int(k))
         if tok:
             kw["nextToken"] = tok
-        r = c.query_vectors(**kw)
+        for attempt in range(6):
+            try:
+                r = c.query_vectors(**kw)
+                break
+            except Exception as e:                # noqa: BLE001 (throttling past botocore's retries, expired signature, network)
+                if attempt == 5:
+                    raise
+                print(f"query retry {attempt + 1}: {type(e).__name__}: {str(e)[:120]}", flush=True)
+                time.sleep(1.0 + attempt)
         calls += 1
         out += [int(v["key"]) for v in r["vectors"]]
         tok = r.get("nextToken")
@@ -108,8 +117,10 @@ def main():
                 calls[0] += c1 + c2
 
         done = 0
+        from concurrent.futures import as_completed
         with ThreadPoolExecutor(a.threads) as ex:
-            for _ in ex.map(one, distinct):
+            for f in as_completed([ex.submit(one, i) for i in distinct]):
+                f.result()
                 done += 1
                 if done % 5000 == 0:
                     print(f"{time.strftime('%H:%M:%S')} {a.workload}: {done} / {len(distinct)} ({done / (time.time() - t0):.0f}/s)", flush=True)
