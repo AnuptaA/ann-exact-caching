@@ -7,6 +7,9 @@ All runs below use design v9 (`DESIGN.md`) unless noted. Paper figures: `paper_f
 
 ## Results behind the paper
 
+In the paper (Overleaf), Section 8 (`sections/results.tex`, "Current Results") holds these figures and tables with the context
+behind each; Section 7 (`sections/evaluation.tex`) is Anupta's evaluation plan. Figure files are `figures/eval_<name>.pdf`.
+
 | Paper figure / table | What | Result folders (under `results/`) | Status |
 |---|---|---|---|
 | `eval_hitrate` | hit rate and recall of hits vs cache size, exact backend, T = 0.9, k = 10 | ours `final_v9/<w>/b<b>/headline_s{0,1}`; Aker / Proximity+ `final_aker` (tuned) and Aker's paper settings; QVCache `qvcache_det/<w>/b<b>/final.json` and `untuned.json` | done |
@@ -16,7 +19,8 @@ All runs below use design v9 (`DESIGN.md`) unless noted. Paper figures: `paper_f
 | `eval_backend_latency` | speedup vs backend latency per query, with markers for every measured backend | `plot_backend_sweep.py` inputs + `timing_v6/<w>-lance` (LanceDB) | done; LanceDB markers in |
 | `eval_drift` | per batch hit rate, throughput, recall of hits through workload shifts | `drift_v9_timed/<w>/<stream>/` (+ `replay.json`, 8 workers), baselines `drift_base` | done (all four streams; in every arm's replay, at least 97.5% of the disk traffic was the replay's own) |
 | `eval_updates` | informed data updates (burst at query 40000 / gradual): 11% of the database inserted next to the cold-start queries' answers, as many random vectors deleted | `data_v9/<w>/shell_{burst,gradual}`, baselines `data_base` | done |
-| `tab:eval-update-cost` | CPU time per insert / delete | `results/latest/update_cost.md` (`plot_update_cost.py`, `UPDATE_COST_VERSION=v9`) | done |
+| `tab:results-update-cost` | CPU time per insert / delete | `results/latest/update_cost.md` (`plot_update_cost.py`, `UPDATE_COST_VERSION=v9`) | done |
+| `tab:results-shell-codes` | hit rate and vectors read per query, ReCal's own 4-bit shell codes vs DiskANN's PQ codes, six 1% cells | `pq_check/{pq85,pq99}` vs `final_agesplit/<w>/<b>/headline_s0` (the v6 design, exact backend, seed 0) | done on v6; not rerun on v9 |
 | `eval_scaling` | hit rate vs database size (SPACEV prefixes 1M to 100M), cache 1% and 10% | `scale_v9`, `scale_aker`, `qvcache_det` scaling cells | hit rate done; timed runs (`scale_v8_timed_auto`) and replays (`throughput/replay_v8w8_scale_*`) done, latency / throughput figure not made |
 | `eval_tsweep` | hit rate and recall vs T (0.8 to 0.95) | `tsweep_v9`, `tsweep_v9_s1`, `tsweep_aker` | hit rate done; timed (`tsweep_v8_timed_auto`) and replays (`replay_v8w8_tsweep_*`) done, figure not made |
 | `eval_varyk` | hit rate and recall vs k (1, 5, 10, 100) | `varyk_v9`, `varyk_aker`, `qvcache_det_k100` | hit rate done; k = 1 / 5 replays done (`replay_v8w8_varyk15_*`); k = 100 replays wait for the QVCache re-time |
