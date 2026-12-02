@@ -33,10 +33,16 @@ On dev-dsk-jialind-1a; logs in `/tmp/mx/` (a symlink to `~/mx-state`) and `/dev/
 - `/tmp/mx/run_lance_pipeline.sh`: the LanceDB timed runs (ours, Aker, Proximity+ done; QVCache 17 of 20 cells done at 19:10), then
   `LANCE_TIMED.DONE`, then `lance/lance_compose.py` -> `results/latest/lance_compose.md`.
 
+- `/tmp/mx/run_lance_replays.sh` (started 19:55): waits for `LANCE_PIPELINE.DONE` and `DISK_P5.DONE` (no LanceDB replay while a
+  DiskANN replay measures), then replays the 20 LanceDB cells one at a time (log `/tmp/mx/lance_replays.log`). Each LanceDB backend
+  process first loads every IVF partition into its index cache, so all arms run on a warm cache. The AWS credentials it uses
+  expire 12-03 07:22 UTC; it stops before a cell if less than 75 minutes remain (then re-vend and rerun it: finished cells are
+  skipped).
+
 ## Left to do
 
-1. LanceDB live replays (`lance/lance_jobs.py replay`, run with `/dev/shm/venv-lance/bin/python`, after re-vending AWS credentials;
-   estimated $50 to 80), then a LanceDB figure and the paper's LanceDB paragraph (now `[PENDING]`).
+1. LanceDB: when the replays are done, a LanceDB figure and the paper's LanceDB paragraph (now `[PENDING]`); composed latency
+   table `results/latest/lance_compose.md` (written by the pipeline).
 2. pgvector replays with 8 cache workers on a quiet machine (16 GB container and in memory, `pg_v9`).
 3. Latency / throughput figures for the T sweep, vary k (after the k = 100 replays) and scaling (data exist, see the table).
 4. The paper's introduction numbers ("up to 27x / 3.5x / 2.2x") are from older results.

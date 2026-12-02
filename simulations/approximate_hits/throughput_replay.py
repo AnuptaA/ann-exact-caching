@@ -213,6 +213,10 @@ def lance_worker(info, qfile, jobs, done):
     ds = be.tbl.to_lance()
     rng = np.random.default_rng()
     P, R = int(info["nprobes"]), int(info["refine"])
+    # 12-02: fill this process's index cache with every IVF partition first (one query probing all of them), so that every arm runs
+    # on a warm cache, as the single-client latency runs did (lance_backend.py latency --warm 500)
+    nparts = json.loads((RES / "backends" / "lance" / info["table"] / "index.json").read_text())["num_partitions"][0]
+    be.search(q[0], 10, int(nparts), R)
     done.put(("ready", 0, 0.0))
     while True:
         job = jobs.get()
