@@ -4,7 +4,7 @@ cache-path time per query (dt) and its hits give the mean latency in front of AN
 L (a hit costs only its cache path; audits are background work, as in the timing figure). Speedup = L / that. As L grows it tends
 to 1 / miss rate; below the break-even L = mean(dt) / hit rate the cache slows queries down. Markers: the mean measured latency of
 the real backends we ran: DiskANN on SSD, pgvector with the index in memory, pgvector in the 16 GB container (Aker's setting) and
-Amazon S3 Vectors (when measured). Hits come from the DiskANN-backed runs (labels against DiskANN's answers); another backend's
+LanceDB on S3 (when measured; 12-02: replaces Amazon S3 Vectors). Hits come from the DiskANN-backed runs (labels against DiskANN's answers); another backend's
 answers move hit rates a little (state this in the caption).
 
 Runs: ours results/final_v9/<w>/<b>/timed (v9: automatic ef2), Aker / Proximity+ results/final_aker/<w>/<b>/{aker,prox}_timed,
@@ -55,16 +55,17 @@ def backends(w):
         f = RES / root / w / "backend_s50.json"
         if f.exists():
             out[name] = float(json.loads(f.read_text())["limit10"]["mean_ms"])
-    f = RES / "backends" / f"{w}-s3v" / "s3v.json"
-    if f.exists() and "latency" in json.loads(f.read_text()):
-        out["S3 Vectors"] = float(json.loads(f.read_text())["latency"]["10"]["mean_ms"])
+    # 12-02: S3 Vectors was dropped (its recall cannot be tuned); LanceDB on S3 is the object-storage backend
+    lat = RES / "timing_v6" / f"{w}-lance" / "backend_s50_lat.npy"
+    if lat.exists():
+        out["LanceDB on S3"] = float(np.mean(np.load(lat))) * 1e3
     return out
 
 
 def main():
     fig, axes = plt.subplots(2, len(COLS), figsize=(3.4 * len(COLS), 6.6), sharex=True)
     rows = ["| cell | system | hit % | cache ms / query | break-even backend ms | speedup at 10 / 100 / 1,000 ms |", "|---|---|---|---|---|---|"]
-    marks = {"DiskANN (SSD)": "o", "pgvector, in memory": "^", "pgvector, 16 GB container": "v", "S3 Vectors": "*"}
+    marks = {"DiskANN (SSD)": "o", "pgvector, in memory": "^", "pgvector, 16 GB container": "v", "LanceDB on S3": "*"}
     for j, (title, w, bs) in enumerate(COLS):
         be = backends(w)
         for i, b in enumerate(bs):
@@ -81,7 +82,7 @@ def main():
                 lab, col, ls, lw = STYLE[name]
                 ax.plot(L, sp, color=col, ls=ls, lw=lw, label=lab)
                 for bn, lv in be.items():
-                    ax.plot([lv], [lv / (dt.mean() + miss * lv)], marks[bn], color=col, ms=6 if bn != "S3 Vectors" else 9,
+                    ax.plot([lv], [lv / (dt.mean() + miss * lv)], marks[bn], color=col, ms=6 if bn != "LanceDB on S3" else 9,
                             mec="k", mew=0.4)
                 at = lambda x: x / (dt.mean() + miss * x)
                 rows.append(f"| {w} {float(b) * 100:g}% | {lab} | {100 * hit.mean():.1f} | {dt.mean():.2f} | "

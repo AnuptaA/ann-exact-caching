@@ -37,6 +37,8 @@ if TIMED.name.startswith("drift_v7"):            # 11-28: the v7 default (debt t
     OURS = [("ours", "ours (v7 default: debt technique, PQ shells)", "#D55E00", "-", 2.0)]
 if TIMED.name.startswith("drift_v8"):            # 11-29: the v8 default (noise-scaled debt budget, PQ shells; runs named ours_s0)
     OURS = [("ours", "ours (v8 default: noise-scaled debt budget, PQ shells)", "#D55E00", "-", 2.0)]
+if TIMED.name.startswith("drift_v9"):            # 12-02: v9 (v8 + automatic serving search list; runs named ours_s0)
+    OURS = [("ours", "ours", "#D55E00", "-", 2.0)]
 BASELINES = [("aker", "Aker (adaptive thresholds)", "#0072B2", "-"), ("prox", "Proximity+", "#56B4E9", "-"),
              ("qvcache", "QVCache (official)", "#009E73", "-")]
 CELLS = [("spacev-aker-0.6", "multishift", "SPACEV Zipf 0.6 (multishift)"), ("triviaqa-ip-0.6", "shift", "TriviaQA Zipf 0.6 (shift)"),
@@ -110,7 +112,7 @@ def baseline(w, st, mode, back_ms):
 def oracle(w, ph):
     """the oracle run (stationary stream of the phase's mix, its own warm-up): (t, hit rate per batch), or None"""
     order = ("drift_v6", "drift_v5", "drift_v4") if TIMED.name != "drift_v5_timed" else ("drift_v5", "drift_v4")
-    if TIMED.name.startswith(("drift_v7", "drift_v8")):   # 11-28: the v7 / v8 oracle runs use the drift runs' DiskANN answers
+    if TIMED.name.startswith(("drift_v7", "drift_v8", "drift_v9")):   # 11-28: the v7+ oracle runs use the drift runs' DiskANN answers
         order = (TIMED.name.replace("_timed", ""),)
     for top in order:
         rs = [json.loads((Path(d) / "ogreedy.json").read_text()) for d in sorted(glob.glob(str(RES / top / w / "oracle" / f"or{ph}_s*")))

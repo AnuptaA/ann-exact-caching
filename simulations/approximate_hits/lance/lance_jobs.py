@@ -15,6 +15,7 @@ Unlike S3 Vectors, LanceDB returns deep lists of any length, so ours keeps the c
 
   python3 simulations/approximate_hits/lance/lance_jobs.py timed|qv|replay [--cpus 32-47,80-95]
 """
+import os
 import sys
 import json
 import glob
@@ -85,7 +86,8 @@ def qv():
         tag = fin["setting"]
         shutil.copy(src / "runs" / f"full_{tag}.json", dst / "runs" / f"full_{tag}.json")     # its args (qv_fetch_runs.py reads them)
         names.append(f"{w}:{b[1:]}")
-    env = (f"export QV_DIR={HOME}/third_party/qvcache-det QV_PCA_SAMPLE_RATE=10 QV_CPUSET=16-31\n"
+    cpus = os.environ.get("LANCE_QV_CPUSET", "16-27")      # 12-02: 28-31 times the QVCache k = 100 cells again meanwhile
+    env = (f"export QV_DIR={HOME}/third_party/qvcache-det QV_PCA_SAMPLE_RATE=10 QV_CPUSET={cpus}\n"
            f"QV_RES=qvcache_det_lance python3 simulations/approximate_hits/qv_det_final.py {' '.join(names)} --timed --workers 4\n"
            f"python3 simulations/approximate_hits/qv_fetch_runs.py --root qvcache_det_lance --cells {' '.join(names)} --workers 8\n")
     Path("/tmp/mx/lance_qv.sh").write_text("#!/bin/bash\ncd /local/home/jialind/ann-exact-caching\n" + env)

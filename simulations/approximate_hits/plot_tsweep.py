@@ -28,7 +28,8 @@ import os as _os
 # 11-29: TSWEEP_VERSION=v8 -> ours from final_v8 (T = 0.9) and tsweep_v8[_s1]; default v7 (final_v7_noaudcand, tsweep_v7_noaudcand[_s1])
 VERSION = _os.environ.get("TSWEEP_VERSION", "v7")
 OURS_ROOTS = {"v7": ("final_v7_noaudcand", ("tsweep_v7_noaudcand", "tsweep_v7_noaudcand_s1")),
-              "v8": ("final_v8", ("tsweep_v8", "tsweep_v8_s1"))}[VERSION]
+              "v8": ("final_v8", ("tsweep_v8", "tsweep_v8_s1")),
+              "v9": ("final_v9", ("tsweep_v9", "tsweep_v9_s1"))}[VERSION]
 STYLE = {"ours": (f"Ours ({VERSION} default; 2 seeds)", "#D55E00", "o", 2.4), "aker": ("Aker (adaptive thresholds), tuned to each T", "#0072B2", "D", 1.5),
          "prox": ("Proximity+, tuned to each T", "#56B4E9", "v", 1.5), "qvcache": ("QVCache (official), tuned to each T", "#009E73", "s", 1.5)}
 

@@ -31,9 +31,10 @@ WORKLOADS = [("spacev-aker-0.6", "SPACEV (Zipf 0.6)"), ("triviaqa-ip-0.6", "Triv
 import os as _os
 # 11-29: UPDATE_COST_VERSION=v8 -> ours from data_v8 (the v8 default: debt technique, no known-change hold, on both schedules)
 VERSION = _os.environ.get("UPDATE_COST_VERSION", "v7")
-DATA_ROOT = {"v7": "data_v7_noaudcand", "v8": "data_v8"}[VERSION]
-OURS_VARIANT = {"v7": {"burst": "known_hold_debt", "gradual": "debt"}, "v8": {"burst": "debt", "gradual": "debt"}}[VERSION]
-FINAL_ROOT = {"v7": "final_v7_noaudcand", "v8": "final_v8"}[VERSION]
+DATA_ROOT = {"v7": "data_v7_noaudcand", "v8": "data_v8", "v9": "data_v9"}[VERSION]
+OURS_VARIANT = {"v7": {"burst": "known_hold_debt", "gradual": "debt"}, "v8": {"burst": "debt", "gradual": "debt"},
+                "v9": {"burst": "debt", "gradual": "debt"}}[VERSION]
+FINAL_ROOT = {"v7": "final_v7_noaudcand", "v8": "final_v8", "v9": "final_v9"}[VERSION]
 
 
 def ours(w, sched):

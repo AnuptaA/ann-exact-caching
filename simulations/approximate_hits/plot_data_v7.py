@@ -35,7 +35,9 @@ LINES = [("ours", "known_hold_debt_s0", "ours (known-change hold + debt techniqu
 # 11-29 --v8: the v8 default (debt technique with the noise-scaled budget, no known-change hold; data_v8, seed 0). The references
 # without the debt technique (recalibration only; threshold frozen) are the same configuration under v7 and v8 (the budget only acts
 # through the debt technique), so they come from the v7 runs.
-LINES_V8 = [("data_v8", "debt_s0", "ours (v8 default: debt technique, noise-scaled budget, no hold)", "#D55E00", "-", 2.2),
+import os as _os
+V8_ROOT = _os.environ.get("DATA_V8_ROOT", "data_v8")      # 12-02: DATA_V8_ROOT=data_v9 -> the v9 runs (v8 + automatic serving search list)
+LINES_V8 = [(V8_ROOT, "debt_s0", "ours (debt technique, noise-scaled budget)", "#D55E00", "-", 2.2),
             ("data_v7_noaudcand", "none_s0", "ours, recalibration only", "#555555", "-", 1.1),
             ("data_v7_noaudcand", "frozen_s0", "ours, threshold frozen before the changes", "#999999", ":", 1.2),
             ("base", "aker", "Aker (tuned)", "#0072B2", "-", 1.3),
@@ -91,7 +93,7 @@ def main():
             r = json.loads(f.read_text())
             t, hit, ret, dmg, ev = series(r["log"])
             first_ev = first_ev or ev
-            if a.v8 and src == "data_v8":
+            if a.v8 and src == V8_ROOT:
                 steps = budget_steps(r, t[-1])
             ax[0, c].plot(t, hit, color=col, ls=ls, lw=lw, label=lab)
             ax[1, c].plot(t, ret, color=col, ls=ls, lw=lw)

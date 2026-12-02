@@ -3,7 +3,26 @@
 Living checklist of the experiments the paper needs, their status, and the decisions behind them. Update it when an experiment
 starts, finishes, or a decision changes. Details and history: `docs/approximate_cache_hits_context.md`.
 
-Last updated: 2026-11-30 18:45 UTC (11-30 evening: automatic ef2 tested; parallel cache workers in the replay; T-sweep / vary-k /
+Last updated: 2026-12-02 19:30 UTC (handoff to Anupta: the design is in `simulations/approximate_hits/DESIGN.md`, the current state of
+every experiment in `simulations/approximate_hits/STATUS.md`).
+
+**12-01 / 12-02 (v9; LanceDB replaces S3 Vectors; handoff):**
+- **v9 = v8 + the automatic serving search list** (decided 12-01; `v9_jobs.py` reran every v8 run with only that change). v9
+  ablations (`analyze_ablations.py --version v9`, table in `DESIGN.md`): mini cache on -0.50, damage budget off +1.09 (v7 runs), no
+  admission into free memory -0.18, no shell sample -1.19, entries of 20 vectors -2.79, no recalibration -0.91.
+- **Amazon S3 Vectors dropped and deleted (12-02):** it has no recall or effort setting (CreateIndex: data type, dimension, metric,
+  metadata, encryption, tags; QueryVectors: topK, filter, query mode), its recall@10 is 0.59 to 0.85, and its misses are in candidate
+  generation (the true top 10 within its top 100 only 0.60 to 0.86 of the time). Total cost about $71.
+- **LanceDB on S3 added** (`lance/`, private bucket, IVF_PQ with PQ bytes per vector matched to DiskANN's, tuned to recall@10 >= 0.95;
+  settings and deep-list rule in `STATUS.md`). Deep list for ReCal's misses: option (a), agreed with Jialin (limit R, refine
+  max(1, ceil(10 refine / R))). Timed runs nearly done; live replays pending.
+- **DiskANN replays:** drift (D2) with v9 recordings and 8 cache workers done for all four streams (every arm's own share of disk
+  traffic >= 0.975; MedRAG: none 71.4 QPS, ReCal 427.1); scaling replays done; QVCache's k = 100 cells re-timed on their own cores,
+  then the k = 100 replays.
+- **Paper:** Section 4 rewritten for v9 without constants (values in `DESIGN.md`); evaluation draft with 10 figures from
+  `paper_figs.py` (drawn at paper size; replaces `paper_render.py`) and the update cost as a table.
+
+Previous update: 2026-11-30 18:45 UTC (11-30 evening: automatic ef2 tested; parallel cache workers in the replay; T-sweep / vary-k /
 scaling latency and throughput running).
 
 ## Scope (decided)

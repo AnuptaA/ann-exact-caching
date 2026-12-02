@@ -2,7 +2,7 @@
 """Ablation table (11-29): hit-rate change when one part of the default is switched off, on the six T-sweep cells (1% caches;
 MedRAG 100K 0.1%), exact backend, k = 10, T = 0.9, mean of seeds 0 and 1 against the default's two seeds.
 
-  default   final_v8/<w>/<b>/headline_s{0,1} (v8) or final_v7_noaudcand (v7)
+  default   final_v9 / final_v8 /<w>/<b>/headline_s{0,1} (v9 / v8) or final_v7_noaudcand (v7)
   ablations ablate_<v>/<name>/<w>/<b> (seed 0) and ablate_<v>_s1/... (seed 1); v8 has no "nodebt" runs: switching the debt technique
             off gives the same configuration in v7 and v8 (the noise-scaled budget acts only through the debt technique), so the
             v7 runs (ablate_v7_noaudcand[_s1]/nodebt) stand in for it, against the v7 default
@@ -37,9 +37,9 @@ def mean2(fs):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--version", default="v8", choices=["v7", "v8"])
+    ap.add_argument("--version", default="v8", choices=["v7", "v8", "v9"])
     a = ap.parse_args()
-    roots = {"v7": ("final_v7_noaudcand", "ablate_v7_noaudcand"), "v8": ("final_v8", "ablate_v8")}
+    roots = {"v7": ("final_v7_noaudcand", "ablate_v7_noaudcand"), "v8": ("final_v8", "ablate_v8"), "v9": ("final_v9", "ablate_v9")}
     lines = ["| ablation | " + " | ".join(c[0] for c in CELLS) + " | mean |", "|---" * (len(CELLS) + 2) + "|"]
     base_row = []
     for _, w, b in CELLS:
@@ -47,7 +47,7 @@ def main():
         base_row.append(f"{d[0]:.1f} ({d[1]:.3f})" if d else "-")
     lines.append(f"| default ({a.version}): hit % (recall) | " + " | ".join(base_row) + " | |")
     for name, label in NAMES:
-        ver = "v7" if (a.version == "v8" and name == "nodebt") else a.version
+        ver = "v7" if (a.version in ("v8", "v9") and name == "nodebt") else a.version
         fin, abl = roots[ver]
         row, diffs, seeds = [], [], set()
         for _, w, b in CELLS:

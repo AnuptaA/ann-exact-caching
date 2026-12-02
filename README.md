@@ -27,16 +27,20 @@ The next phase is to extend the simulator and experiments to cache management po
 - How hit-policy guarantees interact with population and eviction choices.
 - How exact vector caching compares against existing approximate strategies, as well as how much performance benefit is provided in real systems.
 
-## Current work: calibrated approximate caching
+## Current work: calibrated approximate caching (ReCal)
 
 The current experiments relax exact hits to *approximate* hits with a calibrated guarantee: the
-mean retention of hits (share of the backend's top-10 the cache returns) stays at or above a
-target (0.9), with no per-workload tuning. It is compared against LRU, Aker (the authors' code) and
-QVCache, by hit rate at the target (headline plot) and by end-to-end latency in front of the same
-tuned DiskANN index (timing plot).
+mean recall of hits (share of the backend's top-10 the cache returns) stays at or above a
+target (0.9), with no per-workload tuning, and the damage after workload or data changes is
+bounded. The cache, ReCal, is compared against Aker, Proximity+ and QVCache (each from its
+authors' code) by hit rate at the target, and by latency and throughput in front of DiskANN,
+pgvector and LanceDB on S3.
 
-- How to reproduce both plots: `simulations/approximate_hits/README.md`
-- Decisions, results and the full history: `docs/approximate_cache_hits_context.md`
+- How to run everything and draw the paper's figures: `simulations/approximate_hits/README.md`
+- The design, every parameter and default, the ablations, resolved and open design questions:
+  `simulations/approximate_hits/DESIGN.md`
+- What has run, what is running and what is left: `simulations/approximate_hits/STATUS.md`
+- Dated evaluation log: `docs/eval_plan.md`; the full history: `docs/approximate_cache_hits_context.md`
 
 ## Getting Started
 

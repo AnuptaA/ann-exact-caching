@@ -28,10 +28,12 @@ STYLE = {"ours": ("Ours (v8 default)", "#D55E00", "o", 2.4), "Aker": ("Aker, tun
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ours-root", default="pg_v8")
+    ap.add_argument("--deps", default="aker,pg25,host", help="12-02: deployments (rows) to draw, e.g. aker,host for the paper")
     a = ap.parse_args()
-    fig, axes = plt.subplots(len(C.DEPS), len(C.WS), figsize=(3.3 * len(C.WS), 2.9 * len(C.DEPS)), squeeze=False)
+    deps = [d for d in C.DEPS if d[0] in a.deps.split(",")]
+    fig, axes = plt.subplots(len(deps), len(C.WS), figsize=(3.3 * len(C.WS), 2.9 * len(deps)), squeeze=False)
     runs = {}
-    for r, (dep, root, desc) in enumerate(C.DEPS):
+    for r, (dep, root, desc) in enumerate(deps):
         for c, w in enumerate(C.WS):
             ax = axes[r, c]
             f = RES / root / w / "backend_s50.json"
@@ -62,7 +64,8 @@ def main():
             ax.grid(alpha=0.25, lw=0.5)
             ax.set_title(f"{TITLES[w]}  ({L:,.0f} ms)" if L >= 100 else f"{TITLES[w]}  ({L:.1f} ms)", fontsize=9)
             if c == 0:
-                ax.set_ylabel(f"{dep}: speedup (x)", fontsize=9)
+                ax.set_ylabel({"aker": "16 GB container", "pg25": "16 GB, 4 GB buffers", "host": "data in memory"}[dep] + ": speedup",
+                              fontsize=9)
     h = [plt.Line2D([], [], color=c_, marker=m, lw=lw, ms=6) for (_, c_, m, lw) in STYLE.values()]
     h.append(plt.Line2D([], [], color="k", marker="o", mfc="white", lw=0, ms=6))
     fig.legend(h, [v[0] for v in STYLE.values()] + ["hollow: recall of hits below 0.89"], loc="lower center", ncol=5, fontsize=9, frameon=False)
