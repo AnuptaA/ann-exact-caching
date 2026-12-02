@@ -92,6 +92,8 @@ def worker(info, qfile, jobs, done, dtype):
         return pg_worker(info, qfile, jobs, done)
     if info.get("backend") == "s3v":
         return s3v_worker(info, qfile, jobs, done)
+    if info.get("backend") == "lance":
+        return lance_worker(info, qfile, jobs, done)
     from simulations.approximate_hits.diskann_aio import open_disk_index
     q = np.load(qfile, mmap_mode="r")
     ix = open_disk_index(max_wait=3600, index_directory=info["index_dir"], num_threads=2,
@@ -195,6 +197,33 @@ def s3v_worker(info, qfile, jobs, done):
             tok = r.get("nextToken")
             if not tok or got >= k:
                 break
+        done.put(("bg" if i < -1 else "done", i, time.perf_counter()))
+
+
+def lance_worker(info, qfile, jobs, done):
+    """12-02 --backend lance: LanceDB on S3 (lance/lance_backend.py), one LanceDB connection and index cache per backend process
+    (run the replay with a Python that has lancedb, e.g. /dev/shm/venv-lance): a search at limit 10 is the workload's tuned query
+    (nprobes, refine_factor: full vectors read from S3 to re-rank); a deeper limit k is ours' miss query (refine_factor
+    max(1, ceil(10 refine / k))); a re-read of m vectors takes m random rows' vectors from S3 (the way a cache fetches the vectors it
+    chose, or a miss's answer vectors)."""
+    sys.path.insert(0, str(Path(__file__).parent / "lance"))
+    from lance_backend import Backend, deep_refine
+    q = np.load(qfile, mmap_mode="r")
+    be = Backend(info["table"])
+    ds = be.tbl.to_lance()
+    rng = np.random.default_rng()
+    P, R = int(info["nprobes"]), int(info["refine"])
+    done.put(("ready", 0, 0.0))
+    while True:
+        job = jobs.get()
+        if job is None:
+            return
+        i, qi, k = job
+        if i == -3:
+            ds.take(np.sort(rng.integers(0, be.n, size=int(qi))).tolist(), columns=["vector"])
+            done.put(("bg", i, time.perf_counter()))
+            continue
+        be.search(q[qi], int(k), P, R if int(k) <= 10 else deep_refine(R, int(k)))
         done.put(("bg" if i < -1 else "done", i, time.perf_counter()))
 
 
@@ -398,7 +427,7 @@ def main():
                     help="11-27: arms whose timing lists per-request vector fetches (QVCache: it fetches each miss's answer vectors "
                          "from the backend to insert them; qv_fetch_runs.py) issue those fetches as background reads right after the "
                          "request, the same charge as ours")
-    ap.add_argument("--backend", choices=["diskann", "pgvector", "s3v"], default="diskann",
+    ap.add_argument("--backend", choices=["diskann", "pgvector", "s3v", "lance"], default="diskann",
                     help="11-28: pgvector = PostgreSQL + pgvector HNSW (pgvector/pg_container.sh MODE=serve), table and hnsw.ef_search "
                          "from results/backends/<w>/pgvector.json")
     ap.add_argument("--pg-sock", default="/local/home/jialind/pgv/sock")
@@ -419,6 +448,10 @@ def main():
         sv = json.loads((RES / "backends" / f"{w.name}-s3v" / "s3v.json").read_text())
         ld = json.loads((RES / "backends" / "s3v" / sv["index"] / "load.json").read_text())
         info = {"backend": "s3v", "index": sv["index"], "n_db": int(ld["n"]), "L": 0, "W": 0, "nodes": 0}
+    elif a.backend == "lance":
+        lj = json.loads((RES / "backends" / f"{w.name}-lance" / "lance.json").read_text())
+        info = {"backend": "lance", "table": lj["table"], "nprobes": int(lj["nprobes"]), "refine": int(lj["refine_factor"]),
+                "L": int(lj["nprobes"]), "W": int(lj["refine_factor"]), "nodes": 0}
     else:
         info = w.backend_info()
         info["nodes"] = w.node_cache() if a.nodes is None else a.nodes
@@ -491,7 +524,7 @@ def main():
         jobs.put((-1, int(qids[i]), 10))
     for i in range(300):
         done.get(timeout=600)
-    disk = DiskShare(pids=[] if a.backend in ("pgvector", "s3v") else [p.pid for p in procs],
+    disk = DiskShare(pids=[] if a.backend in ("pgvector", "s3v", "lance") else [p.pid for p in procs],
                      container="pgv" if a.backend == "pgvector" else None)
     out = []
     for c in a.clients:
