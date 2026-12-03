@@ -100,7 +100,7 @@ run and skip runs whose output folder has a `DONE` file.
 ```
 
 writes `results/latest/paper/eval_<name>.pdf` (for LaTeX) and `.png` (a preview) for hitrate, latency, throughput, pgvector,
-backend_latency, drift, updates, update_cost, scaling, tsweep and varyk. The figures are drawn at the paper's text width (7 in;
+lance, backend_latency, drift, updates, update_cost, scaling, tsweep and varyk. The figures are drawn at the paper's text width (7 in;
 update_cost at column width) with one legend above the panels, placed after layout so that it never covers a title, and log axes
 that thin their tick labels so they never overlap. Look at every PNG before copying the PDFs to the paper's `figures/`. The internal
 plot scripts (`plot_headline.py`, `plot_timing_v2.py`, `plot_throughput_v2.py`, `plot_backend_sweep.py`, `plot_drift_grid.py`,

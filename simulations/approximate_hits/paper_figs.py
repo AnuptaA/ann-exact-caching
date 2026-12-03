@@ -364,6 +364,85 @@ def fig_pgvector(out):
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
+def lance_run(f):
+    """(hit, dt_ms, recall of hits) of a timed run in front of LanceDB, or None while it is missing / running"""
+    f = Path(f)
+    if not f.exists() or not (f.name.startswith("timedf_") or (f.parent / "DONE").exists()):
+        return None
+    r = json.loads(f.read_text())
+    t = r["timing"]
+    if r.get("log"):
+        L = r["log"]
+        s = sum(b["served"] for b in L)
+        rec = sum(b["served_retention_sum"] for b in L) / max(s, 1)
+    else:                                       # QVCache: the run's own recall of hits
+        rec = float(np.mean(r["retention"]))
+    return np.asarray(t["hit"], bool), np.asarray(t["dt_ms"], float), rec
+
+
+def fig_lance(out):
+    """composed speedup in mean single-client latency over LanceDB alone (tables on S3); ReCal's misses are charged LanceDB's latency
+    for ReCal's deeper miss query (its answer list of depth R), the other caches' misses LanceDB's latency for the top 10"""
+    import pg_compose as C
+    order = [w for _, w in PANELS]
+    fig, axes = plt.subplots(1, 6, figsize=(FULL, 1.55))
+    fig.subplots_adjust(left=0.075, right=0.995, top=0.78, bottom=0.2, wspace=0.42)
+    for c, w in enumerate(order):
+        ax = axes[c]
+        info = json.loads((RES / "backends" / f"{w}-lance" / "lance.json").read_text())
+        lt = RES / "timing_v6" / f"{w}-lance"
+        l10 = float(np.mean(np.load(lt / "backend_s50_lat.npy"))) * 1e3
+        lR = float(np.mean(np.load(lt / f"backend_s50_lat_k{info['deep']}.npy"))) * 1e3
+        bs = C.BUDGETS.get(w, C.DEFAULT_B)
+        vals = [1.0]
+        ax.axhline(1.0, color="0.45", ls="--", lw=0.8)
+        for tech, sk in (("ours", "recal"), ("aker", "aker"), ("prox", "prox"), ("qvcache", "qvcache")):
+            lab, col, mk, lw = SYS[sk]
+            pts = []
+            for j, b in enumerate(bs):
+                d = f"b{b}"
+                if tech == "ours":
+                    f = RES / "lance_v9" / w / d / "timed" / "ogreedy.json"
+                elif tech in ("aker", "prox"):
+                    f = RES / "lance_aker" / w / d / f"{tech}_timed" / "aker.json"
+                else:
+                    try:
+                        tag = json.loads((RES / "qvcache_det_lance" / w / d / "final.json").read_text())["setting"]
+                    except OSError:
+                        continue
+                    f = RES / "qvcache_det_lance" / w / d / "runs" / f"timedf_{tag}.json"
+                r = lance_run(f)
+                if r is None:
+                    continue
+                hit, dt, rec = r
+                miss = lR if tech == "ours" else l10
+                pts.append((j, l10 / float(np.mean(dt + np.where(hit, 0.0, miss))), rec))
+            if pts:
+                ax.plot([p[0] for p in pts], [p[1] for p in pts], color=col, lw=lw * 0.9, zorder=3 if sk == "recal" else 2)
+                for j, sp, rec in pts:
+                    ax.plot(j, sp, marker=mk, ms=2.8, color=col, mfc=col if rec >= (T if sk == "recal" else T - TOL) else "white",
+                            mew=0.8, ls="none")
+                vals += [p[1] for p in pts]
+        ax.set_ylim(min(vals) * 0.9, max(vals) * 1.12)
+        ax.set_xticks(range(len(bs)))
+        ax.set_xticklabels([pct(b).replace("0.", ".") for b in bs], fontsize=5.6)
+        ax.set_xlim(-0.35, len(bs) - 0.65)
+        ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}x"))
+        ax.tick_params(axis="y", labelsize=5.8)
+        ax.grid(alpha=0.3)
+        ax.set_title(SHORT[w], fontsize=6.6, loc="left", fontweight="bold", pad=8.5)
+        ax.annotate(f"{l10:.0f} / {lR:.0f} ms", xy=(0, 1), xycoords="axes fraction", xytext=(0, 1.8), textcoords="offset points",
+                    ha="left", va="bottom", fontsize=6.0, color="0.2")
+        if c == 0:
+            ax.set_ylabel("speedup")
+    fig_xlabel(fig, XCACHE, axes)
+    hs = [Line2D([], [], color="0.45", ls="--", lw=0.8, label="LanceDB alone")] + [handle(k) for k in ("recal", "aker", "prox", "qvcache")] + [
+        Line2D([], [], **HOLLOW)]
+    legend_top(fig, hs, ncol=6)
+    save(fig, out, "lance")
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
 def fig_backend_latency(out):
     """speedup in mean latency against the backend's latency per query (cache 1%; MedRAG-Zipf 0.1%)"""
     import plot_backend_sweep as BS
@@ -693,7 +772,7 @@ def fig_varyk(out):
     save(fig, out, "varyk")
 
 
-FIGS = {"hitrate": fig_hitrate, "latency": fig_latency, "throughput": fig_throughput, "pgvector": fig_pgvector,
+FIGS = {"hitrate": fig_hitrate, "latency": fig_latency, "throughput": fig_throughput, "pgvector": fig_pgvector, "lance": fig_lance,
         "backend_latency": fig_backend_latency, "drift": fig_drift, "updates": fig_updates, "update_cost": fig_update_cost,
         "scaling": fig_scaling, "tsweep": fig_tsweep, "varyk": fig_varyk}
 

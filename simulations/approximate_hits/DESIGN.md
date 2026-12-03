@@ -182,9 +182,16 @@ LAION and TriviaQA 0.6.
 - **Deciding search list inside the cold start.** `tune_core.py` applies the agreement rule per cell on the saved cold-start cache,
   outside the simulator; runs without a tuned cell reuse the value of a tuned cell of the same workload. The rule needs only
   cold-start data, so it can move into the cold start like the serving list (the paper describes it that way).
-- **Largest ball and R.** The K'max rule (the largest menu size below R) and the caps on R (128; 500 for TriviaQA) are fixed
-  rules, not studied as rules. For backends where a deep list costs extra or is less accurate (LanceDB: recall@100 0.63 on SPACEV),
-  shallower entries may be better.
+- **Largest ball and R, and the cost of a deep list.** The K'max rule (the largest menu size below R) and the caps on R (128; 500
+  for TriviaQA) are fixed rules, not studied as rules. They assume that the backend returns its top R at little extra cost, which
+  holds for graph indexes (R <= the search list) but not for LanceDB on S3: its deeper query re-ranks R full vectors read from S3,
+  so on TriviaQA (R = 500) every miss of ReCal costs 2.7x a normal query (300 vs 111 ms) and ReCal is slower than LanceDB alone
+  at Zipf 0.6 (0.50x / 0.90x) and behind the baselines at Zipf 0.99 (`results/latest/lance_compose.md`). Two options, neither run:
+  (a) answer the miss with the backend's normal query and fetch the deep list in the background (it is only needed for candidates
+  at the batch's end; recomposed from the same runs, ReCal would then beat every baseline in all four TriviaQA cells: 1.32x /
+  2.17x / 2.69x / 4.67x, at the price of extra background S3 reads), or (b) choose R by the backend's cost of a deep list.
+  LanceDB's deep lists are also less accurate (recall@100 0.63 on SPACEV), and LanceDB keeps PQ codes in memory that ReCal could
+  reuse as shell samples (not done: the LanceDB runs use ReCal's own 4-bit codes).
 - **Ball-overlap feature** (parked): heavy overlap among the best-fitting balls makes the model pessimistic.
 - **An invariant score.** No feature variant made a frozen lambda transfer across sampling rates p; per-state recalibration stays
   necessary (it is cheap).
