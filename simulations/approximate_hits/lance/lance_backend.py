@@ -53,6 +53,8 @@ def padded(d):
 
 
 def storage_options():
+    if os.environ.get("LANCE_INSTANCE_ROLE") == "1":    # credentials from the instance role, refreshed by LanceDB itself
+        return {"region": REGION}
     import boto3
     c = boto3.Session(profile_name=os.environ.get("AWS_PROFILE", "lance")).get_credentials().get_frozen_credentials()
     o = {"aws_access_key_id": c.access_key, "aws_secret_access_key": c.secret_key, "region": REGION}
