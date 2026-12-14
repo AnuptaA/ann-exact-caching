@@ -1132,7 +1132,7 @@ class Sim:
             self._og_diag = (0.0, 0.0)
             self._aux_bytes = None
             before = set(self.cache.entries)
-            fetched0, samp0 = self.cache.vectors_fetched, int(getattr(self.cache, "samp_new", 0))
+            fetched0, samp0 = getattr(self.cache, "reads", self.cache.vectors_fetched), int(getattr(self.cache, "samp_new", 0))
             self._ogreedy_step(qb, serve, near, t)
             # 11-26: maintenance wall time (repop_s); 11-27: also CPU seconds of the process (repop_cpu_s: immune to SIGSTOP pauses by
             # quiet_tp.sh, counts every BLAS thread), and the share of both spent on the logged-only oracle diagnostic (diag_*), which
@@ -1142,7 +1142,7 @@ class Sim:
                                                       "diag_s": self._og_diag[0], "diag_cpu_s": self._og_diag[1]})
             now = set(self.cache.entries)
             self._ex = {"ex_added": len(now - before), "ex_evicted": len(before - now),
-                        "ex_vectors_read": int(self.cache.vectors_fetched - fetched0),
+                        "ex_vectors_read": int(getattr(self.cache, "reads", self.cache.vectors_fetched) - fetched0),
                         "ex_samples_read": int(getattr(self.cache, "samp_new", 0) - samp0),
                         "ex_wall_s": self.cost["maint"][-1]["repop_s"] - self._og_diag[0], "aux_bytes": self._aux_bytes}
             if self.acct is not None:
@@ -2241,9 +2241,10 @@ class Sim:
                 st = self.cache.update_stats
                 if getattr(self.a, "insert_check", "linear") != "linear":
                     self.cost["center_checks"] += st["center_checks"]
+                    self.cost["center_graph_distances_est"] = self.cost.get("center_graph_distances_est", 0) + st["graph_distances_est"]
                 self.cost["delete_reads"] = self.cost.get("delete_reads", 0) + st["reads"]
                 self.cost["delete_searches"] = self.cost.get("delete_searches", 0) + st["searches"]
-                st.update(center_checks=0, reads=0, searches=0)
+                st.update(center_checks=0, graph_distances_est=0, reads=0, searches=0)
         if self.a.method != "lru" and self.cache.memory() > self.M:
             self.cache.set_p_to_fill()
         if __import__("os").environ.get("CORE_CHECK") and hasattr(self.cache, "check"):

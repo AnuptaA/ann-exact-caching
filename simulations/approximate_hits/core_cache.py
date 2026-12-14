@@ -93,7 +93,9 @@ class CoreCache(Cache):
         self.insert_m, self.insert_ef = 64, 64
         self.center_graph_m = int(center_graph_m)
         self._lists = {}
-        self.update_stats = {"searches": 0, "center_checks": 0, "reads": 0}
+        self.update_stats = {"searches": 0, "center_checks": 0, "graph_distances_est": 0, "reads": 0}
+        self.reads = 0                       # vectors a real cache reads from the backend (see _count_reads)
+        self._read_exempt = np.empty(0, dtype=np.int64)
 
     # -- the core mirror ------------------------------------------------------------------
     def _scope(self):
@@ -159,6 +161,7 @@ class CoreCache(Cache):
             self._holders.setdefault(v, set()).add(int(c))
         fresh = np.unique(ball[self._count[ball] == 0])
         self._fetched += len(fresh)
+        self._count_reads(fresh)
         self.samp_fetched = getattr(self, "samp_fetched", 0) + len(samp)     # shell-sample vectors (re)coded (doc 9as)
         # 11-21: vectors a real cache must read for its shell sample: only ones no current entry samples already (a
         # resized or re-added entry re-codes its sample, but those vectors are in memory)
@@ -249,7 +252,8 @@ class CoreCache(Cache):
         ids = np.unique(np.asarray(ids, dtype=np.int64))
         ins, dele = ids[pres[ids]], ids[~pres[ids]]
         shrink = self.delete_rule == "shrink"
-        fetched0 = self._fetched
+        reads0 = self.reads
+        self._read_exempt = ins
         touched = set()
         if len(dele):
             for c, e in self._lists.items():
@@ -273,8 +277,9 @@ class CoreCache(Cache):
             self._core_update(c)
         for c in redo:
             self.update_stats["searches"] += 1
-            self.add(c, self.entries[c])
-        self.update_stats["reads"] += self._fetched - fetched0
+            self.add(c, self.entries[c], fresh=True)
+        self._read_exempt = np.empty(0, dtype=np.int64)
+        self.update_stats["reads"] += self.reads - reads0
         self.n_data_refresh = getattr(self, "n_data_refresh", 0) + len(touched)
 
     def _refill(self, c):
@@ -293,7 +298,8 @@ class CoreCache(Cache):
             x = np.asarray(self._db[v], np.float32)
             if self.insert_check == "center-hnsw":
                 found = self.core.center_search(x, self.insert_m, self.insert_ef)
-                self.update_stats["center_checks"] += len(found) + self.insert_ef * 2 * self.center_graph_m
+                self.update_stats["center_checks"] += len(found)
+                self.update_stats["graph_distances_est"] += self.insert_ef * 2 * self.center_graph_m
                 idx = np.array([row_of[c] for c in found if c in row_of], dtype=np.int64)
             else:
                 idx = np.arange(len(cs))
@@ -344,6 +350,7 @@ class CoreCache(Cache):
                     del self._holders[v]
         fresh = np.unique(ba[self._count[ba] == 0]) if len(ba) else ba
         self._fetched += len(fresh)
+        self._count_reads(fresh)
         np.add.at(self._count, ba, 1)
         np.subtract.at(self._count, br, 1)
         if hasattr(self, "_samp_count") and self.shell_code != "pq":
@@ -410,13 +417,32 @@ class CoreCache(Cache):
         sh = sh[sh >= 0]
         return sh[self._count[sh] == 0] if cached is None else sh[~cached[sh]]
 
-    def add(self, c, K, shallow=False):
+    def add(self, c, K, shallow=False, fresh=False):
+        """fresh: re-create the entry from the backend's current ranking. Without it, a non-oracle rule resizes an existing entry
+        inside its stored answer list (growth never goes past the list)."""
         if c in self.entries:
+            if self.delete_rule != "oracle" and not fresh:
+                return self._resize_in_list(c, K)
+            self._read_exempt = self._parts[int(c)][0]
             self._core_remove(c)
         super().add(c, K, shallow=shallow)
         if self.delete_rule != "oracle":
             self._init_list(c)
         self._core_add(c)
+        self._read_exempt = np.empty(0, dtype=np.int64)
+
+    def _resize_in_list(self, c, K):
+        self.entries[c] = K
+        self._refill(c)
+        self._set_list_geo(c)
+        self._members_dirty = self._dirty = True
+        self._core_update(c)
+
+    def _count_reads(self, ids):
+        """Vectors newly cached, minus those the cache already held before the operation (a re-created entry's old ball) and those
+        that arrived with an insert."""
+        ids = ids[~np.isin(ids, self._read_exempt)] if len(self._read_exempt) else ids
+        self.reads += len(ids)
 
     def remove(self, c):
         self._core_remove(c)

@@ -171,3 +171,43 @@ def test_exchange_read_cost_with_a_large_weight_admits_nothing_after_warmup():
     _, res = fx.run_sim("core_static", ["--exchange-read-cost", "1", "--exchange-read-weight", "1e9"])
     assert sum(b["added"] for b in res["og_log"] if "added" in b) <= sum(b["added"] for b in base["og_log"] if "added" in b)
     assert sum(b["ex_added"] for b in res["log"] if "ex_added" in b) == 0
+
+
+def test_refill_reads_exclude_inserted_vectors():
+    sim, _ = fx.run_sim("core_update", ["--delete-rule", "refill"])
+    cache, pres = sim.cache, sim.D["present"]
+    c, e = _first_entry(sim)
+    gone = np.flatnonzero(~pres)
+    ins = gone[:1]
+    x = sim.D["q"][c]
+    sim.D["db"][ins[0]] = x
+    pres[ins] = True
+    cache.update_stats["reads"] = 0
+    cache.data_changed(ins)
+    assert ins[0] in cache._lists[c]["L"]
+    assert cache.update_stats["reads"] == 0
+
+
+def test_growth_stays_inside_the_stored_list():
+    sim, _ = fx.run_sim("core_update", ["--delete-rule", "refill"])
+    cache = sim.cache
+    c, e = _first_entry(sim)
+    ids = e["L"].copy()
+    cache.add(c, 10 ** 6)
+    assert cache._lists[c]["nb"] == len(ids)
+    assert np.array_equal(cache._lists[c]["L"], ids)
+    cache.check()
+
+
+def test_regrown_entry_does_not_recount_held_vectors():
+    sim, _ = fx.run_sim("core_static")
+    cache = sim.cache
+    c = next(iter(cache.entries))
+    before = cache.reads
+    cache.add(c, cache.entries[c])
+    assert cache.reads == before
+
+
+def test_center_hnsw_labels_the_estimated_graph_distances():
+    _, res = fx.run_sim("core_update", ["--delete-rule", "refill", "--insert-check", "center-hnsw"])
+    assert res["cost"]["center_graph_distances_est"] > 0
