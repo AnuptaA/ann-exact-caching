@@ -15,9 +15,8 @@ import argparse
 import urllib.error
 import urllib.request
 
-BUCKET = os.environ.get("LANCE_BUCKET", "ann-cache-eval-lance-037323429501")
-REGION = os.environ.get("LANCE_REGION", "us-east-1")
-PREFIX = os.environ.get("LANCE_PREFIX", "lancedb")                       # tables live under s3://BUCKET/lancedb/<index>.lance
+BUCKET, REGION = "ann-cache-eval-lance-037323429501", "us-east-1"
+PREFIX = "lancedb"                       # tables live under s3://BUCKET/lancedb/<index>.lance
 
 
 def session():
