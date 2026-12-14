@@ -62,3 +62,25 @@ def test_native_pool_job_only_where_native_differs_from_float32():
     jobs = lambda d: [n for n, _ in load_jobs("r00-smoke").jobs(d, *common.CELLS[d], 8)]
     assert "bytes_native" in jobs("spacev") and "bytes_native" in jobs("laion")
     assert "bytes_native" not in jobs("triviaqa") and "bytes_native" not in jobs("medrag")
+
+
+def test_publish_ready_is_per_dataset_and_never_overwrites(monkeypatch):
+    import publish
+
+    store = {"ops/status/recal-laion.READY", "ops/status/recal-laion.layout",
+             "ops/status/recal-medrag.READY", "ops/status/recal-medrag.layout",
+             "ops/rounds/r00-smoke/medrag.sh"}
+    uploads = []
+
+    class FakeS3:
+        def list_objects_v2(self, Bucket, Prefix, MaxKeys):
+            return {"KeyCount": int(any(k.startswith(Prefix) for k in store))}
+
+        def upload_file(self, path, bucket, key):
+            uploads.append(key)
+            store.add(key)
+
+    done = publish.publish_ready(FakeS3(), "r00-smoke", ["spacev", "laion", "medrag"])
+    assert done == ["laion"]
+    assert uploads == ["ops/rounds/r00-smoke/BRANCH", "ops/rounds/r00-smoke/laion.sh"]
+    assert publish.publish_ready(FakeS3(), "r00-smoke", ["laion", "medrag"]) == []

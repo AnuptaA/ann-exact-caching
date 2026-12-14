@@ -4,7 +4,11 @@
 
 --when-ready waits (checking every 15 minutes) until ops/status/recal-<dataset>.READY exists for all four datasets
 (--wait-layout: and .layout; --no-publish: then exit without publishing). Refuses to
-overwrite a round that is already published."""
+overwrite a round that is already published.
+
+--per-dataset [--watch] [--datasets ...] publishes the script of each listed dataset whose .READY and .layout
+exist. BRANCH is written once; a script already in S3 is never overwritten. --watch keeps polling until
+every listed dataset is published."""
 import argparse
 import sys
 import time
@@ -26,6 +30,34 @@ def ready(s3, need_layout):
     return {d: all(exists(s3, f"ops/status/recal-{d}.{k}") for k in keys) for d in DATASETS}
 
 
+def publish_ready(s3, round_name, datasets):
+    prefix = f"ops/rounds/{round_name}/"
+    src = HERE / round_name
+    state = ready(s3, True)
+    published = []
+    for d in datasets:
+        key = f"{prefix}{d}.sh"
+        if not state[d] or exists(s3, key):
+            continue
+        if not exists(s3, prefix + "BRANCH"):
+            s3.upload_file(str(src / "BRANCH"), BUCKET, prefix + "BRANCH")
+        s3.upload_file(str(src / f"{d}.sh"), BUCKET, key)
+        published.append(d)
+    return published
+
+
+def per_dataset(args):
+    s3 = boto3.client("s3")
+    todo = list(args.datasets)
+    while True:
+        for d in publish_ready(s3, args.round, todo):
+            print(f"{time.strftime('%H:%M:%S')} published {args.round}/{d}.sh", flush=True)
+        todo = [d for d in todo if not exists(s3, f"ops/rounds/{args.round}/{d}.sh")]
+        if not todo or not args.watch:
+            return
+        time.sleep(args.interval)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("round")
@@ -33,7 +65,13 @@ def main():
     ap.add_argument("--interval", type=int, default=900)
     ap.add_argument("--wait-layout", action="store_true", help="also wait for ops/status/recal-<dataset>.layout")
     ap.add_argument("--no-publish", action="store_true", help="only wait, then exit")
+    ap.add_argument("--per-dataset", action="store_true")
+    ap.add_argument("--watch", action="store_true")
+    ap.add_argument("--datasets", nargs="+", default=list(DATASETS), choices=DATASETS)
     args = ap.parse_args()
+    if args.per_dataset:
+        per_dataset(args)
+        return
     s3 = boto3.client("s3")
     while args.when_ready:
         state = ready(s3, args.wait_layout)
