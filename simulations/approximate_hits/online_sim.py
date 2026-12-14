@@ -81,6 +81,7 @@ import numpy as np
 from simulations.approximate_hits.eval_core import quantize
 from simulations.approximate_hits.eval_generalize import fit_logistic
 from simulations.approximate_hits.greedy_population import GreedyPopulator, hits_from_histograms
+from simulations.approximate_hits.presets import PRESETS
 from simulations.approximate_hits.threshold_selection import select_weighted, threshold_grid, start_from_fit
 
 logging.basicConfig(level=logging.INFO,
@@ -2683,10 +2684,32 @@ def load(prep, args):
     return D, streams
 
 
+class PresetParser(argparse.ArgumentParser):
+    """--preset NAME sets the parser's defaults from presets.py before the options are parsed, so every caller of
+    make_parser() gets it and explicit options still win."""
+
+    def parse_known_args(self, args=None, namespace=None):
+        argv = list(sys.argv[1:] if args is None else args)
+        name = None
+        for i, tok in enumerate(argv):
+            if tok == "--preset" and i + 1 < len(argv):
+                name = argv[i + 1]
+            elif tok.startswith("--preset="):
+                name = tok.split("=", 1)[1]
+        if name in PRESETS:
+            self.set_defaults(**PRESETS[name])
+            for act in self._actions:
+                if act.dest in PRESETS[name]:
+                    act.required = False
+        return super().parse_known_args(argv, namespace)
+
+
 def make_parser():
     """The simulator's options (also used by eval_timing_online.py's drift-handling ours, which
     runs this simulator's controller live)."""
-    ap = argparse.ArgumentParser(formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+    ap = PresetParser(formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+    ap.add_argument("--preset", choices=sorted(PRESETS), default=None,
+                    help="presets.py: the options that define a design (v9: DESIGN.md); options given explicitly override it")
     ap.add_argument("--prep", type=str, default="simulations/approximate_hits/results/online/esci1m")
     ap.add_argument("--og-evict", choices=["utility", "lru"], default="utility",
                     help="ogreedy: victims by credit per vector (only when below the candidate's gain "

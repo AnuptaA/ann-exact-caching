@@ -61,7 +61,7 @@ Values are those of the v9 runs (`results/final_v9/<workload>/b<budget>/headline
 | sample codes, exact-backend and pgvector runs | `--core-shell-code sq --bits 4 --shell-range robust` | own 4-bit scalar codes, range per dimension = 1st to 99th percentile | 8 and 4 bits equal uncompressed vectors; 2 bits lose 0 to 2 points (TriviaQA up to 6 at 1%) |
 | sample codes, DiskANN-backed runs | `--core-shell-code pq --core-pq-dir ...` | DiskANN's in-memory PQ codes; a sample costs a 4-byte ID | PQ check (`pq_check_jobs.py` -> `results/pq_check`, the six 1% cells, exact backend, the v6 design, seed 0; paper `tab:results-shell-codes`): hit rate +1.2 to +5.0 points (TriviaQA 0.6 27.3 -> 32.3%), recall of hits unchanged, vectors read per query cut to about a quarter (SPACEV 0.6 15.4 -> 3.7), because new samples need no reads. With own codes p was only 0.26 to 0.35 on TriviaQA and MedRAG (769-d codes are large); with PQ codes p = 1 everywhere. Not rerun on v9 |
 | balls' share of M | `--f` | 0.85 with own codes, 0.99 with PQ codes | budget-split study (`eval_shell_budget.py`): when the sample pays, the best split gives it 15 to 30% of memory, and a split chosen on held-out queries was within 0.3 points of the best. v9 uses a fixed 15% for every workload, the low end of that range |
-| sampling rate p | (set by `set_p_to_fill`) | largest p <= 1 at which balls and samples fit in M | recomputed after every exchange and after updates; the intruder count divides by p |
+| sampling rate p | (set by `set_p_to_fill`) | largest p <= 1 at which balls and samples fit in M | set at the cold start, after database changes when memory exceeds M, and after the post-update eviction; NOT after the per-batch exchange, which instead trims entries when memory exceeds the limit (`online_sim.py` `_ogreedy_step`); the intruder count divides by p |
 
 ### Features and model
 
@@ -79,7 +79,7 @@ Values are those of the v9 runs (`results/final_v9/<workload>/b<budget>/headline
 |---|---|---|---|
 | batch | `--batch` | 1000 queries | lambda, cache and audit rate fixed within a batch; an arbitrary simulation choice |
 | calibration window W | `--cal-span` | 20000 queries (labels measured at serve time, `--cal-labels serve`) | the same window values candidates and entries (`--og-span 0` = W) |
-| threshold grid | `threshold_grid` | 100 quantiles of the fit split's scores, strict to lenient | |
+| threshold grid | `threshold_grid` | 100 quantiles of the calibration window's scores (rebuilt every batch), strict to lenient | the fit split only gives the walk's start |
 | walk start | `--start fit` | the most certifiable threshold of the fit split; stricter ones are skipped | the fit split is disjoint from the calibration labels, so the order stays fixed before the labels are seen (doc 9p) |
 | bound | `select_weighted` | weighted mean recall minus z(1 - delta) standard errors (ratio estimator, inverse-probability weights: misses 1, audited hits 1/a), fixed-sequence test, stop at the first failure | fixed-sequence testing needs no multiplicity correction |
 | audit rate a | `--audit-rate 0.1 --audit-target 30` | a = clip(30 / hits of the previous batch, 0.1, 1) | the detector study found adaptive auditing the biggest lever (SPACEV, full shift: detection 2 -> 99% at 9 -> 17 audits per 1000 queries) |
