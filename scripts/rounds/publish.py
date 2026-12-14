@@ -2,7 +2,8 @@
 
   python scripts/rounds/publish.py <round> [--when-ready]
 
---when-ready waits (checking every 15 minutes) until ops/status/recal-<dataset>.READY exists for all four datasets. Refuses to
+--when-ready waits (checking every 15 minutes) until ops/status/recal-<dataset>.READY exists for all four datasets
+(--wait-layout: and .layout; --no-publish: then exit without publishing). Refuses to
 overwrite a round that is already published."""
 import argparse
 import sys
@@ -20,8 +21,9 @@ def exists(s3, key):
     return s3.list_objects_v2(Bucket=BUCKET, Prefix=key, MaxKeys=1).get("KeyCount", 0) > 0
 
 
-def ready(s3):
-    return {d: exists(s3, f"ops/status/recal-{d}.READY") for d in DATASETS}
+def ready(s3, need_layout):
+    keys = ["READY"] + (["layout"] if need_layout else [])
+    return {d: all(exists(s3, f"ops/status/recal-{d}.{k}") for k in keys) for d in DATASETS}
 
 
 def main():
@@ -29,14 +31,19 @@ def main():
     ap.add_argument("round")
     ap.add_argument("--when-ready", action="store_true")
     ap.add_argument("--interval", type=int, default=900)
+    ap.add_argument("--wait-layout", action="store_true", help="also wait for ops/status/recal-<dataset>.layout")
+    ap.add_argument("--no-publish", action="store_true", help="only wait, then exit")
     args = ap.parse_args()
     s3 = boto3.client("s3")
     while args.when_ready:
-        state = ready(s3)
+        state = ready(s3, args.wait_layout)
         print(time.strftime("%H:%M:%S"), {d: int(v) for d, v in state.items()}, flush=True)
         if all(state.values()):
             break
         time.sleep(args.interval)
+    if args.no_publish:
+        print("ready", flush=True)
+        return
     prefix = f"ops/rounds/{args.round}/"
     if exists(s3, prefix):
         sys.exit(f"{prefix} is already published")
