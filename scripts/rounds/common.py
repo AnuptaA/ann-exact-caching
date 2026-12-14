@@ -1,0 +1,135 @@
+"""Shared pieces of the experiment rounds: cells, the command of one run, and a parallel idempotent runner.
+
+A round is scripts/rounds/<round>/ with BRANCH, jobs.py (jobs(dataset) -> [(name, sets)]) and one <dataset>.sh per dataset.
+Environment: RECAL_REPO (/data/thesis), RECAL_PY (.venv-core/bin/python), RECAL_RES (results folder, relative to the repo),
+RECAL_RUNS (/data/runs/final), RECAL_LOGS (/data/logs), RECAL_PAR (jobs at once), RECAL_JOB_TIMEOUT (seconds), RECAL_S3
+(s3://recal-eval-aa/runs/final)."""
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+REPO = Path(os.environ.get("RECAL_REPO", "/data/thesis"))
+sys.path.insert(0, str(REPO))
+
+from simulations.approximate_hits.final_jobs import L
+from simulations.approximate_hits.online_sim import make_parser
+from simulations.approximate_hits.presets import as_sets
+from simulations.approximate_hits.rerun_cmd import apply_sets, command
+
+PY = os.environ.get("RECAL_PY", ".venv-core/bin/python")
+RES = os.environ.get("RECAL_RES", "simulations/approximate_hits/results")
+RUNS = Path(os.environ.get("RECAL_RUNS", "/data/runs/final"))
+LOGS = Path(os.environ.get("RECAL_LOGS", "/data/logs"))
+S3 = os.environ.get("RECAL_S3", "s3://recal-eval-aa/runs/final")
+PRESET = "v9"
+
+# dataset -> (cell, budget fraction) of the smoke round and the default cell of later rounds
+CELLS = {
+    "spacev": ("spacev-aker-0.6", 0.01),
+    "triviaqa": ("triviaqa-ip-0.6", 0.01),
+    "laion": ("rc-diffusiondb", 0.01),
+    "medrag": ("medrag-ip-100k", 0.001),
+}
+PARALLEL = {"spacev": 4, "triviaqa": 4, "laion": 4, "medrag": 6}
+
+
+def family(cell):
+    return "spacev" if cell.startswith("spacev") else "triviaqa" if cell.startswith("triviaqa") else cell
+
+
+def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0):
+    """Every option of a run that the v9 preset does not set: the cell's data, size and labels."""
+    fam = family(cell)
+    R = min(500, L[fam]) if fam == "triviaqa" else min(128, L[fam])
+    kmax = 500 if R >= 500 else 100 if R >= 128 else 50
+    sets = [f"prep={RES}/online/{cell}", "stream=trace", f"budget={budget}", f"R={R}", f"max_ball_k={kmax}", "warmup=none",
+            f"out={out}", f"backend_file={RES}/backends/{cell}/diskann.npz", "backend_target=0.95", f"core_threads={threads}",
+            f"seed={seed}"]
+    tuning = REPO / RES / "tuning_core" / cell / f"b{budget:g}.json"
+    if tuning.exists():
+        sets.append(f"core_ef1={json.loads(tuning.read_text())['stage1']['ef']}")
+    if max_queries:
+        sets.append(f"max_queries={max_queries}")
+    return sets
+
+
+def run_command(sets):
+    base = vars(make_parser().parse_args(["--preset", PRESET]))
+    return command(apply_sets(base, as_sets(PRESET) + sets), python=PY)
+
+
+def missing_inputs(sets):
+    """Input files a run needs that are not there (checked before the run starts)."""
+    kv = dict(s.split("=", 1) for s in sets)
+    need = [kv["prep"], kv["backend_file"]]
+    if kv.get("data_change", "none") != "none":
+        need.append(f"{kv['prep']}/data_{kv['data_change']}.npz")
+    return [p for p in need if not (REPO / p).exists()]
+
+
+def commit():
+    out = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True)
+    return out.stdout.strip() or "unknown"
+
+
+def sync(src, dst):
+    try:
+        return subprocess.run(["aws", "s3", "sync", str(src), dst, "--only-show-errors"]).returncode
+    except FileNotFoundError:
+        return 127
+
+
+def run_job(rnd, dataset, name, sets, timeout):
+    out = RUNS / rnd / dataset / name
+    log_dir = LOGS / rnd
+    log_dir.mkdir(parents=True, exist_ok=True)
+    if (out / "DONE").exists():
+        return name, "skipped"
+    gone = missing_inputs(sets)
+    out.mkdir(parents=True, exist_ok=True)
+    if gone:
+        (out / "FAILED").write_text("missing inputs: " + ", ".join(gone) + "\n")
+        sync(out, f"{S3}/{rnd}/{dataset}/{name}")
+        return name, "missing: " + ", ".join(gone)
+    cmd = run_command(sets)
+    meta = {"round": rnd, "dataset": dataset, "job": name, "sets": sets, "command": cmd, "git_commit": commit(),
+            "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    (out / "job.json").write_text(json.dumps(meta, indent=1))
+    t0 = time.time()
+    with open(log_dir / f"{dataset}_{name}.log", "w") as log:
+        try:
+            rc = subprocess.run(cmd, shell=True, cwd=REPO, stdout=log, stderr=subprocess.STDOUT, timeout=timeout,
+                                env=dict(os.environ, PYTHONPATH=str(REPO))).returncode
+        except subprocess.TimeoutExpired:
+            rc = -9
+    meta.update(returncode=rc, seconds=round(time.time() - t0, 1))
+    (out / "job.json").write_text(json.dumps(meta, indent=1))
+    (out / ("DONE" if rc == 0 else "FAILED")).write_text(f"rc {rc}\n")
+    subprocess.run(["cp", str(log_dir / f"{dataset}_{name}.log"), str(out / "log.txt")])
+    sync(out, f"{S3}/{rnd}/{dataset}/{name}")
+    return name, "ok" if rc == 0 else f"failed rc {rc}"
+
+
+def main(rnd, dataset):
+    spec = importlib.util.spec_from_file_location("jobs", REPO / "scripts" / "rounds" / rnd / "jobs.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    workers = int(os.environ.get("RECAL_PAR", PARALLEL[dataset]))
+    threads = max(1, (os.cpu_count() or 32) // workers)
+    cell, budget = CELLS[dataset]
+    jobs = mod.jobs(dataset, cell, budget, threads)
+    timeout = int(os.environ.get("RECAL_JOB_TIMEOUT", 6 * 3600))
+    print(f"{rnd} {dataset}: {len(jobs)} jobs, {workers} at once, {threads} threads each", flush=True)
+    with ThreadPoolExecutor(workers) as pool:
+        results = list(pool.map(lambda j: run_job(rnd, dataset, j[0], j[1], timeout), jobs))
+    for name, status in results:
+        print(f"{name}: {status}", flush=True)
+    summary = LOGS / rnd / f"{dataset}_summary.json"
+    summary.write_text(json.dumps(dict(results), indent=1))
+    sync(LOGS / rnd, f"{S3}/{rnd}/{dataset}/_logs")
+    return 0 if all(s in ("ok", "skipped") for _, s in results) else 1

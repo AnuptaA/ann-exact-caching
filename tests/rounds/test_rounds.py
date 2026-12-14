@@ -1,0 +1,58 @@
+"""The round scripts: every smoke command parses, jobs skip when done, and missing inputs fail with a marker."""
+import importlib.util
+import os
+import shlex
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).parent.parent.parent
+os.environ["RECAL_REPO"] = str(REPO)
+
+import pytest
+
+pytest.importorskip("simulations.approximate_hits.online_sim")
+sys.path.insert(0, str(REPO / "scripts" / "rounds"))
+
+import common
+from simulations.approximate_hits.online_sim import make_parser
+
+
+def load_jobs(rnd):
+    spec = importlib.util.spec_from_file_location("jobs", REPO / "scripts" / "rounds" / rnd / "jobs.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.parametrize("dataset", list(common.CELLS))
+def test_smoke_commands_parse(dataset):
+    cell, budget = common.CELLS[dataset]
+    for name, sets in load_jobs("r00-smoke").jobs(dataset, cell, budget, 8):
+        tokens = shlex.split(common.run_command(sets))
+        args = make_parser().parse_args(tokens[[i for i, t in enumerate(tokens) if t.endswith("online_sim.py")][0] + 1:])
+        assert args.max_queries == 30000 and args.backend_target == "0.95" and args.seed == 0
+        assert args.out.endswith(f"r00-smoke/{dataset}/{name}")
+
+
+def test_update_jobs_only_on_update_datasets():
+    jobs = lambda d: [n for n, _ in load_jobs("r00-smoke").jobs(d, *common.CELLS[d], 8)]
+    assert "upd_requery" in jobs("spacev") and "upd_requery" in jobs("triviaqa")
+    assert "upd_requery" not in jobs("laion") and "upd_requery" not in jobs("medrag")
+
+
+def test_every_round_names_the_branch():
+    for rnd in ("r00-smoke",):
+        assert (REPO / "scripts" / "rounds" / rnd / "BRANCH").read_text().strip() == "recal"
+        for d in common.CELLS:
+            assert (REPO / "scripts" / "rounds" / rnd / f"{d}.sh").exists()
+
+
+def test_missing_inputs_fail_with_a_marker_and_done_jobs_skip(tmp_path, monkeypatch):
+    monkeypatch.setattr(common, "RUNS", tmp_path / "runs")
+    monkeypatch.setattr(common, "LOGS", tmp_path / "logs")
+    monkeypatch.setattr(common, "sync", lambda *a: 0)
+    sets = ["prep=results/none", "backend_file=results/none/diskann.npz", "stream=trace"]
+    name, status = common.run_job("rX", "spacev", "j", sets, 60)
+    assert status.startswith("missing") and (tmp_path / "runs/rX/spacev/j/FAILED").exists()
+    (tmp_path / "runs/rX/spacev/j/DONE").write_text("rc 0\n")
+    assert common.run_job("rX", "spacev", "j", sets, 60)[1] == "skipped"

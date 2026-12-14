@@ -101,6 +101,18 @@ SCAN = (1000, 2000, 5000, 10000, 20000)   # retention test windows (queries)
 #-------------------------------------------------------------------------------
 
 
+def git_commit():
+    """HEAD of the code's checkout, with -dirty when tracked files differ; unknown outside git."""
+    import subprocess
+    here = str(Path(__file__).parent)
+    try:
+        head = subprocess.check_output(["git", "-C", here, "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL).strip()
+        dirty = subprocess.call(["git", "-C", here, "diff", "--quiet", "HEAD"], stderr=subprocess.DEVNULL) != 0
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+    return head + ("-dirty" if dirty else "")
+
+
 def sq_dist(a, b, b_sq):
     """Squared Euclidean distances (float32), clipped at 0."""
     d = (a * a).sum(axis=1)[:, None] + b_sq[None, :] - 2.0 * (a @ b.T)
@@ -3245,6 +3257,8 @@ def main():
         res = dict(cls(D, stream, args).run(), method=args.method, args=vars(args))
     else:
         res = Sim(D, stream, args).run(args.method)
+    res["git_commit"] = git_commit()
+    res["native_bytes"] = int(D.get("native_bytes", 4))
     if "backend_recall_measured" in D:
         res["backend"] = dict(D["backend_recall_measured"],
                               target=args.backend_target if args.backend_file
