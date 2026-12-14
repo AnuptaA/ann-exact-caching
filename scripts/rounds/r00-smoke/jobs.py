@@ -9,6 +9,7 @@ import common
 
 RUN = "r00-smoke"
 MAX_QUERIES = 30000        # cold start (at most 20,000 queries) + 10,000
+FLOAT32_BASE = ("triviaqa", "medrag")
 UPDATE_STREAM = ["data_change=shell", "schedule=gradual"]
 
 
@@ -17,9 +18,9 @@ def jobs(dataset, cell, budget, threads):
         out = common.RUNS / RUN / dataset / name
         return common.base_sets(cell, budget, out, MAX_QUERIES, threads) + extra
 
-    plan = [("v9", []),
-            ("bytes_f32", ["memory_accounting=bytes", "pool_dtype=float32"]),
-            ("bytes_native", ["memory_accounting=bytes", "pool_dtype=native"])]
+    plan = [("v9", []), ("bytes_f32", ["memory_accounting=bytes", "pool_dtype=float32"])]
+    if dataset not in FLOAT32_BASE:       # native equals float32 there: the same run twice
+        plan.append(("bytes_native", ["memory_accounting=bytes", "pool_dtype=native"]))
     if dataset in ("spacev", "triviaqa"):
         plan += [("upd_oracle", UPDATE_STREAM)]
         plan += [(f"upd_{rule}", UPDATE_STREAM + [f"delete_rule={rule}"]) for rule in ("shrink", "refill", "requery")]

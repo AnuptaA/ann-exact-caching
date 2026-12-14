@@ -56,3 +56,9 @@ def test_missing_inputs_fail_with_a_marker_and_done_jobs_skip(tmp_path, monkeypa
     assert status.startswith("missing") and (tmp_path / "runs/rX/spacev/j/FAILED").exists()
     (tmp_path / "runs/rX/spacev/j/DONE").write_text("rc 0\n")
     assert common.run_job("rX", "spacev", "j", sets, 60)[1] == "skipped"
+
+
+def test_native_pool_job_only_where_native_differs_from_float32():
+    jobs = lambda d: [n for n, _ in load_jobs("r00-smoke").jobs(d, *common.CELLS[d], 8)]
+    assert "bytes_native" in jobs("spacev") and "bytes_native" in jobs("laion")
+    assert "bytes_native" not in jobs("triviaqa") and "bytes_native" not in jobs("medrag")
