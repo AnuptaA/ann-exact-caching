@@ -84,3 +84,15 @@ def test_publish_ready_is_per_dataset_and_never_overwrites(monkeypatch):
     assert done == ["laion"]
     assert uploads == ["ops/rounds/r00-smoke/BRANCH", "ops/rounds/r00-smoke/laion.sh"]
     assert publish.publish_ready(FakeS3(), "r00-smoke", ["laion", "medrag"]) == []
+
+
+def test_update_jobs_use_the_exact_backend():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("r00jobs", REPO / "scripts/rounds/r00-smoke/jobs.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    for name, sets in mod.jobs("triviaqa", "triviaqa-ip-0.6", 0.01, 4):
+        has_labels = any(s.startswith("backend_file=") for s in sets)
+        assert has_labels == (not name.startswith("upd_")), name
+        make_parser()

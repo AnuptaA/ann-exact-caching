@@ -42,14 +42,15 @@ def family(cell):
     return "spacev" if cell.startswith("spacev") else "triviaqa" if cell.startswith("triviaqa") else cell
 
 
-def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0):
+def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=True):
     """Every option of a run that the v9 preset does not set: the cell's data, size and labels."""
     fam = family(cell)
     R = min(500, L[fam]) if fam == "triviaqa" else min(128, L[fam])
     kmax = 500 if R >= 500 else 100 if R >= 128 else 50
     sets = [f"prep={RES}/online/{cell}", "stream=trace", f"budget={budget}", f"R={R}", f"max_ball_k={kmax}", "warmup=none",
-            f"out={out}", f"backend_file={RES}/backends/{cell}/diskann.npz", "backend_target=0.95", f"core_threads={threads}",
-            f"seed={seed}"]
+            f"out={out}", f"core_threads={threads}", f"seed={seed}"]
+    if labels:       # update cells run on the exact backend: online_sim refuses index labels with a changing database
+        sets += [f"backend_file={RES}/backends/{cell}/diskann.npz", "backend_target=0.95"]
     tuning = REPO / RES / "tuning_core" / cell / f"b{budget:g}.json"
     if tuning.exists():
         sets.append(f"core_ef1={json.loads(tuning.read_text())['stage1']['ef']}")
@@ -66,7 +67,7 @@ def run_command(sets):
 def missing_inputs(sets):
     """Input files a run needs that are not there (checked before the run starts)."""
     kv = dict(s.split("=", 1) for s in sets)
-    need = [kv["prep"], kv["backend_file"]]
+    need = [kv["prep"]] + ([kv["backend_file"]] if "backend_file" in kv else [])
     if kv.get("data_change", "none") != "none":
         need.append(f"{kv['prep']}/data_{kv['data_change']}.npz")
     return [p for p in need if not (REPO / p).exists()]
