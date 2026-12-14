@@ -26,8 +26,9 @@ FAST_SCORE = 1e9      # the core's score of an exact repeat (fast path, doc 9ak)
 class CoreCache(Cache):
     def __init__(self, D, k, R, bits, budget, maintain=True, threads=8, ef1=0, ef2=0, ball_mode="fit", ball_m=64,
                  ball_ef=64, ball_scan_below=1000, repeat_fast=False, shell_code="sq", insert_ef=40, shell_range="minmax", serve_balls=0,
-                 pq_dir=None, p_cap=1.0, serve_cert=False):
+                 pq_dir=None, p_cap=1.0, serve_cert=False, graph_m=32, center_graph_m=16, acct=None):
         super().__init__(D, k, R, bits, budget, maintain=maintain)
+        self.acct = acct                 # accounting.Accounting: memory charged in bytes (--memory-accounting bytes); None = v9
         self.p_cap = float(p_cap)        # 11-27: largest shell sampling rate (PQ shells: p reaches 1 and the intruder count scans every sample)
         if not maintain:
             raise ValueError("CoreCache: frozen (unmaintained) balls are not supported")
@@ -36,8 +37,11 @@ class CoreCache(Cache):
         self._q = self.D["q"]
         self.dim = self._db.shape[1]
         # exact search (headline, ef1 = 0) needs no graph: none is maintained
-        self.core = Core(self.dim, k, 0, capacity=int(max(budget, 1024)) + 1024, graph=bool(ef1 > 0))
+        self.core = Core(self.dim, k, 0, M=int(graph_m), capacity=int(max(budget, 1024)) + 1024, graph=bool(ef1 > 0))
         self.core.set_threads(threads)
+        if center_graph_m != 16:
+            self.core.set_center_m(int(center_graph_m))
+        self._members_total = 0          # ball members over all entries (member lists, bytes accounting)
         if insert_ef != 40:
             self.core.set_insert_ef(int(insert_ef))
         self.serve_balls = int(serve_balls)       # doc 9an: serve hits from the union of the n best-fit balls
@@ -84,6 +88,12 @@ class CoreCache(Cache):
         self._parts = {}                     # entry center -> (ball ids, sample ids) as added to the core (database changes, doc 9aw)
         self._core_p = None                  # sampling rate the core's samples were built with
         self._scope_set = None
+        self.delete_rule = "oracle"
+        self.insert_check = "linear"
+        self.insert_m, self.insert_ef = 64, 64
+        self.center_graph_m = int(center_graph_m)
+        self._lists = {}
+        self.update_stats = {"searches": 0, "center_checks": 0, "reads": 0}
 
     # -- the core mirror ------------------------------------------------------------------
     def _scope(self):
@@ -99,6 +109,32 @@ class CoreCache(Cache):
         x = np.clip(np.asarray(x, np.float64), self.qlo, self.qhi)
         return (self.qlo + np.round((x - self.qlo) / step) * step).astype(np.float32)
 
+    def _ball_shell(self, c):
+        if self.delete_rule == "oracle":
+            return Cache._ball_shell(self, c)
+        e = self._lists[int(c)]
+        return e["L"][:e["nb"]], e["L"][e["nb"]:]
+
+    def _radius_to(self, c, v):
+        return float(np.sqrt(((self._q[c] - self._db[v]) ** 2).sum()))
+
+    def _init_list(self, c):
+        """The entry's stored answer list as the backend returned it: ball members then shell, in rank order (R present ids)."""
+        c = int(c)
+        row = self.D["rank"][c]
+        pe, ps, rad = self.geo[c]
+        pres = self.D["present"]
+        ids = row[:ps]
+        ids = ids[(ids >= 0) & pres[np.maximum(ids, 0)]]
+        head = row[:pe]
+        nb = int(pres[np.maximum(head, 0)][head >= 0].sum())
+        self._lists[c] = {"L": ids.astype(np.int64), "nb": nb, "rad": rad}
+        self._set_list_geo(c)
+
+    def _set_list_geo(self, c):
+        e = self._lists[c]
+        self.geo[c] = (e["nb"], len(e["L"]), e["rad"])
+
     def _entry_parts(self, c):
         ball, shell = self._ball_shell(int(c))
         pres = self.D["present"]
@@ -112,6 +148,7 @@ class CoreCache(Cache):
     def _core_add(self, c):
         ball, samp = self._entry_parts(c)
         self._parts[int(c)] = (ball, samp)
+        self._members_total += len(ball)
         sv = (np.zeros((0, self.dim), np.float32) if self.shell_code == "pq"
               else np.asarray(self._db[samp], np.float32) if self.shell_code == "rabitq"
               else self._quantize(self._db[samp]))
@@ -137,6 +174,7 @@ class CoreCache(Cache):
 
     def _core_remove(self, c):
         ball, samp = self._parts.pop(int(c))        # exactly what was added (the database may have changed since)
+        self._members_total -= len(ball)
         if hasattr(self, "_samp_count"):
             if len(samp):
                 su = np.unique(samp)
@@ -185,6 +223,8 @@ class CoreCache(Cache):
         Cache.data_changed(self)
         if not self.entries:
             return
+        if self.delete_rule != "oracle" or self.insert_check != "linear":
+            return self._data_changed_lists(ids)
         if ids is None:
             todo = list(self.entries)
         else:
@@ -195,6 +235,84 @@ class CoreCache(Cache):
             self.regeo(c)
             self._core_update(c)
         self.n_data_refresh = getattr(self, "n_data_refresh", 0) + len(todo)
+
+    def _data_changed_lists(self, ids):
+        """Updates for --delete-rule shrink | refill | requery and --insert-check center-hnsw. An entry keeps the answer
+        list the backend gave it (R ids in rank order); its ball is a prefix of that list. Changes edit the list instead of
+        reading the precomputed full ranking.
+        Delete: shrink keeps the radius and nothing joins. refill promotes the next list id so the ball keeps K members
+        (the radius moves out; the ball shrinks once the list is exhausted). requery is refill, plus one backend search
+        when a ball falls below K / 2 members.
+        Insert: found by --insert-check (distance to every center, or the m nearest centers by the center graph) and
+        joins the list when it is inside the entry's outer radius. Entries the check misses do not hear of it."""
+        pres = self.D["present"]
+        ids = np.unique(np.asarray(ids, dtype=np.int64))
+        ins, dele = ids[pres[ids]], ids[~pres[ids]]
+        shrink = self.delete_rule == "shrink"
+        fetched0 = self._fetched
+        touched = set()
+        if len(dele):
+            for c, e in self._lists.items():
+                gone = np.isin(e["L"], dele)
+                if not gone.any():
+                    continue
+                if shrink:
+                    e["nb"] -= int(gone[:e["nb"]].sum())
+                e["L"] = e["L"][~gone]
+                if not shrink:
+                    self._refill(c)
+                touched.add(c)
+        if len(ins):
+            self._apply_inserts(ins, touched, shrink)
+        redo = []
+        for c in touched:
+            if self.delete_rule == "requery" and 2 * self._lists[c]["nb"] < self.entries[c]:
+                redo.append(c)
+                continue
+            self._set_list_geo(c)
+            self._core_update(c)
+        for c in redo:
+            self.update_stats["searches"] += 1
+            self.add(c, self.entries[c])
+        self.update_stats["reads"] += self._fetched - fetched0
+        self.n_data_refresh = getattr(self, "n_data_refresh", 0) + len(touched)
+
+    def _refill(self, c):
+        e = self._lists[c]
+        e["nb"] = min(self.entries[c], len(e["L"]))
+        if e["nb"]:
+            e["rad"] = self._radius_to(c, e["L"][e["nb"] - 1])
+
+    def _apply_inserts(self, ins, touched, shrink):
+        cs = np.fromiter(self._lists.keys(), dtype=np.int64, count=len(self._lists))
+        C = np.asarray(self._q[cs], np.float32)
+        outer = np.array([self._radius_to(int(c), self._lists[int(c)]["L"][-1]) if len(self._lists[int(c)]["L"]) else -1.0
+                          for c in cs])
+        row_of = {int(c): i for i, c in enumerate(cs)}
+        for v in ins.tolist():
+            x = np.asarray(self._db[v], np.float32)
+            if self.insert_check == "center-hnsw":
+                found = self.core.center_search(x, self.insert_m, self.insert_ef)
+                self.update_stats["center_checks"] += len(found) + self.insert_ef * 2 * self.center_graph_m
+                idx = np.array([row_of[c] for c in found if c in row_of], dtype=np.int64)
+            else:
+                idx = np.arange(len(cs))
+                self.update_stats["center_checks"] += len(cs)
+            if not len(idx):
+                continue
+            d = np.sqrt(((C[idx] - x) ** 2).sum(axis=1))
+            for i, dv in zip(idx[d <= outer[idx]].tolist(), d[d <= outer[idx]].tolist()):
+                c = int(cs[i])
+                e = self._lists[c]
+                dl = np.sqrt(((np.asarray(self._db[e["L"]], np.float32) - np.asarray(self._q[c], np.float32)) ** 2).sum(axis=1))
+                pos = int(np.searchsorted(dl, dv, side="right"))
+                e["L"] = np.insert(e["L"], pos, v)[:self.R]
+                if shrink:
+                    e["nb"] += int(dv <= e["rad"])
+                else:
+                    self._refill(c)
+                outer[i] = self._radius_to(c, e["L"][-1])
+                touched.add(c)
 
     def check(self):
         """Consistency of the Python bookkeeping with the core (debug: CORE_CHECK=1)."""
@@ -235,6 +353,7 @@ class CoreCache(Cache):
                 su = np.unique(sr)
                 self._samp_count[su] = np.maximum(self._samp_count[su] - 1, 0)
         self._parts[int(c)] = (ball, samp)
+        self._members_total += len(ball) - len(old_ball)
         if self.core.dead_slots() > 0.3 * max(self.core.n_cached(), 1) and self.core.dead_slots() > 1000:
             self.core.rebuild_index(32)
 
@@ -265,7 +384,21 @@ class CoreCache(Cache):
     def n_cached(self):
         return int(self.core.n_cached())
 
+    def charge_report(self):
+        """Bytes charged by component (--memory-accounting bytes)."""
+        return self.acct.charge(self.n_cached(), int(self.core.n_samples()), len(self.entries), self._members_total,
+                                self.core.graph_bytes(), self.core.center_graph_bytes())
+
+    def overhead_units(self):
+        """Pool vectors charged for everything but the cached vectors and the shell samples (bytes accounting)."""
+        if self.acct is None:
+            return 0.0
+        return self.acct.overhead_bytes(self.charge_report()) / self.acct.unit
+
     def memory(self):
+        if self.acct is not None:
+            c = self.charge_report()
+            return sum(c.values()) / self.acct.unit
         return float(self.core.memory(self.bits))
 
     def shell_ids(self, cached=None):
@@ -281,10 +414,13 @@ class CoreCache(Cache):
         if c in self.entries:
             self._core_remove(c)
         super().add(c, K, shallow=shallow)
+        if self.delete_rule != "oracle":
+            self._init_list(c)
         self._core_add(c)
 
     def remove(self, c):
         self._core_remove(c)
+        self._lists.pop(int(c), None)
         super().remove(c)
 
     def regeo(self, c):
@@ -294,8 +430,12 @@ class CoreCache(Cache):
         """Largest sampling rate p (<= 1) such that the cached vectors plus the shell sample fit the budget (a
         pq sample costs one 4-byte id: 1 / dim of a vector)."""
         full = n_shell / self.dim if self.shell_code == "pq" else n_shell * self.bits / 32
+        room = self.budget - n_cached
+        if self.acct is not None:
+            full = n_shell * self.acct.sample_units
+            room -= self.overhead_units()
         cap = getattr(self, "p_cap", 1.0)
-        return float(np.clip((self.budget - n_cached) / full, 0.0, cap)) if full > 0 else 0.0
+        return float(np.clip(room / full, 0.0, cap)) if full > 0 else 0.0
 
     def set_p_to_fill(self):
         self.p = self._fill_p(self.n_cached(), len(self.shell_ids()))
@@ -312,6 +452,8 @@ class CoreCache(Cache):
             return super().replace(entries)
         for c, K in entries.items():
             Cache.add(self, c, K)                    # the Python-side geometry only
+            if self.delete_rule != "oracle":
+                self._init_list(c)
         cached = np.zeros(self.n_db, dtype=bool)
         for c in self.entries:
             b = self._ball_shell(int(c))[0]

@@ -127,6 +127,11 @@ public:
         if ((mode == 1 || mode == 2) && !cidx_) rebuild_center_index();
     }
     void set_threads(int n) { threads_ = std::max(1, n); }
+    // hnswlib M of the graph over the entry centers (default 16)
+    void set_center_m(int m) {
+        center_m_ = std::max(m, 2);
+        if (cidx_) rebuild_center_index();
+    }
     // Cheap serving (doc 9an): a hit is answered with the k nearest among the members of the n best-fitting entries
     // (exact scan of at most n x K vectors) instead of a search over the whole cache (stage 2); ef1 = the stage-1
     // search list that serve() uses to find those entries. n = 0: stage 2 as before.
@@ -378,7 +383,7 @@ public:
 
     void rebuild_center_index() {
         ccap_ = std::max<size_t>(2 * ec_.size() + 1024, 4096);
-        cidx_.reset(new hnswlib::HierarchicalNSW<float>(&space_, ccap_, 16, 100, seed_));
+        cidx_.reset(new hnswlib::HierarchicalNSW<float>(&space_, ccap_, center_m_, 100, seed_));
         cidx_labels_.clear();
         c_deleted_ = 0;
         for (size_t r = 0; r < ec_.size(); ++r) center_insert(ec_[r], &cstore_[r * d_]);
@@ -416,6 +421,30 @@ public:
         return (double)n_cached_ + (double)n_samp_eff_ * bits / 32.0;
     }
     size_t graph_elements() const { return hnsw_ ? hnsw_->getCurrentElementCount() : 0; }
+    // Bytes of an hnswlib graph without the vectors: per element the level-0 link list and the label, plus the upper-level
+    // link lists, measured from the index's own sizes. Elements marked deleted are not counted (a real cache compacts them).
+    static double graph_bytes_of(const hnswlib::HierarchicalNSW<float>* h, size_t deleted) {
+        if (!h) return 0.0;
+        size_t n = h->cur_element_count;
+        if (n == 0) return 0.0;
+        double total = (double)n * (double)(h->size_links_level0_ + sizeof(hnswlib::labeltype));
+        for (size_t i = 0; i < n; ++i) total += (double)h->element_levels_[i] * (double)h->size_links_per_element_;
+        return total * (double)(n > deleted ? n - deleted : 0) / (double)n;
+    }
+    double graph_bytes() const { return graph_bytes_of(hnsw_.get(), n_deleted_); }
+    double center_graph_bytes() const { return graph_bytes_of(cidx_.get(), c_deleted_); }
+    // The n entry centers nearest to x by the center graph at search list ef (finding the entries an inserted vector may
+    // fall into, without a scan of every center).
+    std::vector<i64> center_search(py::array_t<float, py::array::c_style | py::array::forcecast> x, int n, int ef) {
+        if (!cidx_) throw std::logic_error("no graph over the centers (--core-ball-mode fit-m or near)");
+        if (ec_.empty()) return {};
+        cidx_->setEf(std::max<size_t>((size_t)ef, (size_t)n));
+        auto pq = cidx_->searchKnn(x.data(), std::max<size_t>(1, std::min<size_t>((size_t)n, ec_.size())));
+        std::vector<i64> out;
+        while (!pq.empty()) { out.push_back((i64)pq.top().second); pq.pop(); }
+        std::reverse(out.begin(), out.end());
+        return out;
+    }
     size_t dead_slots() const { return vid_.size() - vfree_.size() - n_cached_; }
     size_t graph_deleted() const { return n_deleted_; }
     std::vector<i64> entries() const { return ec_; }
@@ -1049,6 +1078,7 @@ private:
     std::unique_ptr<hnswlib::HierarchicalNSW<float>> cidx_;
     std::unordered_set<i64> cidx_labels_;
     size_t ccap_ = 0, c_deleted_ = 0;
+    int center_m_ = 16;
     size_t cap_;
     hnswlib::L2Space space_;
     std::unique_ptr<hnswlib::HierarchicalNSW<float>> hnsw_;
@@ -1141,6 +1171,10 @@ PYBIND11_MODULE(_cachecore, m) {
         .def("n_entries", &Core::n_entries)
         .def("memory", &Core::memory)
         .def("graph_elements", &Core::graph_elements)
+        .def("graph_bytes", &Core::graph_bytes)
+        .def("center_graph_bytes", &Core::center_graph_bytes)
+        .def("center_search", &Core::center_search, py::arg("x"), py::arg("n"), py::arg("ef") = 64)
+        .def("set_center_m", &Core::set_center_m)
         .def("graph_deleted", &Core::graph_deleted)
         .def("dead_slots", &Core::dead_slots)
         .def("entries", &Core::entries)

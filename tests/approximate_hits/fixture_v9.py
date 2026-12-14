@@ -56,6 +56,11 @@ def world(update=False, seed=0):
 
 def run(variant, extra=(), parser=None):
     """variant: core_static | core_update | python_static. Returns the comparable summary of the run."""
+    return summary(run_sim(variant, extra, parser)[1])
+
+
+def run_sim(variant, extra=(), parser=None):
+    """Same run; returns (the Sim, its result)."""
     from simulations.approximate_hits import online_sim as osim
     cli = list(V9_CLI) + CELL + list(extra)
     if variant == "python_static":
@@ -73,8 +78,8 @@ def run(variant, extra=(), parser=None):
     if variant == "core_update":
         args.data_change = "churn"
         args.schedule = "gradual"
-    res = osim.Sim(D, stream, args).run("ogreedy")
-    return summary(res)
+    sim = osim.Sim(D, stream, args)
+    return sim, sim.run("ogreedy")
 
 
 KEYS = ("t", "n", "served", "p", "served_retention_sum", "lambda", "memory", "cached", "entries", "audit_rate", "held", "debt", "aim",

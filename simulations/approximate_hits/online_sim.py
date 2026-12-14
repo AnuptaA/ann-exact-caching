@@ -79,10 +79,10 @@ sys.path.append(str(Path(__file__).parent.parent.parent))
 import numpy as np
 
 from simulations.approximate_hits.eval_core import quantize
-from simulations.approximate_hits.eval_generalize import fit_logistic
+from simulations.approximate_hits.eval_generalize import fit_model
 from simulations.approximate_hits.greedy_population import GreedyPopulator, hits_from_histograms
 from simulations.approximate_hits.presets import PRESETS
-from simulations.approximate_hits.threshold_selection import select_weighted, threshold_grid, start_from_fit
+from simulations.approximate_hits.threshold_selection import neff_at, select_weighted, threshold_grid, start_from_fit
 
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s [%(levelname)s] %(message)s",
@@ -553,12 +553,37 @@ def two_prop_pvalue(x1, n1, x0, n0):
     return float(2 * (1 - NormalDist().cdf(abs(z))))
 
 
+REFIT_MIN_ROWS = 200
+
+
+def parse_refit(spec):
+    """--refit: ("none", 0) | ("after-stop", 0) | ("every", N)."""
+    spec = (spec or "none").strip()
+    if spec in ("none", "after-stop"):
+        return spec, 0
+    if spec.startswith("every:") and spec[6:].isdigit() and int(spec[6:]) > 0:
+        return "every", int(spec[6:])
+    raise SystemExit(f"--refit: none | after-stop | every:N, not {spec!r}")
+
+
 class Sim:
     def __init__(self, D, stream, args):
         self.D, self.stream, self.a = D, stream, args
         self.k, self.T = args.k, args.target
         self.rng = np.random.default_rng(args.seed)
         self.M = args.budget * len(D["db"])
+        self.acct = None
+        if getattr(args, "memory_accounting", "v9") == "bytes":
+            if getattr(args, "cache_impl", "python") != "core":
+                raise SystemExit("--memory-accounting bytes needs --cache-impl core")
+            from simulations.approximate_hits.accounting import Accounting
+            native = int(D.get("native_bytes", 4))
+            self.acct = Accounting(D["db"].shape[1], native if args.pool_dtype == "native" else 4, native, args.bits,
+                                   getattr(args, "core_shell_code", "sq"), args.R, getattr(args, "core_repeat_fast", False),
+                                   args.graph_m, args.center_graph_m)
+            self.M = self.acct.budget_units(args.budget, len(D["db"]))
+        elif getattr(args, "pool_dtype", "float32") != "float32":
+            raise SystemExit("--pool-dtype native needs --memory-accounting bytes")
         if getattr(args, "cache_impl", "python") == "core":     # the C++ core (doc 9ah), .venv-core
             from simulations.approximate_hits.core_cache import CoreCache
             # 11-26: --no-maintain on the core = silent database changes: the cache is never told about inserts or deletes (apply_events
@@ -575,12 +600,33 @@ class Sim:
                                    shell_range=getattr(args, "shell_range", "minmax"),
                                    serve_balls=getattr(args, "core_serve_balls", 0),
                                    serve_cert=getattr(args, "core_serve_cert", False),
-                                   p_cap=getattr(args, "shell_p_cap", 1.0))
+                                   p_cap=getattr(args, "shell_p_cap", 1.0),
+                                   graph_m=getattr(args, "graph_m", 32), center_graph_m=getattr(args, "center_graph_m", 16),
+                                   acct=self.acct)
         else:
             self.cache = Cache(D, args.k, args.R, args.bits, self.M,
                                maintain=not getattr(args, "no_maintain", False))
         self.cache.shell_scope = getattr(args, "shell_scope", "all")
+        rule, check = getattr(args, "delete_rule", "oracle"), getattr(args, "insert_check", "linear")
+        if (rule != "oracle" or check != "linear") and getattr(args, "cache_impl", "python") != "core":
+            raise SystemExit("--delete-rule and --insert-check other than the defaults need --cache-impl core")
+        if check == "center-hnsw":
+            if rule == "oracle":
+                raise SystemExit("--insert-check center-hnsw needs a delete rule other than oracle")
+            if args.core_ball_mode == "fit":
+                raise SystemExit("--insert-check center-hnsw needs a center graph (--core-ball-mode fit-m)")
+        if rule != "oracle" and getattr(args, "no_maintain", False):
+            raise SystemExit("--delete-rule needs a maintained cache")
+        if rule != "oracle" or check != "linear":
+            self.cache.delete_rule, self.cache.insert_check = rule, check
+            self.cache.insert_m, self.cache.insert_ef = args.core_ball_m, args.core_ball_ef
         self.cache.shell_balls = getattr(args, "shell_balls", 3)
+        self.refit_mode, self.refit_every = parse_refit(getattr(args, "refit", "none"))
+        if self.refit_mode != "none" and getattr(args, "timing_compose", None):
+            raise SystemExit("--refit needs untimed runs (the features of timed lookups are not kept)")
+        self._refit_pending = False
+        self.neff = None
+        self._ex = None
         self.log = []
         self.cost = {"topk": 0, "topR": 0, "center_checks": 0, "label_updates": 0}
         self.maintained = getattr(args, "cal_labels", "serve") == "maintained"
@@ -647,6 +693,8 @@ class Sim:
         self.hold_until = t + self.a.batch
         self.debt = 0.0
         self.debt_B = None          # 11-28 --debt-auto: measured again on the labels after the stop
+        if self.refit_mode == "after-stop":
+            self._refit_pending = True
 
     def reset_detection(self):
         """Start calibration and the drift tests afresh (after an alarm or a
@@ -678,10 +726,12 @@ class Sim:
         self.audits = [r for r in self.audits if r[0] > lo]
         if not self.cal:
             self.lam = None
+            self.neff = None
             return
         self.since_refresh += 1
         if t < getattr(self, "defer_cal_until", -1):      # alarm, audit mode: lambda stays while every hit is audited
             return
+        self._maybe_refit(t)
         every = getattr(self.a, "maintain_every", 1)
         if self.maintained and self.cal_stale and (self.since_refresh >= every
                                                    or self.cal_stale == "now"):
@@ -694,7 +744,7 @@ class Sim:
             out, i = [], 0
             for c in self.cal:
                 n = len(c[4])
-                out.append((c[0], sc[i:i + n], yy[i:i + n], c[3], c[4]))
+                out.append((c[0], sc[i:i + n], yy[i:i + n], c[3], c[4]) + ((X[i:i + n],) if len(c) > 5 else ()))
                 i += n
             self.cal = out
             self.cal_stale = False
@@ -703,8 +753,9 @@ class Sim:
         y = np.concatenate([c[2] for c in self.cal])
         w = np.concatenate([c[3] for c in self.cal])
         self.lam = select_weighted(s, y, w, threshold_grid(s), self.cal_target(), self.a.delta,
-                                   start=getattr(self, "lam_start", None)) \
+                                   start=getattr(self, "lam_start", None), min_neff=getattr(self.a, "min_neff", 0.0)) \
             if len(s) >= 2 else None
+        self.neff = neff_at(s, w, self.lam) if self.lam is not None else None
         if getattr(self.a, "debt_auto", False) and getattr(self, "debt_B", None) is None and self.lam is not None \
                 and getattr(self.a, "debt_budget", 0.0) > 0:
             m_ = s >= self.lam
@@ -713,6 +764,58 @@ class Sim:
                                                      rule=getattr(self.a, "debt_auto_rule", "cusum"), B0=self.a.debt_budget,
                                                      ref_sd=getattr(self.a, "debt_ref_sd", 0.15))
                 self.events.append(dict(info, t=int(t), event="debt_budget", B=float(self.debt_B), n=int(m_.sum())))
+
+    def _cut_to_budget(self, entries):
+        """Bytes accounting: the greedy choice counts cached vectors only; keep its first entries (in the order chosen) whose
+        vectors and overhead (centers, lists, graphs, estimated from the hnswlib formula) fit in f x M."""
+        a, acct = self.a, self.acct
+        limit = a.f * self.M
+        seen, keep, n_members = set(), {}, 0
+        graph = a.core_ef1 > 0
+        cgraph = a.core_ball_mode in ("fit-m", "near")
+        for c, K in entries.items():
+            ball = topk_present(self.D, [c], K)[0]
+            new = set(ball.tolist()) - seen
+            est = acct.estimate_units(len(seen) + len(new), len(keep) + 1, n_members + len(ball), graph, cgraph)
+            if est > limit and keep:
+                break
+            seen |= new
+            n_members += len(ball)
+            keep[c] = K
+        if len(keep) < len(entries):
+            logger.info(f"bytes accounting: kept {len(keep)} of the greedy's {len(entries)} entries within {limit:.0f} pool vectors")
+        return keep
+
+    def _maybe_refit(self, t):
+        """--refit: refit the model on the calibration window (features and labels as measured at serve time, with the
+        labels' weights), rescore the window with it and restart the walk from the strictest threshold (the fit split's
+        start belongs to the old model). Exact repeats keep their fast-path score."""
+        mode = self.refit_mode
+        if mode == "none":
+            return
+        if mode == "every":
+            due = t > self.a.warmup and ((t - self.a.warmup) // self.a.batch) % self.refit_every == 0
+        else:
+            due = self._refit_pending
+        if not due or not all(len(c) > 5 for c in self.cal):
+            return
+        y = np.concatenate([c[2] for c in self.cal])
+        if len(y) < REFIT_MIN_ROWS or float(y.max()) == float(y.min()):
+            return
+        X = np.vstack([c[5] for c in self.cal])
+        w = np.concatenate([c[3] for c in self.cal])
+        fast = np.concatenate([c[1] for c in self.cal]) >= 1e8
+        self.model = fit_model(self.a.model, X[~fast], y[~fast], w[~fast]) if fast.any() else fit_model(self.a.model, X, y, w)
+        out, i = [], 0
+        for c in self.cal:
+            n = len(c[1])
+            s_new = np.where(fast[i:i + n], c[1], self.model(c[5]))
+            out.append((c[0], s_new, c[2], c[3], c[4], c[5]))
+            i += n
+        self.cal = out
+        self.lam_start = None
+        self._refit_pending = False
+        self.events.append({"t": int(t), "event": "refit", "n": int(len(y)), "mode": mode})
 
     # -- warm-up -----------------------------------------------------------
 
@@ -739,8 +842,14 @@ class Sim:
         self.warm_cand_pos = np.sort(perm_idx[:len(cand)])
         entries, score_hits = greedy_entries(self.D, [(int(c), a.R) for c in cand], score,
                                              np.ones(len(score)), a.f * self.M, self.k, self.T)
+        if self.acct is not None:
+            entries = self._cut_to_budget(entries)
         self.cache.replace(entries)
         self.cache.set_p_to_fill()
+        if self.acct is not None:        # the estimate of the graphs can be short: leave out the last entries until the measured memory fits
+            while self.cache.memory() > self.M and len(self.cache.entries) > 1:
+                self.cache.remove(list(self.cache.entries)[-1])
+                self.cache.set_p_to_fill()
         if getattr(a, "core_ef2_auto", 0) and getattr(self.cache, "ef2", 0):
             # 11-30: the serving search list is chosen before any label is computed, so every calibration label describes the
             # answers the cache will actually serve
@@ -748,13 +857,13 @@ class Sim:
             self.tune_ef2(np.unique(np.asarray(fit)), a.warmup)
         X, nf = self.cache.features(fit)
         y_fit = self.y(fit, nf)
-        self.model = fit_logistic(X, y_fit)
+        self.model = fit_model(getattr(a, "model", "logistic"), X, y_fit)
         # starting threshold of the calibration walk, from the fit split (doc 9p)
         self.fit_q = fit
         self.lam_start = (start_from_fit(self.model(X), y_fit, self.T, a.delta)
                           if getattr(a, "start", "fit") == "fit" else None)
         s, X, nc = self.cache.scores(cal, self.model)
-        self.cal = [(a.warmup, s, self.y(cal, nc), np.ones(len(cal)), cal)]
+        self.cal = [(a.warmup, s, self.y(cal, nc), np.ones(len(cal)), cal) + ((X,) if self.refit_mode != "none" else ())]
         self.ref = [(a.warmup, s)]
         self.calibrate(a.warmup)
         # in-sample check (11-14): the warm-up cache on the scoring requests greedy optimized for:
@@ -1021,6 +1130,9 @@ class Sim:
             import time as _t
             _m0, _mc0 = _t.perf_counter(), _t.process_time()
             self._og_diag = (0.0, 0.0)
+            self._aux_bytes = None
+            before = set(self.cache.entries)
+            fetched0, samp0 = self.cache.vectors_fetched, int(getattr(self.cache, "samp_new", 0))
             self._ogreedy_step(qb, serve, near, t)
             # 11-26: maintenance wall time (repop_s); 11-27: also CPU seconds of the process (repop_cpu_s: immune to SIGSTOP pauses by
             # quiet_tp.sh, counts every BLAS thread), and the share of both spent on the logged-only oracle diagnostic (diag_*), which
@@ -1028,6 +1140,13 @@ class Sim:
             self.cost.setdefault("maint", []).append({"t": int(t), "repop_s": _t.perf_counter() - _m0,
                                                       "repop_cpu_s": _t.process_time() - _mc0,
                                                       "diag_s": self._og_diag[0], "diag_cpu_s": self._og_diag[1]})
+            now = set(self.cache.entries)
+            self._ex = {"ex_added": len(now - before), "ex_evicted": len(before - now),
+                        "ex_vectors_read": int(self.cache.vectors_fetched - fetched0),
+                        "ex_samples_read": int(getattr(self.cache, "samp_new", 0) - samp0),
+                        "ex_wall_s": self.cost["maint"][-1]["repop_s"] - self._og_diag[0], "aux_bytes": self._aux_bytes}
+            if self.acct is not None:
+                self._ex["charged_bytes"] = {k_: float(v_) for k_, v_ in self.cache.charge_report().items()}
         if getattr(self.a, "og_recent_share", 0.0) > 0:
             self._recent_step(qb, serve, t)
 
@@ -1075,6 +1194,10 @@ class Sim:
             cand_vec = int((~cache.cached[rows]).sum()) if len(rows) else 0
         n_cal = sum(len(c[1]) for c in self.cal)
         n_cred = sum(len(cr) for _, cr in getattr(self, "og_credit", []))
+        pb = self.acct.pool_bytes if self.acct is not None else 4
+        by = {"cand_ids": n_c * R * 4, "cand_vectors": cand_vec * self.D["db"].shape[1] * pb, "scoring_set": len(sq) * (k + 1) * 4,
+              "cal_labels": n_cal * 16, "credits": n_cred * 12}
+        self._aux_bytes = dict(by, total=sum(by.values()))
         return {"cand": n_c, "cand_ids_vec": n_c * R * 4 / vb, "cand_vectors": cand_vec,
                 "score_q": int(len(sq)), "score_ids_vec": len(sq) * (k + 1) * 4 / vb,
                 "cal_vec": n_cal * 16 / vb, "credit_vec": n_cred * 12 / vb, "budget_vec": float(self.M)}
@@ -1848,7 +1971,7 @@ class Sim:
             if fs_ratio is not None:
                 ratio = np.where(alive, fs_ratio, -1.0)
             j = int(np.argmax(ratio))
-            if ratio[j] <= 0:
+            if ratio[j] <= (getattr(a, "exchange_read_weight", 1.0) if getattr(a, "exchange_read_cost", 0) else 0):
                 break
             if fs_add:                                  # lazy greedy: re-evaluate against the current cache
                 g = fs_gain(j)
@@ -2107,11 +2230,20 @@ class Sim:
         self._last_ins = np.asarray(ids[ins], dtype=np.int64)      # 11-27: for the update-cost probe (_update_probe)
         self.ev_i = j
         n_ins = int(ins.sum())
-        self.cost["center_checks"] += n_ins * len(self.cache.entries)
+        lists_mode = getattr(self.a, "delete_rule", "oracle") != "oracle" or getattr(self.a, "insert_check", "linear") != "linear"
+        if not lists_mode or getattr(self.a, "insert_check", "linear") == "linear":
+            self.cost["center_checks"] += n_ins * len(self.cache.entries)
         if self.maintained:
             self.cost["label_updates"] += n_ins * sum(len(c[4]) for c in self.cal)
         if not (getattr(self.a, "no_maintain", False) and getattr(self.a, "cache_impl", "python") == "core"):
             self.cache.data_changed(ids)
+            if lists_mode:
+                st = self.cache.update_stats
+                if getattr(self.a, "insert_check", "linear") != "linear":
+                    self.cost["center_checks"] += st["center_checks"]
+                self.cost["delete_reads"] = self.cost.get("delete_reads", 0) + st["reads"]
+                self.cost["delete_searches"] = self.cost.get("delete_searches", 0) + st["searches"]
+                st.update(center_checks=0, reads=0, searches=0)
         if self.a.method != "lru" and self.cache.memory() > self.M:
             self.cache.set_p_to_fill()
         if __import__("os").environ.get("CORE_CHECK") and hasattr(self.cache, "check"):
@@ -2142,6 +2274,8 @@ class Sim:
         ins = getattr(self, "_last_ins", None)
         cache = self.cache
         if ins is None or not len(ins) or not cache.entries or not hasattr(cache, "geo"):
+            return {}
+        if getattr(cache, "delete_rule", "oracle") != "oracle":
             return {}
         import time as _t
         cs = np.fromiter(cache.entries.keys(), dtype=np.int64, count=len(cache.entries))
@@ -2347,6 +2481,7 @@ class Sim:
             self._tparts = []
             self._pool = {"hits": 0, "holders": 0, "cover": 0, "best_cov": 0.0, "single_ret": 0.0}
             step = UL if (upd or timed) else len(qb)
+            Xs = None
             for u0 in range(0, len(qb), step):
                 qs = qb[u0:u0 + step]
                 if timed:
@@ -2407,7 +2542,7 @@ class Sim:
                 ye = ys if self.D["truth"] is self.D["answer"] else (
                     cache.served_retention(qs, ns, key="truth") if self.a.label == "served"
                     else cache.retention_exact(qs))
-                parts.append((sc, sv, ys, ye, ns))
+                parts.append((sc, sv, ys, ye, ns, Xs))
                 if getattr(a, "pool_stats", False):
                     self._pool_acc(qs, sv, ns)
                 if upd:
@@ -2526,7 +2661,8 @@ class Sim:
                     lab &= serve | ~og_build_half(qb)
                 wt = np.where(serve & (not a.oracle_cal), 1 / rate, 1.0)
                 # the window is used only to build caches (greedy rebuilds)
-                self.cal.append((t, score[lab], y[lab], wt[lab], qb[lab]))
+                self.cal.append((t, score[lab], y[lab], wt[lab], qb[lab])
+                                + ((np.vstack([p_[5] for p_ in parts])[lab],) if self.refit_mode != "none" else ()))
                 self.ref.append((t, score))
                 self.audits.append((t, y[audit], np.full(int(audit.sum()), 1 / rate)))
                 self.window = (self.window + [(int(q), bool(v), bool(u), rate)
@@ -2540,6 +2676,9 @@ class Sim:
                     self._bt = (np.asarray(qb), np.asarray(serve, bool), np.asarray(audit, bool), np.asarray(score))
                     self.ogreedy_update(qb, serve, near, t)
                     self.cal_stale = True
+                    if self._ex is not None:
+                        self.log[-1].update(self._ex)
+                        self._ex = None
                 kind = self.detect(t)
                 if kind:
                     self.events.append({"t": t, "event": "alarm", "kind": kind})
@@ -2560,6 +2699,8 @@ class Sim:
                 import time as _t
                 _c0, _cc0 = _t.perf_counter(), _t.process_time()
                 self.calibrate(t)
+                self.log[-1]["n_eff"] = self.neff
+                self.log[-1]["lambda_next"] = self.lam
                 self.cost.setdefault("calib_s", []).append(_t.perf_counter() - _c0)
                 self.cost.setdefault("calib_cpu_s", []).append(_t.process_time() - _cc0)      # 11-27: CPU seconds (immune to pauses)
                 if getattr(a, "og_dump", None) and self.cal:      # doc 9aw diagnostics: calibration composition
@@ -2615,7 +2756,15 @@ def load(prep, args):
         if meta.get("n_db_prefix"):          # 11-28 dataset scaling: the first N vectors of the base (scale_prep.py)
             db = db[:int(meta["n_db_prefix"])]
         q = np.load(Path(prep) / "q.npy").astype(np.float32)
+        native = meta.get("native_bytes")
+        if native is None:
+            try:
+                from simulations.approximate_hits.run_e2e_oracle_trace import AKER, WORKLOADS
+                native = min(np.load(AKER / WORKLOADS[meta["trace"]]["base"], mmap_mode="r").dtype.itemsize, 4)
+            except (KeyError, OSError, ValueError):
+                native = 4
     else:
+        native = 4
         db = np.load(ESCI / f"esci_db{meta.get('n_db', args.n_db)}_s42.npy").astype(np.float32)
         q = np.load(ESCI / "esci_queries.npy").astype(np.float32)
     topf = Path(prep) / f"top{args.R}.npy"
@@ -2623,7 +2772,7 @@ def load(prep, args):
     top = np.load(topf) if topf.exists() else np.load(Path(prep) / "top500.npy", mmap_mode="r")[:, :args.R].copy()
     draw = np.random.default_rng(1).random(len(db))
     streams = np.load(Path(prep) / "streams.npz")
-    D = {"db": db, "q": q, "top": top, "draw": draw}
+    D = {"db": db, "q": q, "top": top, "draw": draw, "native_bytes": native}
     kind = getattr(args, "data_change", "none")
     if kind != "none":
         # changing database (online_prepare_data.py): union ranking (merged
@@ -3025,6 +3174,31 @@ def make_parser():
     ap.add_argument("--tag", type=str, default="", help="suffix of the output file name")
     ap.add_argument("--log-served", action="store_true",
                     help="record the stream positions of hits and audited hits (doc 9as: offline mini-cache oracle)")
+    ap.add_argument("--memory-accounting", choices=["v9", "bytes"], default="v9",
+                    help="v9: the budget counts vectors (a cached vector 1, a shell sample bits / 32, nothing else); bytes: the budget is "
+                         "bytes at the data's native type and the cache is charged for vectors at the pool dtype, shell samples, centers, "
+                         "member lists, radii and sizes, stored answer lists, both graphs, the repeat hash and the model (accounting.py)")
+    ap.add_argument("--pool-dtype", choices=["float32", "native"], default="float32",
+                    help="bytes accounting: cached vectors are charged at float32, or at the data's own type (int8 for SPACEV)")
+    ap.add_argument("--graph-m", type=int, default=32, help="--cache-impl core: hnswlib M of the graph over the cached vectors")
+    ap.add_argument("--center-graph-m", type=int, default=16, help="--cache-impl core: hnswlib M of the graph over the entry centers")
+    ap.add_argument("--model", choices=["logistic", "linear"], default="logistic",
+                    help="hit model: logistic regression with soft labels, or least squares on the 7 features (prediction clipped to [0, 1])")
+    ap.add_argument("--refit", type=str, default="none",
+                    help="refit the model on the calibration window's labels (features kept from serve time): none | after-stop "
+                         "(on the window that follows a damage-budget stop) | every:N (every N batches)")
+    ap.add_argument("--min-neff", type=float, default=0.0,
+                    help="calibration: thresholds whose effective sample size is below this are passed over, never failed (0 = off)")
+    ap.add_argument("--delete-rule", choices=["oracle", "shrink", "refill", "requery"], default="oracle",
+                    help="what a delete does to an entry: oracle = rebuild from the precomputed full ranking; shrink = keep the radius, "
+                         "nothing joins; refill = promote the next id of the stored answer list; requery = refill, and a ball under "
+                         "K / 2 members asks the backend again (--cache-impl core)")
+    ap.add_argument("--insert-check", choices=["linear", "center-hnsw"], default="linear",
+                    help="how an insert finds the entries it falls in: distance to every center, or the center graph")
+    ap.add_argument("--exchange-read-cost", type=int, choices=[0, 1], default=0,
+                    help="1: a candidate joins the cache only if its gain per backend read exceeds --exchange-read-weight")
+    ap.add_argument("--exchange-read-weight", type=float, default=1.0,
+                    help="--exchange-read-cost 1: weighted hits one backend read must buy")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--max-queries", type=int, default=None, help="truncate the stream")
     ap.add_argument("--out", type=str, default=None)

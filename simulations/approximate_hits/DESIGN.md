@@ -130,6 +130,23 @@ Values are those of the v9 runs (`results/final_v9/<workload>/b<budget>/headline
 - No known-change hold (dropped 11-28 evening): the damage budget alone covers data changes. Without the hold, the largest true
   damage was 35.5 (TriviaQA burst), below B, at +0.6 to 0.8 points of hit rate.
 
+### Options beyond v9 (defaults reproduce v9)
+
+| Flag | Values | What changes |
+|---|---|---|
+| `--preset` | `v9` | sets every flag that no job generator sets |
+| `--model` | `logistic` (v9), `linear` | linear: least squares on the 7 features, prediction clipped to [0, 1]; timed lookups use the unclipped score |
+| `--refit` | `none` (v9), `after-stop`, `every:N` | refit the model on the calibration window (features kept from serve time); not with timed runs |
+| `--min-neff` | 0 (v9) | thresholds with n_eff below this are passed over, never failed; n_eff at the chosen lambda is logged every batch |
+| `--memory-accounting` | `v9`, `bytes` | bytes: M in bytes; charges cached vectors at the pool dtype, shell samples, centers, member lists, radii and sizes, stored answer lists, both graphs (measured), the repeat hash and the model. Aux state stays outside M and is logged in bytes |
+| `--pool-dtype`, `--graph-m`, `--center-graph-m` | float32, 32, 16 (v9) | pool dtype (native needs bytes accounting) and hnswlib M of the two graphs |
+| `--delete-rule` | `oracle` (v9), `shrink`, `refill`, `requery` | what a delete does; non-oracle rules keep each entry's stored answer list and need the core. Reads and searches are in `cost` (`delete_reads`, `delete_searches`). A grown entry is re-created from the backend rank without a counted search |
+| `--insert-check` | `linear` (v9), `center-hnsw` | how an insert finds its entries; center-hnsw needs a non-oracle delete rule and `fit-m`. Counts distance checks plus an estimate of the graph's (ef x 2 x M per insert) |
+| `--exchange-read-cost`, `--exchange-read-weight` | 0, 1.0 (v9) | 1: a candidate joins only if its gain per backend read exceeds the weight |
+
+Per batch the log also holds `n_eff`, `lambda_next`, `ex_added`, `ex_evicted`, `ex_vectors_read`, `ex_wall_s`, `aux_bytes` and, with
+bytes accounting, `charged_bytes` by component.
+
 ## On or off by default: the ablations
 
 Each row switches one part of the v9 default off (or on) on the six T-sweep cells (1% caches; MedRAG-Zipf 0.1%), exact backend,

@@ -93,18 +93,39 @@ def cache_data(entries, ks, topk):
     return out
 
 
-def fit_logistic(X, y):
-    """Logistic regression with retention as a soft label; returns a scorer."""
+def fit_logistic(X, y, w=None):
+    """Logistic regression with retention as a soft label; returns a scorer. w: optional row weights."""
     from sklearn.linear_model import LogisticRegression
     mu, sd = X.mean(axis=0), X.std(axis=0) + 1e-9
     n = len(y)
     lr = LogisticRegression(C=1.0, max_iter=3000)
     Z = (X - mu) / sd
-    lr.fit(np.vstack([Z, Z]), np.r_[np.ones(n), np.zeros(n)], sample_weight=np.r_[y, 1 - y] + 1e-12)
+    sw = np.r_[y, 1 - y] + 1e-12 if w is None else np.r_[w * y, w * (1 - y)] + 1e-12
+    lr.fit(np.vstack([Z, Z]), np.r_[np.ones(n), np.zeros(n)], sample_weight=sw)
     score = lambda A: lr.decision_function((A - mu) / sd)
     # plain coefficients, so the scorer can be evaluated without sklearn
     score.params = {"mu": mu, "sd": sd, "coef": lr.coef_[0], "intercept": float(lr.intercept_[0])}
     return score
+
+
+def fit_linear(X, y, w=None):
+    """Least squares of the retention on the standardized features (plus an intercept); the scorer clips its
+    prediction to [0, 1]. params describe the unclipped linear function (the core evaluates that)."""
+    mu, sd = X.mean(axis=0), X.std(axis=0) + 1e-9
+    Z = np.hstack([(X - mu) / sd, np.ones((len(X), 1))])
+    sw = np.ones(len(X)) if w is None else np.sqrt(np.asarray(w, dtype=np.float64))
+    beta = np.linalg.lstsq(Z * sw[:, None], np.asarray(y, dtype=np.float64) * sw, rcond=None)[0]
+    coef, intercept = beta[:-1], float(beta[-1])
+    score = lambda A: np.clip(((A - mu) / sd) @ coef + intercept, 0.0, 1.0)
+    score.params = {"mu": mu, "sd": sd, "coef": coef, "intercept": intercept}
+    return score
+
+
+def fit_model(kind, X, y, w=None):
+    """The hit model of the simulator: logistic (soft labels) or linear (least squares, predictions clipped to [0, 1])."""
+    if kind == "linear":
+        return fit_linear(X, y, w)
+    return fit_logistic(X, y, w)
 
 
 def choose_lambda(score, fit_X, cal_X, cal_y, target):

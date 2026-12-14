@@ -25,6 +25,7 @@ def test_core_run_matches_origin_jd(variant):
 
 
 def test_python_run_matches_origin_jd():
+    _core()    # the golden was recorded with the core environment's numpy; another build rounds differently
     assert fx.run("python_static") == GOLDEN["python_static"]
 
 

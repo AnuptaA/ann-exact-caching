@@ -436,3 +436,39 @@ def test_cert_serve_batch_threads(world):
     core.set_threads(1)
     for i in range(0, 300, 7):
         assert set(core.lookup(q[i], float("-inf"), 0, 64).near) == set(near[i].tolist())
+
+
+def _graph_core(db, q, ents, model, m, center_m=16):
+    core = cc.Core(D, K, 3, M=m, capacity=1 << 12, graph=True)
+    core.set_model(*[list(map(float, x)) for x in model[:3]], float(model[3]))
+    core.set_center_m(center_m)
+    core.set_ball_mode(1, 20, 64, 0)
+    for c, b, s, r in ents:
+        core.add_entry(c, q[c], r, b.astype(np.int64), db[b], s.astype(np.int64), db[s])
+    core.lookup(q[0], 0.0, 0)
+    return core
+
+
+def test_graph_bytes_grow_with_m_and_vanish_without_a_graph(world):
+    rng, db, q, ents, model = world
+    small, large = _graph_core(db, q, ents, model, 8), _graph_core(db, q, ents, model, 32)
+    assert 0 < small.graph_bytes() < large.graph_bytes()
+    flat = cc.Core(D, K, 3, capacity=1 << 12, graph=False)
+    for c, b, s_, r in ents:
+        flat.add_entry(c, q[c], r, b.astype(np.int64), db[b], s_.astype(np.int64), db[s_])
+    assert flat.graph_bytes() == 0
+
+
+def test_center_graph_bytes_follow_center_m(world):
+    rng, db, q, ents, model = world
+    a, b = _graph_core(db, q, ents, model, 16, center_m=4), _graph_core(db, q, ents, model, 16, center_m=32)
+    assert 0 < a.center_graph_bytes() < b.center_graph_bytes()
+
+
+def test_center_search_returns_entry_centers_nearest_first(world):
+    rng, db, q, ents, model = world
+    core = _graph_core(db, q, ents, model, 16)
+    cen = np.array([e[0] for e in ents])
+    found = core.center_search(q[cen[5]], 10, 64)
+    assert len(found) > 0 and set(found) <= set(cen.tolist())
+    assert found[0] == cen[5]
