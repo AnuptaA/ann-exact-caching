@@ -32,7 +32,9 @@ RES = Path("simulations/approximate_hits/results")
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--prep", required=True)
-    ap.add_argument("--states", nargs="+", required=True, help="warm-up states, one per cache size")
+    ap.add_argument("--states", nargs="*", default=[], help="warm-up states, one per cache size (none: DiskANN alone only)")
+    ap.add_argument("--warmup", type=int, default=None,
+                    help="without --states: requests before the timed ones (default min(20000, len/5), as node_cache_curve.py)")
     ap.add_argument("--target-recall", default="0.95")
     ap.add_argument("--stream", default="trace")
     ap.add_argument("--sample-every", type=int, default=50)
@@ -63,9 +65,9 @@ def main():
     index = bk.get("index_dir") or str(RES / "backends" / prep.name / "diskann")
     sts = {float(Path(s).stem.split("_b")[1]): dict(np.load(s, allow_pickle=False)) for s in args.states}
     warmups = {int(st["warmup"]) for st in sts.values()}
-    if len(warmups) != 1:
+    if len(warmups) > 1:
         raise SystemExit(f"states with different warm-ups: {warmups}")
-    w = warmups.pop()
+    w = warmups.pop() if warmups else (args.warmup if args.warmup is not None else min(20000, len(stream) // 5))
     req = np.asarray(stream[w:], dtype=np.int64)
     timed = np.flatnonzero((np.arange(len(req)) % args.sample_every) == 0)
     xs = q.astype(db_native.dtype) if db_native.dtype != np.float32 else q
