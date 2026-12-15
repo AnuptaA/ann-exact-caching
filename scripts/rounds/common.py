@@ -73,6 +73,23 @@ def missing_inputs(sets):
     return [p for p in need if not (REPO / p).exists()]
 
 
+def core_is_current():
+    """True if the compiled cache core has every binding the code needs (a stale .so is gitignored and survives a pull)."""
+    code = ("from simulations.approximate_hits.cachecore import _cachecore as c; "
+            "print(all(hasattr(c.Core, n) for n in ('graph_bytes', 'center_graph_bytes', 'center_search', 'set_center_m')))")
+    out = subprocess.run([PY, "-c", code], cwd=REPO, capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(REPO)))
+    return out.stdout.strip() == "True"
+
+
+def ensure_core():
+    if core_is_current():
+        return
+    print("rebuilding the cache core", flush=True)
+    subprocess.run(["sh", "simulations/approximate_hits/cachecore/build.sh"], cwd=REPO, check=True, env=dict(os.environ, PY=PY))
+    if not core_is_current():
+        raise SystemExit("cache core still lacks the required bindings after a rebuild")
+
+
 def commit():
     out = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True)
     return out.stdout.strip() or "unknown"
@@ -123,6 +140,7 @@ def main(rnd, dataset):
     workers = int(os.environ.get("RECAL_PAR", PARALLEL[dataset]))
     threads = max(1, (os.cpu_count() or 32) // workers)
     cell, budget = CELLS[dataset]
+    ensure_core()
     jobs = mod.jobs(dataset, cell, budget, threads)
     timeout = int(os.environ.get("RECAL_JOB_TIMEOUT", 6 * 3600))
     print(f"{rnd} {dataset}: {len(jobs)} jobs, {workers} at once, {threads} threads each", flush=True)

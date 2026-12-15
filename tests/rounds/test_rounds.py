@@ -96,3 +96,8 @@ def test_update_jobs_use_the_exact_backend():
         has_labels = any(s.startswith("backend_file=") for s in sets)
         assert has_labels == (not name.startswith("upd_")), name
         make_parser()
+
+
+def test_core_is_current_in_this_environment(monkeypatch):
+    monkeypatch.setattr(common, "PY", sys.executable)
+    assert common.core_is_current()
