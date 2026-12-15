@@ -114,7 +114,7 @@ def packages_to_install(versions):
 
 def installer():
     """pip when the environment has it, else uv (the instances' venvs come from uv and may have no pip); None if neither."""
-    py = str((REPO / PY).resolve())
+    py = os.path.abspath(REPO / PY)
     if subprocess.run([PY, "-m", "pip", "--version"], cwd=REPO, capture_output=True).returncode == 0:
         return [PY, "-m", "pip", "install", "-q"]
     if shutil.which("uv"):
@@ -143,7 +143,7 @@ def ensure_core():
     if core_is_current():
         return
     print("rebuilding the cache core", flush=True)
-    subprocess.run(["sh", "simulations/approximate_hits/cachecore/build.sh"], cwd=REPO, check=True, env=dict(os.environ, PY=str((REPO / PY).resolve())))
+    subprocess.run(["sh", "simulations/approximate_hits/cachecore/build.sh"], cwd=REPO, check=True, env=dict(os.environ, PY=os.path.abspath(REPO / PY)))
     if not core_is_current():
         raise SystemExit("cache core still lacks the required bindings after a rebuild")
 

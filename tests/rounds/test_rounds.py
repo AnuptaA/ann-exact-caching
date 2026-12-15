@@ -184,6 +184,15 @@ def test_installer_prefers_pip_then_uv(monkeypatch):
     assert common.installer()[1:3] == ["-m", "pip"]
 
 
+def test_uv_install_targets_the_venv_interpreter_not_its_resolved_target(monkeypatch, tmp_path):
+    link = tmp_path / "venv-python"
+    link.symlink_to(sys.executable)
+    monkeypatch.setattr(common, "PY", str(link))
+    monkeypatch.setattr(common.subprocess, "run", lambda *a, **k: type("R", (), {"returncode": 1})())
+    monkeypatch.setattr(common.shutil, "which", lambda name: "/usr/bin/uv")
+    assert common.installer()[-1] == str(link)
+
+
 def test_main_writes_its_summary_when_every_job_is_skipped(monkeypatch, tmp_path):
     monkeypatch.setattr(common, "LOGS", tmp_path / "logs")
     monkeypatch.setattr(common, "RUNS", tmp_path / "runs")
