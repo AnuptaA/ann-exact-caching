@@ -85,22 +85,36 @@ def core_is_current():
     return out.stdout.strip() == "True"
 
 
-PACKAGES = {"sklearn": "scikit-learn", "scipy": "scipy", "hnswlib": "hnswlib"}
+# Pins from envs/core.txt on main (versions recorded for the C++ core and the simulator). hnswlib is not pinned there:
+# 0.8.0 is what .venv-core has on the laptop; an existing install is kept, only a missing one is installed at that version.
+PINNED = {"scikit-learn": "1.6.1", "scipy": "1.13.1"}
+KEEP_IF_PRESENT = {"hnswlib": "0.8.0"}
+RECORDED = ("numpy", "scipy", "scikit-learn", "hnswlib", "pybind11")
 
 
-def missing_packages():
-    code = "import importlib.util as u; print(' '.join(m for m in %r if u.find_spec(m) is None))" % list(PACKAGES)
+def installed_versions():
+    code = ("import importlib.metadata as m, json\n"
+            "out = {}\n"
+            f"for d in {list(RECORDED)!r}:\n"
+            "    try:\n        out[d] = m.version(d)\n    except m.PackageNotFoundError:\n        out[d] = None\n"
+            "print(json.dumps(out))")
     out = subprocess.run([PY, "-c", code], cwd=REPO, capture_output=True, text=True)
-    return out.stdout.split()
+    return json.loads(out.stdout)
+
+
+def packages_to_install(versions):
+    want = [f"{d}=={v}" for d, v in PINNED.items() if versions.get(d) != v]
+    return want + [f"{d}=={v}" for d, v in KEEP_IF_PRESENT.items() if versions.get(d) is None]
 
 
 def ensure_packages():
-    missing = missing_packages()
-    if missing:
-        print("installing", ", ".join(PACKAGES[m] for m in missing), flush=True)
-        subprocess.run([PY, "-m", "pip", "install", "-q"] + [PACKAGES[m] for m in missing], cwd=REPO, check=True)
-    if missing_packages():
-        raise SystemExit(f"missing packages: {missing_packages()}")
+    want = packages_to_install(installed_versions())
+    if want:
+        print("installing", " ".join(want), flush=True)
+        subprocess.run([PY, "-m", "pip", "install", "-q"] + want, cwd=REPO, check=True)
+    left = packages_to_install(installed_versions())
+    if left:
+        raise SystemExit(f"package versions differ from the pins: {left}")
 
 
 def ensure_core():
@@ -138,7 +152,7 @@ def run_job(rnd, dataset, name, sets, timeout):
         return name, "missing: " + ", ".join(gone)
     cmd = run_command(sets)
     meta = {"round": rnd, "dataset": dataset, "job": name, "sets": sets, "command": cmd, "git_commit": commit(),
-            "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
+            "packages": installed_versions(), "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
     (out / "job.json").write_text(json.dumps(meta, indent=1))
     t0 = time.time()
     with open(log_dir / f"{dataset}_{name}.log", "w") as log:

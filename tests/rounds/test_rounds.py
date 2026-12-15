@@ -110,9 +110,17 @@ def test_every_cell_gets_a_search_list():
         assert len(ef1) == 1 and int(ef1[0].split("=")[1]) > 0, dataset
 
 
-def test_required_packages_are_present(monkeypatch):
+def test_package_pins(monkeypatch):
+    assert common.packages_to_install({"scikit-learn": "1.6.1", "scipy": "1.13.1", "hnswlib": "0.7.0"}) == []
+    got = common.packages_to_install({"scikit-learn": "1.8.0", "scipy": None, "hnswlib": None})
+    assert got == ["scikit-learn==1.6.1", "scipy==1.13.1", "hnswlib==0.8.0"]
+
+
+def test_installed_versions_reads_the_environment(monkeypatch):
     monkeypatch.setattr(common, "PY", sys.executable)
-    assert common.missing_packages() == []
+    versions = common.installed_versions()
+    assert set(versions) == set(common.RECORDED) and versions["numpy"]
+
 
 
 def test_core_build_gets_an_absolute_interpreter(monkeypatch, tmp_path):
