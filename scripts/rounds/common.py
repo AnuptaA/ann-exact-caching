@@ -107,7 +107,7 @@ def ensure_core():
     if core_is_current():
         return
     print("rebuilding the cache core", flush=True)
-    subprocess.run(["sh", "simulations/approximate_hits/cachecore/build.sh"], cwd=REPO, check=True, env=dict(os.environ, PY=PY))
+    subprocess.run(["sh", "simulations/approximate_hits/cachecore/build.sh"], cwd=REPO, check=True, env=dict(os.environ, PY=str((REPO / PY).resolve())))
     if not core_is_current():
         raise SystemExit("cache core still lacks the required bindings after a rebuild")
 

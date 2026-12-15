@@ -113,3 +113,11 @@ def test_every_cell_gets_a_search_list():
 def test_required_packages_are_present(monkeypatch):
     monkeypatch.setattr(common, "PY", sys.executable)
     assert common.missing_packages() == []
+
+
+def test_core_build_gets_an_absolute_interpreter(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(common, "core_is_current", lambda: bool(calls))
+    monkeypatch.setattr(common.subprocess, "run", lambda *a, **k: calls.append(k["env"]["PY"]))
+    common.ensure_core()
+    assert Path(calls[0]).is_absolute()
