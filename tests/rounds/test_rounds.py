@@ -165,3 +165,20 @@ def test_ef1_round_skips_a_tuned_cell(monkeypatch, tmp_path):
     path.write_text('{"stage1": {"ef": 192}}')
     assert mod.jobs("laion", "rc-diffusiondb", 0.01, 4) == []
     assert "core_ef1=192" in common.base_sets("rc-diffusiondb", 0.01, "out", 100, 1)
+
+
+def test_ensure_packages_without_an_installer(monkeypatch, capsys):
+    monkeypatch.setattr(common, "installer", lambda: None)
+    monkeypatch.setattr(common, "installed_versions",
+                        lambda: {"scikit-learn": "1.8.0", "scipy": "1.14.0", "hnswlib": "0.8.0"})
+    common.ensure_packages()
+    assert "differ from the pins" in capsys.readouterr().out
+    monkeypatch.setattr(common, "installed_versions",
+                        lambda: {"scikit-learn": None, "scipy": "1.13.1", "hnswlib": "0.8.0"})
+    with pytest.raises(SystemExit):
+        common.ensure_packages()
+
+
+def test_installer_prefers_pip_then_uv(monkeypatch):
+    monkeypatch.setattr(common, "PY", sys.executable)
+    assert common.installer()[1:3] == ["-m", "pip"]

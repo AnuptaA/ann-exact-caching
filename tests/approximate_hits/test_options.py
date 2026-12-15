@@ -216,3 +216,19 @@ def test_center_hnsw_labels_the_estimated_graph_distances():
 def test_ef2_auto_without_a_graph_is_refused():
     with pytest.raises(SystemExit, match="core-ef1"):
         fx.run_sim("core_static", ["--core-ef1", "0"])
+
+
+def test_saved_state_holds_the_shell_sample_and_rebuilds_the_core(tmp_path):
+    from simulations.approximate_hits import tune_core
+
+    path = tmp_path / "state.npz"
+    sim, _ = fx.run_sim("core_static", ["--max-queries", "2000", "--save-state", str(path)])
+    st = dict(np.load(path))
+    assert len(st["samp_ids"]) > 0 and st["sv"].shape == (len(st["samp_ids"]), fx.DIM)
+    assert st["entry_samp"].max() < len(st["samp_ids"])
+    core = tune_core.core_from_state(sim.D["db"], sim.D["q"], st, 10, threads=1)
+    xs = np.ascontiguousarray(sim.D["q"][st["test_q"][:300]], dtype=np.float32)
+    lam = float(st["lam"])
+    exact = np.asarray(core.lookup_batch(xs, lam, 0, 0)[1]) >= lam
+    graph = np.asarray(core.lookup_batch(xs, lam, 512, 0)[1]) >= lam
+    assert (exact == graph).mean() > 0.97 and exact.any()

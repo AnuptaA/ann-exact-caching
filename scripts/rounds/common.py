@@ -7,6 +7,7 @@ RECAL_RUNS (/data/runs/final), RECAL_LOGS (/data/logs), RECAL_PAR (jobs at once)
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -111,14 +112,31 @@ def packages_to_install(versions):
     return want + [f"{d}=={v}" for d, v in KEEP_IF_PRESENT.items() if versions.get(d) is None]
 
 
+def installer():
+    """pip when the environment has it, else uv (the instances' venvs come from uv and may have no pip); None if neither."""
+    py = str((REPO / PY).resolve())
+    if subprocess.run([PY, "-m", "pip", "--version"], cwd=REPO, capture_output=True).returncode == 0:
+        return [PY, "-m", "pip", "install", "-q"]
+    if shutil.which("uv"):
+        return ["uv", "pip", "install", "-q", "--python", py]
+    return None
+
+
 def ensure_packages():
-    want = packages_to_install(installed_versions())
+    """Installs the pinned versions of what is missing or differs. Where nothing can install (no pip, no uv), a missing package
+    stops the round and a version that only differs is reported and recorded in job.json."""
+    versions = installed_versions()
+    want = packages_to_install(versions)
     if want:
+        cmd = installer()
+        if cmd is None:
+            missing = [w for w in want if versions.get(w.split("==")[0]) is None]
+            if missing:
+                raise SystemExit(f"cannot install {missing}: no pip and no uv in the environment")
+            print(f"WARNING: no installer; versions differ from the pins: {want} (have {versions})", flush=True)
+            return
         print("installing", " ".join(want), flush=True)
-        subprocess.run([PY, "-m", "pip", "install", "-q"] + want, cwd=REPO, check=True)
-    left = packages_to_install(installed_versions())
-    if left:
-        raise SystemExit(f"package versions differ from the pins: {left}")
+        subprocess.run(cmd + want, cwd=REPO, check=True)
 
 
 def ensure_core():

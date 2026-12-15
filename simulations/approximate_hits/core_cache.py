@@ -502,6 +502,7 @@ class CoreCache(Cache):
     def full_prepare(self):
         """The arrays of Cache.prepare (for cache_state / save_state only)."""
         self._dirty = True
+        self._shell = self.shell_ids()          # the core owns the shell; Cache.prepare reads this attribute
         Cache.prepare(self)
 
     def features(self, qidx):
