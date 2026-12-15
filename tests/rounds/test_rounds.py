@@ -182,3 +182,19 @@ def test_ensure_packages_without_an_installer(monkeypatch, capsys):
 def test_installer_prefers_pip_then_uv(monkeypatch):
     monkeypatch.setattr(common, "PY", sys.executable)
     assert common.installer()[1:3] == ["-m", "pip"]
+
+
+def test_main_writes_its_summary_when_every_job_is_skipped(monkeypatch, tmp_path):
+    monkeypatch.setattr(common, "LOGS", tmp_path / "logs")
+    monkeypatch.setattr(common, "RUNS", tmp_path / "runs")
+    monkeypatch.setattr(common, "ensure_packages", lambda: None)
+    monkeypatch.setattr(common, "ensure_core", lambda: None)
+    monkeypatch.setattr(common, "sync", lambda *a, **k: 0)
+    mod = _jobs_module("r00f-ef1")
+    monkeypatch.setattr(mod, "jobs", lambda *a: [])
+    monkeypatch.setattr(mod, "post", lambda *a: None)
+    monkeypatch.setattr(common.importlib.util, "module_from_spec", lambda spec: mod)
+    monkeypatch.setattr(common.importlib.util, "spec_from_file_location",
+                        lambda *a: type("S", (), {"loader": type("L", (), {"exec_module": lambda self, m: None})()})())
+    assert common.main("r00f-ef1", "laion") == 0
+    assert (tmp_path / "logs" / "r00f-ef1" / "laion_summary.json").exists()

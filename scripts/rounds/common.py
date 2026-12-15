@@ -237,6 +237,7 @@ def main(rnd, dataset):
                 results.append(run_post(rnd, dataset, *step))
     for name, status in results:
         print(f"{name}: {status}", flush=True)
+    (LOGS / rnd).mkdir(parents=True, exist_ok=True)
     summary = LOGS / rnd / f"{dataset}_summary.json"
     summary.write_text(json.dumps(dict(results), indent=1))
     sync(LOGS / rnd, f"{S3}/{rnd}/{dataset}/_logs")
