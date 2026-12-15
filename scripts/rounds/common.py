@@ -85,6 +85,24 @@ def core_is_current():
     return out.stdout.strip() == "True"
 
 
+PACKAGES = {"sklearn": "scikit-learn", "scipy": "scipy", "hnswlib": "hnswlib"}
+
+
+def missing_packages():
+    code = "import importlib.util as u; print(' '.join(m for m in %r if u.find_spec(m) is None))" % list(PACKAGES)
+    out = subprocess.run([PY, "-c", code], cwd=REPO, capture_output=True, text=True)
+    return out.stdout.split()
+
+
+def ensure_packages():
+    missing = missing_packages()
+    if missing:
+        print("installing", ", ".join(PACKAGES[m] for m in missing), flush=True)
+        subprocess.run([PY, "-m", "pip", "install", "-q"] + [PACKAGES[m] for m in missing], cwd=REPO, check=True)
+    if missing_packages():
+        raise SystemExit(f"missing packages: {missing_packages()}")
+
+
 def ensure_core():
     if core_is_current():
         return
@@ -144,6 +162,7 @@ def main(rnd, dataset):
     workers = int(os.environ.get("RECAL_PAR", PARALLEL[dataset]))
     threads = max(1, (os.cpu_count() or 32) // workers)
     cell, budget = CELLS[dataset]
+    ensure_packages()
     ensure_core()
     jobs = mod.jobs(dataset, cell, budget, threads)
     timeout = int(os.environ.get("RECAL_JOB_TIMEOUT", 6 * 3600))

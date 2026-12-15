@@ -108,3 +108,8 @@ def test_every_cell_gets_a_search_list():
         sets = common.base_sets(cell, budget, "out", 100, 1)
         ef1 = [s for s in sets if s.startswith("core_ef1=")]
         assert len(ef1) == 1 and int(ef1[0].split("=")[1]) > 0, dataset
+
+
+def test_required_packages_are_present(monkeypatch):
+    monkeypatch.setattr(common, "PY", sys.executable)
+    assert common.missing_packages() == []
