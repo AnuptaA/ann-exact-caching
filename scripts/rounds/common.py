@@ -42,6 +42,10 @@ PARALLEL = {"spacev": 4, "triviaqa": 4, "laion": 4, "medrag": 6}
 EF1_DESIGN = {"spacev": 64, "triviaqa": 64, "rc-diffusiondb": 256, "medrag-ip-100k": 16}
 
 
+def tuning_file(cell, budget):
+    return RES + f"/tuning_core/{cell}/b{budget:g}.json"
+
+
 def family(cell):
     return "spacev" if cell.startswith("spacev") else "triviaqa" if cell.startswith("triviaqa") else cell
 
@@ -55,7 +59,7 @@ def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=Tru
             f"out={out}", f"core_threads={threads}", f"seed={seed}"]
     if labels:       # update cells run on the exact backend: online_sim refuses index labels with a changing database
         sets += [f"backend_file={RES}/backends/{cell}/diskann.npz", "backend_target=0.95"]
-    tuning = REPO / RES / "tuning_core" / cell / f"b{budget:g}.json"
+    tuning = REPO / tuning_file(cell, budget)
     ef1 = json.loads(tuning.read_text())["stage1"]["ef"] if tuning.exists() else EF1_DESIGN[family(cell)]
     sets.append(f"core_ef1={ef1}")
     if max_queries:
@@ -150,6 +154,9 @@ def run_job(rnd, dataset, name, sets, timeout):
         (out / "FAILED").write_text("missing inputs: " + ", ".join(gone) + "\n")
         sync(out, f"{S3}/{rnd}/{dataset}/{name}")
         return name, "missing: " + ", ".join(gone)
+    for item in sets:
+        if item.startswith("save_state="):
+            (REPO / item.split("=", 1)[1]).parent.mkdir(parents=True, exist_ok=True)
     cmd = run_command(sets)
     meta = {"round": rnd, "dataset": dataset, "job": name, "sets": sets, "command": cmd, "git_commit": commit(),
             "packages": installed_versions(), "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
@@ -169,20 +176,47 @@ def run_job(rnd, dataset, name, sets, timeout):
     return name, "ok" if rc == 0 else f"failed rc {rc}"
 
 
+def run_post(rnd, dataset, name, cmd, marker, keep):
+    """A command run after the jobs (one at a time): skipped when its marker file exists; files in keep are copied to the run folder."""
+    out = RUNS / rnd / dataset / name
+    out.mkdir(parents=True, exist_ok=True)
+    if (REPO / marker).exists():
+        return name, "skipped"
+    log_path = LOGS / rnd / f"{dataset}_{name}.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(log_path, "w") as log:
+        rc = subprocess.run(cmd, shell=True, cwd=REPO, stdout=log, stderr=subprocess.STDOUT,
+                            env=dict(os.environ, PYTHONPATH=str(REPO))).returncode
+    for path in keep:
+        if (REPO / path).exists():
+            subprocess.run(["cp", str(REPO / path), str(out)])
+    subprocess.run(["cp", str(log_path), str(out / "log.txt")])
+    (out / "job.json").write_text(json.dumps({"round": rnd, "dataset": dataset, "job": name, "command": cmd,
+                                              "git_commit": commit(), "packages": installed_versions(), "returncode": rc}, indent=1))
+    (out / ("DONE" if rc == 0 else "FAILED")).write_text(f"rc {rc}\n")
+    sync(out, f"{S3}/{rnd}/{dataset}/{name}")
+    return name, "ok" if rc == 0 else f"failed rc {rc}"
+
+
 def main(rnd, dataset):
     spec = importlib.util.spec_from_file_location("jobs", REPO / "scripts" / "rounds" / rnd / "jobs.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     workers = int(os.environ.get("RECAL_PAR", PARALLEL[dataset]))
     threads = max(1, (os.cpu_count() or 32) // workers)
-    cell, budget = CELLS[dataset]
+    cells = mod.cells(dataset) if hasattr(mod, "cells") else [CELLS[dataset]]
     ensure_packages()
     ensure_core()
-    jobs = mod.jobs(dataset, cell, budget, threads)
+    jobs = [j for cell, budget in cells for j in mod.jobs(dataset, cell, budget, threads)]
     timeout = int(os.environ.get("RECAL_JOB_TIMEOUT", 6 * 3600))
     print(f"{rnd} {dataset}: {len(jobs)} jobs, {workers} at once, {threads} threads each", flush=True)
     with ThreadPoolExecutor(workers) as pool:
         results = list(pool.map(lambda j: run_job(rnd, dataset, j[0], j[1], timeout), jobs))
+    if hasattr(mod, "post"):
+        for cell, budget in cells:
+            step = mod.post(dataset, cell, budget, max(1, (os.cpu_count() or 32) // 2))
+            if step is not None:
+                results.append(run_post(rnd, dataset, *step))
     for name, status in results:
         print(f"{name}: {status}", flush=True)
     summary = LOGS / rnd / f"{dataset}_summary.json"

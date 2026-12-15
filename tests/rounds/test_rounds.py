@@ -129,3 +129,39 @@ def test_core_build_gets_an_absolute_interpreter(monkeypatch, tmp_path):
     monkeypatch.setattr(common.subprocess, "run", lambda *a, **k: calls.append(k["env"]["PY"]))
     common.ensure_core()
     assert Path(calls[0]).is_absolute()
+
+
+def _jobs_module(rnd):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("jobs_" + rnd.replace("-", "_"), REPO / "scripts/rounds" / rnd / "jobs.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_ef1_round_saves_a_state_and_tunes_every_decision_cell(monkeypatch, tmp_path):
+    mod = _jobs_module("r00f-ef1")
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    seen = []
+    for dataset in common.CELLS:
+        for cell, budget in mod.cells(dataset):
+            (name, sets), = mod.jobs(dataset, cell, budget, 4)
+            assert f"save_state={mod.state_file(cell, budget)}" in sets and "max_queries=21000" in sets
+            assert not any(s.startswith("core_ef1=") and s != f"core_ef1={common.EF1_DESIGN[common.family(cell)]}" for s in sets)
+            cmd = common.run_command(sets)
+            make_parser().parse_args(shlex.split(cmd.split("online_sim.py", 1)[1]))
+            step = mod.post(dataset, cell, budget, 16)
+            assert step[0] == f"tune_{cell}" and f"--workload {cell}" in step[1] and step[2] == common.tuning_file(cell, budget)
+            seen.append(cell)
+    assert seen == ["spacev-aker-0.6", "spacev-aker-0.99", "triviaqa-ip-0.6", "triviaqa-ip-0.99", "rc-diffusiondb", "medrag-ip-100k"]
+
+
+def test_ef1_round_skips_a_tuned_cell(monkeypatch, tmp_path):
+    mod = _jobs_module("r00f-ef1")
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    path = tmp_path / common.tuning_file("rc-diffusiondb", 0.01)
+    path.parent.mkdir(parents=True)
+    path.write_text('{"stage1": {"ef": 192}}')
+    assert mod.jobs("laion", "rc-diffusiondb", 0.01, 4) == []
+    assert "core_ef1=192" in common.base_sets("rc-diffusiondb", 0.01, "out", 100, 1)
