@@ -38,6 +38,10 @@ CELLS = {
 PARALLEL = {"spacev": 4, "triviaqa": 4, "laion": 4, "medrag": 6}
 
 
+# Upper end of the per-cell values in DESIGN.md (tune_core.py output replaces them when present).
+EF1_DESIGN = {"spacev": 64, "triviaqa": 64, "rc-diffusiondb": 256, "medrag-ip-100k": 16}
+
+
 def family(cell):
     return "spacev" if cell.startswith("spacev") else "triviaqa" if cell.startswith("triviaqa") else cell
 
@@ -52,8 +56,8 @@ def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=Tru
     if labels:       # update cells run on the exact backend: online_sim refuses index labels with a changing database
         sets += [f"backend_file={RES}/backends/{cell}/diskann.npz", "backend_target=0.95"]
     tuning = REPO / RES / "tuning_core" / cell / f"b{budget:g}.json"
-    if tuning.exists():
-        sets.append(f"core_ef1={json.loads(tuning.read_text())['stage1']['ef']}")
+    ef1 = json.loads(tuning.read_text())["stage1"]["ef"] if tuning.exists() else EF1_DESIGN[family(cell)]
+    sets.append(f"core_ef1={ef1}")
     if max_queries:
         sets.append(f"max_queries={max_queries}")
     return sets

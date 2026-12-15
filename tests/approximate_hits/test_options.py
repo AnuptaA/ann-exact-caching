@@ -211,3 +211,8 @@ def test_regrown_entry_does_not_recount_held_vectors():
 def test_center_hnsw_labels_the_estimated_graph_distances():
     _, res = fx.run_sim("core_update", ["--delete-rule", "refill", "--insert-check", "center-hnsw"])
     assert res["cost"]["center_graph_distances_est"] > 0
+
+
+def test_ef2_auto_without_a_graph_is_refused():
+    with pytest.raises(SystemExit, match="core-ef1"):
+        fx.run_sim("core_static", ["--core-ef1", "0"])

@@ -597,6 +597,9 @@ class Sim:
         elif getattr(args, "pool_dtype", "float32") != "float32":
             raise SystemExit("--pool-dtype native needs --memory-accounting bytes")
         if getattr(args, "cache_impl", "python") == "core":     # the C++ core (doc 9ah), .venv-core
+            if args.core_ef1 <= 0 and (args.core_ef2 > 0 or args.core_ef2_auto):
+                raise SystemExit("--core-ef2 and --core-ef2-auto search the cache graph: set --core-ef1 > 0 "
+                                 "(tune_core.py gives it per cell)")
             from simulations.approximate_hits.core_cache import CoreCache
             # 11-26: --no-maintain on the core = silent database changes: the cache is never told about inserts or deletes (apply_events
             # skips data_changed); the truth still changes. (The core cannot hold frozen balls; the cache simply is not notified.)
