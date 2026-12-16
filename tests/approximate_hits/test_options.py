@@ -232,3 +232,15 @@ def test_saved_state_holds_the_shell_sample_and_rebuilds_the_core(tmp_path):
     exact = np.asarray(core.lookup_batch(xs, lam, 0, 0)[1]) >= lam
     graph = np.asarray(core.lookup_batch(xs, lam, 512, 0)[1]) >= lam
     assert (exact == graph).mean() > 0.97 and exact.any()
+
+
+def test_saved_state_under_bytes_accounting_rebuilds_at_a_small_graph_m(tmp_path):
+    from simulations.approximate_hits import tune_core
+
+    path = tmp_path / "state.npz"
+    sim, _ = fx.run_sim("core_static", ["--max-queries", "2000", "--memory-accounting", "bytes", "--graph-m", "8",
+                                        "--save-state", str(path)])
+    st = dict(np.load(path))
+    assert len(st["cached_ids"]) > 0 and len(st["samp_ids"]) > 0
+    core = tune_core.core_from_state(sim.D["db"], sim.D["q"], st, 10, threads=1, graph_m=8)
+    assert core.n_cached() == len(st["cached_ids"])
