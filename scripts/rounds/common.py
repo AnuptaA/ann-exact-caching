@@ -43,15 +43,21 @@ PARALLEL = {"spacev": 4, "triviaqa": 4, "laion": 4, "medrag": 6}
 EF1_DESIGN = {"spacev": 64, "triviaqa": 64, "rc-diffusiondb": 256, "medrag-ip-100k": 16}
 
 
-def tuning_file(cell, budget):
-    return RES + f"/tuning_core/{cell}/b{budget:g}.json"
+def tuning_file(cell, budget, variant=None):
+    tail = f"_{variant}" if variant else ""
+    return RES + f"/tuning_core/{cell}/b{budget:g}{tail}.json"
+
+
+def state_file(cell, budget, variant=None):
+    tail = f"_{variant}" if variant else ""
+    return f"{RES}/timing_v4/{cell}/state_b{budget:g}{tail}.npz"
 
 
 def family(cell):
     return "spacev" if cell.startswith("spacev") else "triviaqa" if cell.startswith("triviaqa") else cell
 
 
-def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=True):
+def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=True, variant=None):
     """Every option of a run that the v9 preset does not set: the cell's data, size and labels."""
     fam = family(cell)
     R = min(500, L[fam]) if fam == "triviaqa" else min(128, L[fam])
@@ -60,8 +66,13 @@ def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=Tru
             f"out={out}", f"core_threads={threads}", f"seed={seed}"]
     if labels:       # update cells run on the exact backend: online_sim refuses index labels with a changing database
         sets += [f"backend_file={RES}/backends/{cell}/diskann.npz", "backend_target=0.95"]
-    tuning = REPO / tuning_file(cell, budget)
-    ef1 = json.loads(tuning.read_text())["stage1"]["ef"] if tuning.exists() else EF1_DESIGN[family(cell)]
+    tuning = REPO / tuning_file(cell, budget, variant)
+    if tuning.exists():
+        ef1 = json.loads(tuning.read_text())["stage1"]["ef"]
+    elif variant:
+        raise SystemExit(f"no tuned ef1 for {cell} variant {variant}: {tuning}")
+    else:
+        ef1 = EF1_DESIGN[family(cell)]
     sets.append(f"core_ef1={ef1}")
     if max_queries:
         sets.append(f"max_queries={max_queries}")
@@ -216,6 +227,22 @@ def run_post(rnd, dataset, name, cmd, marker, keep):
     return name, "ok" if rc == 0 else f"failed rc {rc}"
 
 
+WORKING_STATE = ("cand_ids", "scoring_set", "cal_labels", "credits")
+
+
+def working_state_report(run_dir):
+    """Real uncharged state of one run in bytes (largest over the batches), and as a share of the charged budget when the run
+    uses bytes accounting. cand_vectors is simulator-only and left out."""
+    path = Path(run_dir) / "ogreedy.json"
+    if not path.exists():
+        return None
+    log = json.loads(path.read_text())["log"]
+    parts = {k: max((b["aux_bytes"][k] for b in log if b.get("aux_bytes")), default=0) for k in WORKING_STATE}
+    total = sum(parts.values())
+    charged = max((sum(b["charged_bytes"].values()) for b in log if b.get("charged_bytes")), default=0)
+    return dict(parts, total=total, budget_bytes=charged or None, share_of_budget=total / charged if charged else None)
+
+
 def main(rnd, dataset):
     spec = importlib.util.spec_from_file_location("jobs", REPO / "scripts" / "rounds" / rnd / "jobs.py")
     mod = importlib.util.module_from_spec(spec)
@@ -232,13 +259,15 @@ def main(rnd, dataset):
         results = list(pool.map(lambda j: run_job(rnd, dataset, j[0], j[1], timeout), jobs))
     if hasattr(mod, "post"):
         for cell, budget in cells:
-            step = mod.post(dataset, cell, budget, max(1, (os.cpu_count() or 32) // 2))
-            if step is not None:
+            steps = mod.post(dataset, cell, budget, max(1, (os.cpu_count() or 32) // 2)) or []
+            for step in [steps] if isinstance(steps, tuple) else steps:
                 results.append(run_post(rnd, dataset, *step))
     for name, status in results:
         print(f"{name}: {status}", flush=True)
     (LOGS / rnd).mkdir(parents=True, exist_ok=True)
     summary = LOGS / rnd / f"{dataset}_summary.json"
     summary.write_text(json.dumps(dict(results), indent=1))
+    state = {name: working_state_report(RUNS / rnd / dataset / name) for name, _ in results}
+    (LOGS / rnd / f"{dataset}_working_state.json").write_text(json.dumps({k: v for k, v in state.items() if v}, indent=1))
     sync(LOGS / rnd, f"{S3}/{rnd}/{dataset}/_logs")
     return 0 if all(s in ("ok", "skipped") for _, s in results) else 1

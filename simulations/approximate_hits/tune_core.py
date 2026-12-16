@@ -28,11 +28,11 @@ RES = Path("simulations/approximate_hits/results")
 AGREE, HIT_TOL, RET_TOL, MIN_HITS = 0.99, 0.005, 0.003, 200
 
 
-def core_from_state(db, q, st, shell_balls, graph=True, threads=16):
+def core_from_state(db, q, st, shell_balls, graph=True, threads=16, graph_m=32):
     """The warm-up cache of a saved state in the core (union of the balls as cached vectors; entries with
     their sampled shells, as stored)."""
     from simulations.approximate_hits.cachecore import Core
-    core = Core(db.shape[1], int(st["k"]), shell_balls, capacity=len(st["cached_ids"]) + 1024, graph=graph)
+    core = Core(db.shape[1], int(st["k"]), shell_balls, M=graph_m, capacity=len(st["cached_ids"]) + 1024, graph=graph)
     core.set_threads(threads)
     ids = np.asarray(st["cached_ids"], dtype=np.int64)
     core.add_cached(ids, np.ascontiguousarray(np.asarray(db[ids], dtype=np.float32)))
@@ -57,19 +57,21 @@ def main():
     ap.add_argument("--shell-balls", type=int, default=10)
     ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--out", default=None)
+    ap.add_argument("--state", default=None, help="saved state to read (default: the cell's state_b<budget>.npz)")
+    ap.add_argument("--graph-m", type=int, default=32, help="hnswlib M of the graph over the cached vectors")
     a = ap.parse_args()
     from simulations.approximate_hits.workloads import get
     from simulations.approximate_hits.prep_io import load_prep
     w = get(a.workload)
     db, q, _, _ = load_prep(w.prep_dir)
-    st = dict(np.load(w.state_dir / f"state_b{a.budget:g}.npz", allow_pickle=False))
+    st = dict(np.load(a.state or w.state_dir / f"state_b{a.budget:g}.npz", allow_pickle=False))
     ans = np.load(w.answers_file)[f"answer_{w.target}"][:, :10]
     warm_all = np.asarray(np.load(w.prep_dir / "streams.npz")[w.stream][:int(st["warmup"])], dtype=np.int64)
     lams = [float(v) for v in a.lam.split(",")] if a.lam else [float(st["lam"])]
     if not all(np.isfinite(lams)):
         raise SystemExit("the state has no cutoff: pass --lam (cutoffs the recalibrating controllers use)")
     lam = min(lams)
-    core = core_from_state(db, q, st, a.shell_balls, threads=a.threads)
+    core = core_from_state(db, q, st, a.shell_balls, threads=a.threads, graph_m=a.graph_m)
 
     def run(xs, l_, ef1, ef2=0):
         hit, score, near, nr, feat = core.lookup_batch(xs, l_, ef1, ef2)[:5]

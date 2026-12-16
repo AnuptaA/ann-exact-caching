@@ -207,3 +207,81 @@ def test_main_writes_its_summary_when_every_job_is_skipped(monkeypatch, tmp_path
                         lambda *a: type("S", (), {"loader": type("L", (), {"exec_module": lambda self, m: None})()})())
     assert common.main("r00f-ef1", "laion") == 0
     assert (tmp_path / "logs" / "r00f-ef1" / "laion_summary.json").exists()
+
+
+def _fake_tuning(tmp_path, monkeypatch, tune):
+    import json
+
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    for dataset in common.CELLS:
+        for cell, budget in tune.cells(dataset):
+            for name, _, _ in tune.variants(dataset) + [("", 0, "")]:
+                f = tmp_path / common.tuning_file(cell, budget, name or None)
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text(json.dumps({"stage1": {"ef": 16}}))
+
+
+def test_r01_counts_and_commands_parse(monkeypatch, tmp_path):
+    tune, acc = load_jobs("r01a-tune"), load_jobs("r01b-accounting")
+    _fake_tuning(tmp_path, monkeypatch, tune)
+    expect = {"spacev": 14, "triviaqa": 8, "laion": 4, "medrag": 4}     # per seed, summed over the cells
+    for dataset, per_seed in expect.items():
+        jobs = [j for cell, budget in acc.cells(dataset) for j in acc.jobs(dataset, cell, budget, 8)]
+        assert len(jobs) == 2 * per_seed
+        for name, sets in jobs:
+            cmd = common.run_command(sets)
+            make_parser().parse_args(shlex.split(cmd.split("online_sim.py", 1)[1]))
+    assert [v[0] for v in tune.variants("spacev")] == [f"{p}_m{m}" for p in ("f32", "native") for m in (8, 16, 32)]
+    assert [v[0] for v in tune.variants("laion")] == ["f32_m8", "f32_m16", "f32_m32"]
+
+
+def test_r01_runs_read_the_tuned_search_list_of_their_variant(monkeypatch, tmp_path):
+    import json
+
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    monkeypatch.setattr(common, "RES", "res")
+    acc = load_jobs("r01b-accounting")
+    cell, budget = acc.cells("medrag")[0]
+    with pytest.raises(SystemExit):
+        acc.jobs("medrag", cell, budget, 8)
+    for m, ef in ((8, 16), (16, 32), (32, 64)):
+        f = tmp_path / common.tuning_file(cell, budget, f"f32_m{m}")
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps({"stage1": {"ef": ef}}))
+    sets = dict(j for j in acc.jobs("medrag", cell, budget, 8))
+    assert "core_ef1=16" in sets[f"{cell}_f32_m8_s0"] and "graph_m=8" in sets[f"{cell}_f32_m8_s0"]
+    assert "core_ef1=64" in sets[f"{cell}_f32_m32_s1"] and "seed=1" in sets[f"{cell}_f32_m32_s1"]
+    assert not any(s.startswith("max_queries") for s in sets[f"{cell}_v9_s0"])
+
+
+def test_tune_post_returns_one_step_per_variant():
+    tune = load_jobs("r01a-tune")
+    cell, budget = tune.cells("spacev")[0]
+    steps = tune.post("spacev", cell, budget, 4)
+    assert len(steps) == 6 and "--graph-m 8" in steps[0][1] and "--state" in steps[0][1]
+
+
+def test_working_state_report_leaves_out_cand_vectors(tmp_path):
+    import json
+
+    aux = {"cand_ids": 4, "cand_vectors": 1000, "scoring_set": 10, "cal_labels": 20, "credits": 6, "total": 1040}
+    log = [{"aux_bytes": aux, "charged_bytes": {"pool": 150.0, "graph": 50.0}}]
+    (tmp_path / "ogreedy.json").write_text(json.dumps({"log": log}))
+    rep = common.working_state_report(tmp_path)
+    assert rep["total"] == 40 and rep["budget_bytes"] == 200 and rep["share_of_budget"] == 0.2
+    assert common.working_state_report(tmp_path / "none") is None
+
+
+def test_r01a_state_commands_parse_and_carry_the_variant(monkeypatch, tmp_path):
+    tune = load_jobs("r01a-tune")
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    for dataset in common.CELLS:
+        for cell, budget in tune.cells(dataset):
+            jobs = tune.jobs(dataset, cell, budget, 8)
+            assert len(jobs) == len(tune.variants(dataset))
+            for name, sets in jobs:
+                cmd = common.run_command(sets)
+                make_parser().parse_args(shlex.split(cmd.split("online_sim.py", 1)[1]))
+                assert "memory_accounting=bytes" in sets and "max_queries=21000" in sets
+                variant = name.split(f"state_{cell}_")[1]
+                assert f"save_state={common.state_file(cell, budget, variant)}" in sets
