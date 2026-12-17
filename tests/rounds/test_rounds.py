@@ -334,3 +334,20 @@ def test_r03_arms_are_one_option_each_and_updates_use_the_exact_backend(monkeypa
     assert "schedule=burst" in jobs["spacev-aker-0.6_upd_burst_refill_center_s1"]
     assert "insert_check=center-hnsw" in jobs["spacev-aker-0.6_upd_burst_refill_center_s1"]
     assert not [n for n in dict(knobs.jobs("spacev", "spacev-aker-0.99", 0.01, 8)) if "_upd_" in n]
+
+
+def test_r04_deep_list_runs_use_the_final_preset_and_menu_rule(monkeypatch, tmp_path):
+    deep = load_jobs("r04-deeplist")
+    _fake_tuning(tmp_path, monkeypatch, load_jobs("r01a-tune"))
+    expect = {"spacev": 4, "triviaqa": 10, "laion": 3, "medrag": 3}
+    for dataset, n in expect.items():
+        jobs = [j for cell, budget in deep.cells(dataset) for j in deep.jobs(dataset, cell, budget, 8)]
+        assert len(jobs) == n
+        for name, sets in jobs:
+            cmd = common.run_command(sets)
+            make_parser().parse_args(shlex.split(cmd.split("online_sim.py", 1)[1]))
+            for want in ("--shell-balls 30", "--model linear", "--min-neff 100.0", "--memory-accounting bytes", "--graph-m 16",
+                         "--delete-rule refill", "--pool-dtype native"):
+                assert want in cmd
+    assert [deep.max_ball_k(r) for r in (50, 100, 128, 200, 500)] == [20, 50, 100, 100, 500]
+    assert deep.r_values("spacev-aker-0.6") == [50, 100] and deep.r_values("rc-diffusiondb") == [50, 100, 128]

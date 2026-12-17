@@ -259,3 +259,12 @@ def test_update_stream_under_bytes_accounting_with_every_shell_scope_and_center_
     _, res = fx.run_sim("core_update", ["--memory-accounting", "bytes", "--graph-m", "16", "--shell-scope", "all",
                                         "--delete-rule", "refill", "--insert-check", "center-hnsw"])
     assert res["log"][-1]["charged_bytes"] and res["cost"]["delete_reads"] >= 0
+
+
+def test_final_preset_sets_the_frozen_options():
+    from simulations.approximate_hits.online_sim import make_parser
+
+    args = make_parser().parse_args(["--preset", "final"] + fx.CELL)
+    assert (args.shell_balls, args.model, args.graph_m, args.delete_rule, args.insert_check) == (30, "linear", 16, "refill", "center-hnsw")
+    assert (args.memory_accounting, args.pool_dtype, args.min_neff, args.refit, args.exchange_read_cost) == ("bytes", "native", 100.0, "none", 0)
+    assert args.cal_labels == "serve" and args.shell_scope == "balls" and args.target == 0.9

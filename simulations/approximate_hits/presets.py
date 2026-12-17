@@ -46,7 +46,13 @@ V9 = {
     "mini_cache_share": 0.0,
 }
 
-PRESETS = {"v9": V9}
+# The frozen choices of rounds r01 to r03: charged bytes, the native pool, a graph M of 16, the intruder count over 30 balls,
+# a linear hit model with min-neff 100, refill deletes and the center graph for inserts.
+FINAL = dict(V9, memory_accounting="bytes", pool_dtype="native", graph_m=16, center_graph_m=16, shell_balls=30,
+             model="linear", min_neff=100.0, refit="none", exchange_read_cost=0, cal_labels="serve",
+             delete_rule="refill", insert_check="center-hnsw")
+
+PRESETS = {"v9": V9, "final": FINAL}
 
 
 def as_sets(name):

@@ -80,8 +80,11 @@ def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=Tru
 
 
 def run_command(sets):
-    base = vars(make_parser().parse_args(["--preset", PRESET]))
-    return command(apply_sets(base, as_sets(PRESET) + sets), python=PY)
+    """sets may hold one preset=<name> entry (default: v9); the command lists every option, so it does not depend on it later."""
+    name = next((s.split("=", 1)[1] for s in sets if s.startswith("preset=")), PRESET)
+    sets = [s for s in sets if not s.startswith("preset=")]
+    base = vars(make_parser().parse_args(["--preset", name]))
+    return command(apply_sets(base, as_sets(name) + sets), python=PY)
 
 
 def missing_inputs(sets):
