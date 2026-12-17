@@ -351,3 +351,18 @@ def test_r04_deep_list_runs_use_the_final_preset_and_menu_rule(monkeypatch, tmp_
                 assert want in cmd
     assert [deep.max_ball_k(r) for r in (50, 100, 128, 200, 500)] == [20, 50, 100, 100, 500]
     assert deep.r_values("spacev-aker-0.6") == [50, 100] and deep.r_values("rc-diffusiondb") == [50, 100, 128]
+
+
+def test_r04b_controls_and_r05_validate(monkeypatch, tmp_path):
+    ctl, val = load_jobs("r04b-controls"), load_jobs("r05-validate")
+    _fake_tuning(tmp_path, monkeypatch, load_jobs("r01a-tune"))
+    for dataset, (n_ctl, n_val) in {"spacev": (4, 4), "triviaqa": (4, 4), "laion": (2, 2), "medrag": (2, 2)}.items():
+        c = [j for cell, b in ctl.cells(dataset) for j in ctl.jobs(dataset, cell, b, 8)]
+        v = [j for cell, b in val.cells(dataset) for j in val.jobs(dataset, cell, b, 8)]
+        assert (len(c), len(v)) == (n_ctl, n_val)
+        for name, sets in c + v:
+            cmd = common.run_command(sets)
+            make_parser().parse_args(shlex.split(cmd.split("online_sim.py", 1)[1]))
+            assert "--shell-balls 30" in cmd and "--model linear" in cmd and not any(s.startswith("max_queries") for s in sets)
+    sets = dict(ctl.jobs("medrag", "medrag-ip-100k", 0.001, 8))
+    assert "max_ball_k=50" in sets["medrag-ip-100k_R50_K50_s0"] and "max_ball_k=20" in sets["medrag-ip-100k_R128_K20_s0"]
