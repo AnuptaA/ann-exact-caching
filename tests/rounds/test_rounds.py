@@ -285,3 +285,32 @@ def test_r01a_state_commands_parse_and_carry_the_variant(monkeypatch, tmp_path):
                 assert "memory_accounting=bytes" in sets and "max_queries=21000" in sets
                 variant = name.split(f"state_{cell}_")[1]
                 assert f"save_state={common.state_file(cell, budget, variant)}" in sets
+
+
+def test_r02_arms_reuse_the_r01_choice_and_time_every_arm(monkeypatch, tmp_path):
+    import json
+
+    shells = load_jobs("r02-shells")
+    tune = load_jobs("r01a-tune")
+    _fake_tuning(tmp_path, monkeypatch, tune)
+    lat = tmp_path / shells.lat_file("spacev-aker-0.6")
+    lat.parent.mkdir(parents=True, exist_ok=True)
+    lat.write_bytes(b"")
+    f = tmp_path / common.tuning_file("spacev-aker-0.6", 0.01, "native_m16")
+    f.write_text(json.dumps({"stage1": {"ef": 48}}))
+    jobs = dict(shells.jobs("spacev", "spacev-aker-0.6", 0.01, 8))
+    assert len(jobs) == 6        # 3 new arms x 2 seeds; the 10-ball arm is r01b's
+    one = jobs["spacev-aker-0.6_all_s1"]
+    for want in ("pool_dtype=native", "graph_m=16", "memory_accounting=bytes", "shell_scope=all", "seed=1", "core_ef1=48"):
+        assert want in one
+    assert not any(s.startswith("max_queries") for s in one)
+    steps = shells.post("spacev", "spacev-aker-0.6", 0.01, 8)
+    assert [s[0] for s in steps] == [f"spacev-aker-0.6_{a}_timed_s0" for a in ("balls10", "balls30", "balls100", "all")]
+    assert all("--timing-every 10" in cmd and "--timing-compose" in cmd for _, cmd, *_ in steps)
+    assert "--shell-scope all" in steps[3][1] and "--shell-balls 30" in steps[1][1]
+    for name, cmd, *_ in steps:
+        make_parser().parse_args(shlex.split(cmd.split("online_sim.py", 1)[1]))
+    assert shells.post("spacev", "spacev-aker-0.99", 0.01, 8) == []
+    for ds, cells_ in ((d, shells.cells(d)) for d in common.CELLS):
+        for cell, budget in cells_:
+            assert shells.variant(ds) in ("native_m16", "f32_m16")

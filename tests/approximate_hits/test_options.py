@@ -244,3 +244,12 @@ def test_saved_state_under_bytes_accounting_rebuilds_at_a_small_graph_m(tmp_path
     assert len(st["cached_ids"]) > 0 and len(st["samp_ids"]) > 0
     core = tune_core.core_from_state(sim.D["db"], sim.D["q"], st, 10, threads=1, graph_m=8)
     assert core.n_cached() == len(st["cached_ids"])
+
+
+def test_timed_run_under_bytes_accounting_with_every_shell_scope(tmp_path):
+    lat = tmp_path / "lat.npy"
+    np.save(lat, np.full(500, 0.02))
+    _, res = fx.run_sim("core_static", ["--max-queries", "1500", "--memory-accounting", "bytes", "--graph-m", "16",
+                                        "--shell-scope", "all", "--timing-compose", str(lat), "--timing-every", "10"])
+    cache = res["timing"]["cache"]
+    assert res["timing"]["n_timed"] > 0 and cache["mean_ms"] > 0 and len(res["timing"]["dt_ms"]) == res["timing"]["n_timed"]
