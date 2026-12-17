@@ -346,7 +346,7 @@ def test_r04_deep_list_runs_use_the_final_preset_and_menu_rule(monkeypatch, tmp_
         for name, sets in jobs:
             cmd = common.run_command(sets)
             make_parser().parse_args(shlex.split(cmd.split("online_sim.py", 1)[1]))
-            for want in ("--shell-balls 30", "--model linear", "--min-neff 100.0", "--memory-accounting bytes", "--graph-m 16",
+            for want in ("--shell-balls 30", "--model logistic", "--min-neff 100.0", "--memory-accounting bytes", "--graph-m 16",
                          "--delete-rule refill", "--pool-dtype native"):
                 assert want in cmd
     assert [deep.max_ball_k(r) for r in (50, 100, 128, 200, 500)] == [20, 50, 100, 100, 500]
@@ -363,7 +363,7 @@ def test_r04b_controls_and_r05_validate(monkeypatch, tmp_path):
         for name, sets in c + v:
             cmd = common.run_command(sets)
             make_parser().parse_args(shlex.split(cmd.split("online_sim.py", 1)[1]))
-            assert "--shell-balls 30" in cmd and "--model linear" in cmd and not any(s.startswith("max_queries") for s in sets)
+            assert "--shell-balls 30" in cmd and "--model logistic" in cmd and not any(s.startswith("max_queries") for s in sets)
     sets = dict(ctl.jobs("medrag", "medrag-ip-100k", 0.001, 8))
     assert "max_ball_k=50" in sets["medrag-ip-100k_R50_K50_s0"] and "max_ball_k=20" in sets["medrag-ip-100k_R128_K20_s0"]
 
@@ -381,3 +381,12 @@ def test_r05b_isolate(monkeypatch, tmp_path):
     cmd = common.run_command(sets["medrag-ip-100k_linear_s0"])
     assert "--model linear" in cmd and "--min-neff 0" in cmd and "--shell-balls 30" in cmd
     assert "--model logistic" in common.run_command(sets["medrag-ip-100k_neff100_s0"])
+
+
+def test_r05c_validate(monkeypatch, tmp_path):
+    val = load_jobs("r05c-validate")
+    _fake_tuning(tmp_path, monkeypatch, load_jobs("r01a-tune"))
+    js = [j for cell, b in val.cells("spacev") for j in val.jobs("spacev", cell, b, 8)]
+    assert [n for n, _ in js] == ["spacev-aker-0.99_final_s0", "spacev-aker-0.99_final_s1"]
+    cmd = common.run_command(js[0][1])
+    assert "--model logistic" in cmd and "/r05c-validate/spacev/" in cmd
