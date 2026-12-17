@@ -366,3 +366,18 @@ def test_r04b_controls_and_r05_validate(monkeypatch, tmp_path):
             assert "--shell-balls 30" in cmd and "--model linear" in cmd and not any(s.startswith("max_queries") for s in sets)
     sets = dict(ctl.jobs("medrag", "medrag-ip-100k", 0.001, 8))
     assert "max_ball_k=50" in sets["medrag-ip-100k_R50_K50_s0"] and "max_ball_k=20" in sets["medrag-ip-100k_R128_K20_s0"]
+
+
+def test_r05b_isolate(monkeypatch, tmp_path):
+    iso = load_jobs("r05b-isolate")
+    _fake_tuning(tmp_path, monkeypatch, load_jobs("r01a-tune"))
+    for dataset, n in {"spacev": 6, "laion": 6, "medrag": 6}.items():
+        js = [j for cell, b in iso.cells(dataset) for j in iso.jobs(dataset, cell, b, 8)]
+        assert len(js) == n
+        for name, sets in js:
+            cmd = common.run_command(sets)
+            make_parser().parse_args(shlex.split(cmd.split("online_sim.py", 1)[1]))
+    sets = dict(iso.jobs("medrag", "medrag-ip-100k", 0.001, 8))
+    cmd = common.run_command(sets["medrag-ip-100k_linear_s0"])
+    assert "--model linear" in cmd and "--min-neff 0" in cmd and "--shell-balls 30" in cmd
+    assert "--model logistic" in common.run_command(sets["medrag-ip-100k_neff100_s0"])
