@@ -314,3 +314,23 @@ def test_r02_arms_reuse_the_r01_choice_and_time_every_arm(monkeypatch, tmp_path)
     for ds, cells_ in ((d, shells.cells(d)) for d in common.CELLS):
         for cell, budget in cells_:
             assert shells.variant(ds) in ("native_m16", "f32_m16")
+
+
+def test_r03_arms_are_one_option_each_and_updates_use_the_exact_backend(monkeypatch, tmp_path):
+    knobs = load_jobs("r03-knobs")
+    _fake_tuning(tmp_path, monkeypatch, load_jobs("r01a-tune"))
+    expect = {"spacev": 44, "triviaqa": 44, "laion": 12, "medrag": 12}
+    for dataset, n in expect.items():
+        jobs = [j for cell, budget in knobs.cells(dataset) for j in knobs.jobs(dataset, cell, budget, 8)]
+        assert len(jobs) == n
+        for name, sets in jobs:
+            cmd = common.run_command(sets)
+            make_parser().parse_args(shlex.split(cmd.split("online_sim.py", 1)[1]))
+            assert "shell_scope=all" in sets and "graph_m=16" in sets and "memory_accounting=bytes" in sets
+            assert any(s.startswith("backend_file=") for s in sets) != ("_upd_" in name)
+    jobs = dict(knobs.jobs("spacev", "spacev-aker-0.6", 0.01, 8))
+    assert sum("_upd_" in n for n in jobs) == 2 * 2 * 5 and sum("_upd_" not in n for n in jobs) == 2 * 6
+    assert "pool_dtype=native" in jobs["spacev-aker-0.6_linear_s0"] and "model=linear" in jobs["spacev-aker-0.6_linear_s0"]
+    assert "schedule=burst" in jobs["spacev-aker-0.6_upd_burst_refill_center_s1"]
+    assert "insert_check=center-hnsw" in jobs["spacev-aker-0.6_upd_burst_refill_center_s1"]
+    assert not [n for n in dict(knobs.jobs("spacev", "spacev-aker-0.99", 0.01, 8)) if "_upd_" in n]

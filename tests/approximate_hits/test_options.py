@@ -253,3 +253,9 @@ def test_timed_run_under_bytes_accounting_with_every_shell_scope(tmp_path):
                                         "--shell-scope", "all", "--timing-compose", str(lat), "--timing-every", "10"])
     cache = res["timing"]["cache"]
     assert res["timing"]["n_timed"] > 0 and cache["mean_ms"] > 0 and len(res["timing"]["dt_ms"]) == res["timing"]["n_timed"]
+
+
+def test_update_stream_under_bytes_accounting_with_every_shell_scope_and_center_check():
+    _, res = fx.run_sim("core_update", ["--memory-accounting", "bytes", "--graph-m", "16", "--shell-scope", "all",
+                                        "--delete-rule", "refill", "--insert-check", "center-hnsw"])
+    assert res["log"][-1]["charged_bytes"] and res["cost"]["delete_reads"] >= 0
