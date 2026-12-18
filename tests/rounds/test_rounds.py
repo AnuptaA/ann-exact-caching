@@ -415,3 +415,18 @@ def test_r06b_dynamic_is_seed_one(monkeypatch, tmp_path):
     js = [j for cell, b in dyn.cells("spacev") for j in dyn.jobs("spacev", cell, b, 8)]
     assert len(js) == 8 and all(n.endswith("_s1") for n, _ in js)
     assert "--seed 1" in common.run_command(js[0][1]) and "/r06b-dynamic/spacev/" in common.run_command(js[0][1])
+
+
+def test_r07_deeplist(monkeypatch, tmp_path):
+    deep = load_jobs("r07-deeplist")
+    _fake_tuning(tmp_path, monkeypatch, load_jobs("r01a-tune"))
+    counts = {}
+    for dataset in ("spacev", "triviaqa", "laion", "medrag"):
+        js = [j for cell, b in deep.cells(dataset) for j in deep.jobs(dataset, cell, b, 8)]
+        counts[dataset] = len(js)
+        for name, sets in js:
+            cmd = common.run_command(sets)
+            make_parser().parse_args(shlex.split(cmd.split("online_sim.py", 1)[1]))
+            assert "--model logistic" in cmd
+    assert counts == {"spacev": 4, "triviaqa": 10, "laion": 3, "medrag": 3}
+    assert [deep.max_ball_k(r) for r in (50, 100, 128, 200, 500)] == [50, 50, 100, 100, 500]
