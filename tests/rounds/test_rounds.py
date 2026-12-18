@@ -430,3 +430,12 @@ def test_r07_deeplist(monkeypatch, tmp_path):
             assert "--model logistic" in cmd
     assert counts == {"spacev": 4, "triviaqa": 10, "laion": 3, "medrag": 3}
     assert [deep.max_ball_k(r) for r in (50, 100, 128, 200, 500)] == [50, 50, 100, 100, 500]
+
+
+def test_r07b_deeplist_is_seed_one(monkeypatch, tmp_path):
+    deep = load_jobs("r07b-deeplist")
+    _fake_tuning(tmp_path, monkeypatch, load_jobs("r01a-tune"))
+    js = [j for cell, b in deep.cells("triviaqa") for j in deep.jobs("triviaqa", cell, b, 8)]
+    assert len(js) == 10 and all(n.endswith("_s1") for n, _ in js)
+    cmd = common.run_command(js[0][1])
+    assert "--seed 1" in cmd and "/r07b-deeplist/triviaqa/" in cmd
