@@ -467,3 +467,12 @@ def test_r08d_runs_only_the_pq_arm(monkeypatch, tmp_path):
     assert [n for n, _ in js] == ["medrag-ip-100k_R50_lancepq_s0", "medrag-ip-100k_R100_lancepq_s0"]
     cmd = common.run_command(js[0][1])
     assert "--core-shell-code pq" in cmd and "medrag-ip-100k-lancepq" in cmd and "/r08d-lancepq/" in cmd
+
+
+def test_r08e_is_seed_one_with_both_arms(monkeypatch, tmp_path):
+    run = load_jobs("r08e-lancepq-seed1")
+    _fake_tuning(tmp_path, monkeypatch, load_jobs("r01a-tune"))
+    js = [j for cell, b in run.cells("laion") for j in run.jobs("laion", cell, b, 8)]
+    assert [n for n, _ in js] == [f"rc-diffusiondb_R{r}_{a}_s1" for r in (50, 100) for a in ("own4", "lancepq")]
+    cmd = common.run_command(dict(js)["rc-diffusiondb_R50_lancepq_s1"])
+    assert "--seed 1" in cmd and "rc-diffusiondb-lancepq" in cmd and "/r08e-lancepq-seed1/" in cmd
