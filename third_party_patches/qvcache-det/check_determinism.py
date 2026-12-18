@@ -22,7 +22,7 @@ def make_cell(work: Path, n_db: int, n_queries: int, n_requests: int, dim: int, 
     stream = rng.zipf(1.3, n_requests) % n_queries
     for name, arr in (("db", db), ("q", q), ("top", top), ("stream", stream)):
         np.save(work / f"{name}.npy", arr)
-    cell = {name: str(work / f"{name}.npy") for name in ("db", "q", "top", "stream")}
+    cell = {name: f"/out/{name}.npy" for name in ("db", "q", "top", "stream")}
     cell.update(k=k, warmup=n_requests // 5, budget=n_db // 10)
     (work / "cell.json").write_text(json.dumps(cell))
 
