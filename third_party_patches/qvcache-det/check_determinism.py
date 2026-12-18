@@ -32,7 +32,10 @@ def run(work: Path, qv_dir: Path, name: str) -> dict:
            "-e", "QV_PCA_SAMPLE_RATE=10", "-v", f"{qv_dir}:/qv", "-v", f"{REPO}:/ann:ro", "-v", f"{work}:/out", "-w", "/out",
            "qvcache-vldb26", "python3.10", "/ann/simulations/approximate_hits/qv_real.py", "--cell", "/out/cell.json",
            "--out", f"/out/{name}.json", "--det", "--D", "0.1", "--mini", "2", "--pca-dim", "8", "--buckets", "4"]
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    done = subprocess.run(cmd, capture_output=True, text=True)
+    if done.returncode != 0:
+        print(f"run {name} failed with exit code {done.returncode}\n{done.stdout[-3000:]}\n{done.stderr[-3000:]}")
+        raise SystemExit(2)
     perq = np.load(work / f"{name}.perq.npz")
     return dict(hits=perq["hits"], ret=perq["ret"], result=json.loads((work / f"{name}.json").read_text()))
 
