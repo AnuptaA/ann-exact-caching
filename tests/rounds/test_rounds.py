@@ -407,3 +407,11 @@ def test_r06_dynamic(monkeypatch, tmp_path):
     assert "--insert-check linear" in cmds["spacev-aker-0.6_upd_gradual_refill_linear_s0"]
     d = cmds["spacev-aker-0.6_drift_refit_after_stop_s0"]
     assert "--stream multishift" in d and "--refit after-stop" in d and "--backend-file" in d
+
+
+def test_r06b_dynamic_is_seed_one(monkeypatch, tmp_path):
+    dyn = load_jobs("r06b-dynamic")
+    _fake_tuning(tmp_path, monkeypatch, load_jobs("r01a-tune"))
+    js = [j for cell, b in dyn.cells("spacev") for j in dyn.jobs("spacev", cell, b, 8)]
+    assert len(js) == 8 and all(n.endswith("_s1") for n, _ in js)
+    assert "--seed 1" in common.run_command(js[0][1]) and "/r06b-dynamic/spacev/" in common.run_command(js[0][1])
