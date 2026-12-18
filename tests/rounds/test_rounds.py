@@ -476,3 +476,22 @@ def test_r08e_is_seed_one_with_both_arms(monkeypatch, tmp_path):
     assert [n for n, _ in js] == [f"rc-diffusiondb_R{r}_{a}_s1" for r in (50, 100) for a in ("own4", "lancepq")]
     cmd = common.run_command(dict(js)["rc-diffusiondb_R50_lancepq_s1"])
     assert "--seed 1" in cmd and "rc-diffusiondb-lancepq" in cmd and "/r08e-lancepq-seed1/" in cmd
+
+
+def test_r09_diskannpq_arms(monkeypatch, tmp_path):
+    run = load_jobs("r09-diskannpq")
+    _fake_tuning(tmp_path, monkeypatch, load_jobs("r01a-tune"))
+    js = [j for cell, b in run.cells("spacev") for j in run.jobs("spacev", cell, b, 8)]
+    assert [n for n, _ in js][:2] == ["spacev-aker-0.6_R100_pq_s0", "spacev-aker-0.6_R100_pq_s1"]
+    cmd = common.run_command(js[1][1])
+    assert "--core-shell-code pq" in cmd and "backends/spacev10m/diskann" in cmd and "--seed 1" in cmd
+    assert "--R 100" in cmd and "--max-ball-k 50" in cmd and "--f 0.99" in cmd and "/r09-diskannpq/" in cmd
+    tq = run.jobs("triviaqa", "triviaqa-ip-0.99", 0.01, 8)
+    assert "index_study/aker_tqa/index" in common.run_command(tq[0][1])
+
+
+def test_r08f_qvcache_det_only_on_laion():
+    run = load_jobs("r08f-qvcache-det")
+    assert run.cells("spacev") == [] and run.cells("laion")[0][0] == "rc-diffusiondb"
+    name, cmd, marker, keep = run.post("laion", "rc-diffusiondb", 0.01, 8)[0]
+    assert name == "qvcache_det" and "build.sh" in cmd and "check_determinism.py" in cmd and marker in cmd

@@ -57,10 +57,13 @@ def family(cell):
     return "spacev" if cell.startswith("spacev") else "triviaqa" if cell.startswith("triviaqa") else cell
 
 
+DEEP_R = 100     # deep list asked on every miss (r07/r07b: the best value that meets the recall constraint)
+
+
 def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=True, variant=None):
     """Every option of a run that the v9 preset does not set: the cell's data, size and labels."""
     fam = family(cell)
-    R = min(500, L[fam]) if fam == "triviaqa" else min(128, L[fam])
+    R = min(DEEP_R, L[fam])
     kmax = 500 if R >= 500 else 100 if R >= 128 else 50
     sets = [f"prep={RES}/online/{cell}", "stream=trace", f"budget={budget}", f"R={R}", f"max_ball_k={kmax}", "warmup=none",
             f"out={out}", f"core_threads={threads}", f"seed={seed}"]
