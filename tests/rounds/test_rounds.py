@@ -454,6 +454,6 @@ def test_r08_lancepq(monkeypatch, tmp_path):
         for name, sets in js:
             cmd = common.run_command(sets)
             make_parser().parse_args(shlex.split(cmd.split("online_sim.py", 1)[1]))
-            assert "-lance/lance.npz" in cmd and "--R 50" in cmd and "--max-ball-k 50" in cmd and "--model logistic" in cmd
+            assert "-lance/lance.npz" in cmd and ("--R 50" in cmd or "--R 100" in cmd) and "--max-ball-k 50" in cmd and "--model logistic" in cmd
             assert ("--core-shell-code pq" in cmd and "-lancepq" in cmd and "--f 0.99" in cmd) == name.endswith("lancepq_s0")
-    assert counts == {"spacev": 4, "triviaqa": 4, "laion": 2, "medrag": 2}
+    assert counts == {"spacev": 8, "triviaqa": 8, "laion": 4, "medrag": 4}
