@@ -34,3 +34,10 @@ def test_core_runs_with_the_lance_pq_shell(tmp_path):
     _, res = fx.run_sim("core_static", ["--core-shell-code", "pq", "--core-pq-dir", str(tmp_path), "--memory-accounting", "bytes",
                                         "--pool-dtype", "native", "--f", "0.99"])
     assert res["log"] and all(0.0 <= b["p"] <= 1.0 for b in res["log"])
+
+
+def test_load_db_unpacks_the_simulator_loader(monkeypatch):
+    from simulations.approximate_hits import online_sim
+
+    monkeypatch.setattr(online_sim, "load", lambda prep, args: ({"db": "the database"}, "stream"))
+    assert lance_pq.load_db("cell", "res") == "the database"

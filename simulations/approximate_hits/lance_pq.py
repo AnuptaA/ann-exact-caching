@@ -83,6 +83,12 @@ def build(db, nsv: int, padded: int, out: Path, train_n: int = 100000, seed: int
     return info
 
 
+def load_db(cell: str, res: str):
+    from simulations.approximate_hits.online_sim import load
+    D, _ = load(f"{res}/online/{cell}", SimpleNamespace(R=10, data_change="none", n_db=None))
+    return D["db"]
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cell", required=True)
@@ -90,10 +96,8 @@ def main() -> None:
     ap.add_argument("--res", default="simulations/approximate_hits/results")
     ap.add_argument("--train-n", type=int, default=100000)
     a = ap.parse_args()
-    from simulations.approximate_hits.online_sim import load
-    D = load(f"{a.res}/online/{a.cell}", SimpleNamespace(R=10, data_change="none", n_db=None))
     nsv, padded = LANCE_PQ[family(a.cell)]
-    print(json.dumps(build(D["db"], nsv, padded, Path(a.out), a.train_n)), flush=True)
+    print(json.dumps(build(load_db(a.cell, a.res), nsv, padded, Path(a.out), a.train_n)), flush=True)
 
 
 if __name__ == "__main__":

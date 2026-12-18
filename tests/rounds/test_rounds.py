@@ -457,3 +457,13 @@ def test_r08_lancepq(monkeypatch, tmp_path):
             assert "-lance/lance.npz" in cmd and ("--R 50" in cmd or "--R 100" in cmd) and "--max-ball-k 50" in cmd and "--model logistic" in cmd
             assert ("--core-shell-code pq" in cmd and "-lancepq" in cmd and "--f 0.99" in cmd) == name.endswith("lancepq_s0")
     assert counts == {"spacev": 8, "triviaqa": 8, "laion": 4, "medrag": 4}
+
+
+def test_r08d_runs_only_the_pq_arm(monkeypatch, tmp_path):
+    build, run = load_jobs("r08c-lancepq-build"), load_jobs("r08d-lancepq")
+    _fake_tuning(tmp_path, monkeypatch, load_jobs("r01a-tune"))
+    assert build.post("laion", "rc-diffusiondb", 0.01, 8)[0][0] == "lancepq_rc-diffusiondb"
+    js = [j for cell, b in run.cells("medrag") for j in run.jobs("medrag", cell, b, 8)]
+    assert [n for n, _ in js] == ["medrag-ip-100k_R50_lancepq_s0", "medrag-ip-100k_R100_lancepq_s0"]
+    cmd = common.run_command(js[0][1])
+    assert "--core-shell-code pq" in cmd and "medrag-ip-100k-lancepq" in cmd and "/r08d-lancepq/" in cmd
