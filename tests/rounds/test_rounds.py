@@ -495,3 +495,27 @@ def test_r08f_qvcache_det_only_on_laion():
     assert run.cells("spacev") == [] and run.cells("laion")[0][0] == "rc-diffusiondb"
     name, cmd, marker, keep = run.post("laion", "rc-diffusiondb", 0.01, 8)[0]
     assert name == "qvcache_det" and "build.sh" in cmd and "check_determinism.py" in cmd and marker in cmd
+
+
+def test_r10_seed2_arms(monkeypatch, tmp_path):
+    run = load_jobs("r10-seed2")
+    _fake_tuning(tmp_path, monkeypatch, load_jobs("r01a-tune"))
+    assert run.cells("spacev") == [] and [c for c, _ in run.cells("triviaqa")] == ["triviaqa-ip-0.99"]
+    js = dict(run.jobs("triviaqa", "triviaqa-ip-0.99", 0.01, 8))
+    own, pq = common.run_command(js["triviaqa-ip-0.99_R100_own_s2"]), common.run_command(js["triviaqa-ip-0.99_R100_pq_s2"])
+    assert "--core-shell-code sq" in own and "--f 0.85" in own and "--seed 2" in own
+    assert "--core-shell-code pq" in pq and "--f 0.99" in pq and "index_study/aker_tqa/index" in pq
+
+
+def test_r11_allshells_timed_arms(monkeypatch, tmp_path):
+    run = load_jobs("r11-allshells")
+    _fake_tuning(tmp_path, monkeypatch, load_jobs("r01a-tune"))
+    assert run.cells("medrag") == [] and [c for c, _ in run.cells("spacev")] == ["spacev-aker-0.6"]
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    lat = tmp_path / run.lat_file("rc-diffusiondb")
+    lat.parent.mkdir(parents=True)
+    lat.write_bytes(b"")
+    steps = run.post("laion", "rc-diffusiondb", 0.01, 8)
+    assert [s[0] for s in steps] == ["rc-diffusiondb_balls30_timed_s0", "rc-diffusiondb_all_timed_s0"]
+    assert "--shell-scope all" in steps[1][1] and "--shell-balls 30" in steps[0][1] and "--timing-compose" in steps[0][1]
+    assert "--core-shell-code pq" in steps[1][1]

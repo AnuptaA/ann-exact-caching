@@ -268,3 +268,10 @@ def test_final_preset_sets_the_frozen_options():
     assert (args.shell_balls, args.model, args.graph_m, args.delete_rule, args.insert_check) == (30, "logistic", 16, "refill", "center-hnsw")
     assert (args.memory_accounting, args.pool_dtype, args.min_neff, args.refit, args.exchange_read_cost) == ("bytes", "native", 100.0, "none", 0)
     assert args.cal_labels == "serve" and args.shell_scope == "balls" and args.target == 0.9
+
+
+def test_final_preset_uses_pq_shells_and_auto_miss_fetch():
+    from simulations.approximate_hits.online_sim import make_parser
+
+    args = make_parser().parse_args(["--preset", "final"] + fx.CELL)
+    assert (args.core_shell_code, args.f, args.miss_fetch) == ("pq", 0.99, "auto")

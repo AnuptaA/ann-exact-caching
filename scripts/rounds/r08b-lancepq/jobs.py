@@ -13,7 +13,7 @@ RUN = "r08b-lancepq"
 R_VALUES = (50, 100)
 MAX_BALL_K = 50
 ARMS = {
-    "own4": [],
+    "own4": ["core_shell_code=sq", "f=0.85"],   # explicit: the final preset now defaults to PQ shells
     "lancepq": ["core_shell_code=pq", "f=0.99"],
 }
 

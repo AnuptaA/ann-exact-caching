@@ -47,10 +47,12 @@ V9 = {
 }
 
 # The frozen choices of rounds r01 to r03: charged bytes, the native pool, a graph M of 16, the intruder count over 30 balls,
-# the logistic hit model with min-neff 100, refill deletes and the center graph for inserts.
+# the logistic hit model with min-neff 100, refill deletes and the center graph for inserts. Shell samples are the backend's
+# PQ codes (a 4-byte id per sample, ball share 0.99; r09). Misses fetch their deep list synchronously when the backend's deep
+# query costs no more than its normal one and in the background otherwise (miss_fetch.py).
 FINAL = dict(V9, memory_accounting="bytes", pool_dtype="native", graph_m=16, center_graph_m=16, shell_balls=30,
              min_neff=100.0, refit="none", exchange_read_cost=0, cal_labels="serve",
-             delete_rule="refill", insert_check="center-hnsw")
+             delete_rule="refill", insert_check="center-hnsw", core_shell_code="pq", f=0.99, miss_fetch="auto")
 
 PRESETS = {"v9": V9, "final": FINAL}
 

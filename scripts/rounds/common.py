@@ -57,6 +57,8 @@ def family(cell):
     return "spacev" if cell.startswith("spacev") else "triviaqa" if cell.startswith("triviaqa") else cell
 
 
+PQ_DIR = {"spacev": "backends/spacev10m/diskann", "triviaqa": "backends/index_study/aker_tqa/index",
+          "rc-diffusiondb": "backends/rc-diffusiondb/diskann", "medrag-ip-100k": "backends/medrag-ip/diskann"}
 DEEP_R = 100     # deep list asked on every miss (r07/r07b: the best value that meets the recall constraint)
 
 
@@ -77,6 +79,7 @@ def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=Tru
     else:
         ef1 = EF1_DESIGN[family(cell)]
     sets.append(f"core_ef1={ef1}")
+    sets.append(f"core_pq_dir={RES}/{PQ_DIR[fam]}")
     if max_queries:
         sets.append(f"max_queries={max_queries}")
     return sets

@@ -3139,6 +3139,9 @@ def make_parser():
     ap.add_argument("--core-shell-code", choices=["sq", "rabitq", "pq"], default="sq",
                     help="shell sample codes in the core: b-bit scalar quantization (4 bits: packed) or 1-bit RaBitQ "
                          "(doc 9ak; memory still charged at --bits)")
+    ap.add_argument("--miss-fetch", choices=["auto", "sync", "background"], default="auto",
+                    help="how a miss gets its deep list, for the modeled latency and backend work (miss_fetch.py); "
+                         "hit decisions and hit rates do not depend on it")
     ap.add_argument("--timing-compose", default=None,
                     help="timing (doc 9ah): DiskANN-alone latency (s) of every --timing-every-th request after the "
                          "warm-up (eval_timing_backend.py backend_s<every>_lat.npy); each request's core lookup is "
