@@ -390,3 +390,20 @@ def test_r05c_validate(monkeypatch, tmp_path):
     assert [n for n, _ in js] == ["spacev-aker-0.99_final_s0", "spacev-aker-0.99_final_s1"]
     cmd = common.run_command(js[0][1])
     assert "--model logistic" in cmd and "/r05c-validate/spacev/" in cmd
+
+
+def test_r06_dynamic(monkeypatch, tmp_path):
+    dyn = load_jobs("r06-dynamic")
+    _fake_tuning(tmp_path, monkeypatch, load_jobs("r01a-tune"))
+    js = [j for cell, b in dyn.cells("spacev") for j in dyn.jobs("spacev", cell, b, 8)]
+    assert len(js) == 8
+    cmds = {name: common.run_command(sets) for name, sets in js}
+    for cmd in cmds.values():
+        make_parser().parse_args(shlex.split(cmd.split("online_sim.py", 1)[1]))
+        assert "--model logistic" in cmd and "--shell-balls 30" in cmd
+    c = cmds["spacev-aker-0.6_upd_burst_requery_center_s0"]
+    assert "--delete-rule requery" in c and "--insert-check center-hnsw" in c and "--data-change shell" in c
+    assert "--backend-file" not in c
+    assert "--insert-check linear" in cmds["spacev-aker-0.6_upd_gradual_refill_linear_s0"]
+    d = cmds["spacev-aker-0.6_drift_refit_after_stop_s0"]
+    assert "--stream multishift" in d and "--refit after-stop" in d and "--backend-file" in d
