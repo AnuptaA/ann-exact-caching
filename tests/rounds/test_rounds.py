@@ -439,3 +439,21 @@ def test_r07b_deeplist_is_seed_one(monkeypatch, tmp_path):
     assert len(js) == 10 and all(n.endswith("_s1") for n, _ in js)
     cmd = common.run_command(js[0][1])
     assert "--seed 1" in cmd and "/r07b-deeplist/triviaqa/" in cmd
+
+
+def test_r08_lancepq(monkeypatch, tmp_path):
+    build, run = load_jobs("r08a-lancepq-build"), load_jobs("r08b-lancepq")
+    _fake_tuning(tmp_path, monkeypatch, load_jobs("r01a-tune"))
+    steps = build.post("spacev", "spacev-aker-0.6", 0.01, 8)
+    assert len(steps) == 1 and steps[0][0] == "lancepq_spacev" and "lance_pq.py --cell spacev-aker-0.6" in steps[0][1]
+    assert build.jobs("spacev", "spacev-aker-0.6", 0.01, 8) == []
+    counts = {}
+    for dataset in ("spacev", "triviaqa", "laion", "medrag"):
+        js = [j for cell, b in run.cells(dataset) for j in run.jobs(dataset, cell, b, 8)]
+        counts[dataset] = len(js)
+        for name, sets in js:
+            cmd = common.run_command(sets)
+            make_parser().parse_args(shlex.split(cmd.split("online_sim.py", 1)[1]))
+            assert "-lance/lance.npz" in cmd and "--R 50" in cmd and "--max-ball-k 50" in cmd and "--model logistic" in cmd
+            assert ("--core-shell-code pq" in cmd and "-lancepq" in cmd and "--f 0.99" in cmd) == name.endswith("lancepq_s0")
+    assert counts == {"spacev": 4, "triviaqa": 4, "laion": 2, "medrag": 2}
