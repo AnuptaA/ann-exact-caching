@@ -926,6 +926,19 @@ class Sim:
         logger.info(f"warm-up: {len(entries)} entries, {self.cache.n_cached()} cached vectors, "
                     f"p = {self.cache.p:.3f}, memory {self.cache.memory():.0f} / {self.M:.0f}, "
                     f"lambda {self.lam}")
+        self.mem_snapshot("warmup_end")
+
+    def mem_snapshot(self, label):
+        """--mem-report: process memory next to the bytes charged and the uncharged working state."""
+        if not getattr(self.a, "mem_report", None):
+            return
+        from simulations.approximate_hits import mem_probe
+        extra = {"cached_vectors": int(self.cache.n_cached()), "entries": int(len(self.cache.entries)), "budget_units": float(self.M)}
+        if self.acct is not None:
+            extra.update(charged_bytes={k_: float(v_) for k_, v_ in self.cache.charge_report().items()}, unit_bytes=float(self.acct.unit))
+        if getattr(self, "_aux_bytes", None):
+            extra["aux_bytes"] = self._aux_bytes
+        mem_probe.snapshot(self.a.mem_report, label, **extra)
 
     # -- warm-up product (shared by timing runs of the same cell, doc 9ad) -------
 
@@ -3223,6 +3236,9 @@ def make_parser():
     ap.add_argument("--shell-balls", type=int, default=3,
                     help="with --shell-scope balls: how many best-fitting balls' shells "
                          "the intruder count covers")
+    ap.add_argument("--mem-report", type=str, default=None,
+                    help="write process memory snapshots (before the cache exists, after it is built, end of warm-up, end of run) "
+                         "with the bytes the accounting charges, to this JSON file (round m01-memory)")
     ap.add_argument("--save-state", type=str, default=None,
                     help="save the cache state after warm-up (for eval_timing.py)")
     ap.add_argument("--tag", type=str, default="", help="suffix of the output file name")
@@ -3297,7 +3313,13 @@ def main():
             ob.QVCacheCore if getattr(args, "cache_impl", "python") == "core" else ob.QVCache)
         res = dict(cls(D, stream, args).run(), method=args.method, args=vars(args))
     else:
-        res = Sim(D, stream, args).run(args.method)
+        if getattr(args, "mem_report", None):
+            from simulations.approximate_hits import mem_probe
+            mem_probe.snapshot(args.mem_report, "before_sim")
+        sim = Sim(D, stream, args)
+        sim.mem_snapshot("after_init")
+        res = sim.run(args.method)
+        sim.mem_snapshot("end")
     res["git_commit"] = git_commit()
     res["native_bytes"] = int(D.get("native_bytes", 4))
     if "backend_recall_measured" in D:

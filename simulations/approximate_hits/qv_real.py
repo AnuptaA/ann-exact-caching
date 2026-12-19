@@ -82,6 +82,8 @@ def main():
                     "patched build third_party/qvcache-det (QV_DIR)")
     ap.add_argument("--timed", action="store_true", help="record the cache-path time of every search call (ms) in the result "
                     "(key 'timing': hit, dt_ms of the requests after the warm-up; the format throughput_replay.py arms read)")
+    ap.add_argument("--mem-report", default=None, help="process and container memory snapshots (before the cache exists, "
+                    "after it is built, end of warm-up, end of run) as a JSON file (round m01-memory)")
     a = ap.parse_args()
     if a.det:
         a.insert_threads = 1
@@ -100,6 +102,10 @@ def main():
     if not base.exists():
         write_base(db, base, 50000 if not a.det else 100000)
     backend = AnswerBackend(db, q, top, stream, k)
+    if a.mem_report:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import mem_probe
+        mem_probe.snapshot(a.mem_report, "before_cache")
     cache = qvc.QVCache(str(base), str(Path(a.out).with_suffix(".pca")), a.R, a.memory_L, 8, 8, 1.2, a.threads, a.threads, False,
                         a.p, a.D, int(cell["budget"]), 2, bool(a.regional), a.pca_dim, a.buckets, 2 ** 63,
                         a.insert_threads, not a.det, a.mini, False, 32, qvc.Metric.L2 if hasattr(qvc, "Metric") else None, backend) \
@@ -107,6 +113,9 @@ def main():
                                                     a.threads, a.threads, False, a.p, a.D, int(cell["budget"]), 2,
                                                     bool(a.regional), a.pca_dim, a.buckets, 2 ** 63, a.insert_threads, not a.det,
                                                     a.mini, False, 32, backend=backend)
+    if a.mem_report:
+        mem_probe.snapshot(a.mem_report, "after_init", vectors=int(cache.get_number_of_vectors_in_memory_index()),
+                           capacity=int(cell["budget"]))
     try:
         cache.set_search_strategy(getattr(qvc.SearchStrategy, a.strategy))
     except Exception as e:                     # strategy names differ between versions
@@ -141,8 +150,12 @@ def main():
                 elif changed and time.time() - t_last > 0.002:
                     break
         fet[i] = backend.n_fetched
+        if a.mem_report and i + 1 == int(cell["warmup"]):
+            mem_probe.snapshot(a.mem_report, "warmup_end", vectors=int(cache.get_number_of_vectors_in_memory_index()))
         if i % 5000 == 0:
             print(f"{i} hits {hits[:i + 1].mean():.3f} {time.time() - t0:.0f}s vectors {cache.get_number_of_vectors_in_memory_index()}", flush=True)
+    if a.mem_report:
+        mem_probe.snapshot(a.mem_report, "end", vectors=int(cache.get_number_of_vectors_in_memory_index()))
     w = int(cell["warmup"])
     m = np.arange(len(stream)) >= w
     served = hits & m
