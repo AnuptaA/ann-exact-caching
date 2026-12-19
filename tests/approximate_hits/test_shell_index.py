@@ -63,3 +63,20 @@ def test_kmeans_cells_cover_all_points():
     x = rng.normal(size=(500, 8)).astype(np.float32)
     cent, assign = shell_index.kmeans(x, shell_index.n_cells(len(x)))
     assert len(cent) == 23 and len(assign) == 500 and assign.max() < 23
+
+
+def test_scan_fraction_counts_a_fixed_subset(tmp_path):
+    sim, _ = run_with_pq("core_static", tmp_path)
+    cache = sim.cache
+    cache.shell_scope = "all"
+    qidx = np.arange(fx.N_Q)
+    full, _ = cache.features(qidx)
+    cache.shell_scan_frac = 0.5
+    half, _ = cache.features(qidx)
+    again, _ = cache.features(qidx)
+    assert np.array_equal(half, again)
+    assert np.array_equal(full[:, :-1], half[:, :-1]) and not np.array_equal(full[:, -1], half[:, -1])
+    assert abs(full[:, -1].mean() - half[:, -1].mean()) < 0.5
+    cache.shell_scan_frac = 1.0
+    back, _ = cache.features(qidx)
+    assert np.array_equal(full, back)

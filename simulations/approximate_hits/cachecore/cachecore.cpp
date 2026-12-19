@@ -98,6 +98,7 @@ public:
     }
     void set_shell_balls(int n) { shell_balls_ = n; }
     void set_sample_rate(double p) { sample_p_ = p; }
+    void set_scan_frac(double f) { scan_frac_ = f; scan_thr_ = f >= 1.0 ? 0xFFFFFFFFu : (uint32_t)(f * 4294967296.0); }
 
     py::tuple live_samples() const {
         std::vector<int> slots;
@@ -927,8 +928,10 @@ private:
             cnt = indexed_count(x, qp, nr, nr2);
         } else if (shell_balls_ <= 0) {
             if (sidx_on_) sidx_stale_.fetch_add(1, std::memory_order_relaxed);
-            for (size_t s = 0; s < sid_.size(); ++s)
+            for (size_t s = 0; s < sid_.size(); ++s) {
+                if (scan_frac_ < 1.0 && (uint32_t)((uint32_t)s * 2654435761u) > scan_thr_) continue;
                 if (sref_[s] > 0 && !scached_[s] && sample_d2(x, qp, (int)s) < nr2) ++cnt;
+            }
         } else if (!ef_set) {             // one lookup at a time: one stamp array
             uint32_t stamp = next_stamp();
             for (size_t j = 0; j < ns; ++j)
@@ -947,7 +950,7 @@ private:
         r.intruders = cnt;
         // 11-26: the feature is the ESTIMATED number of intruders, count / p (a sample of rate p), so it does not move when the sampling
         // rate does; without a sample (p ~ 0) the number is unknown: a large value (pessimistic)
-        r.features[N_FEAT - 1] = std::log1p(sample_p_ > 1e-3 ? (double)cnt / sample_p_ : 1e4);
+        r.features[N_FEAT - 1] = std::log1p(sample_p_ > 1e-3 ? (double)cnt / (sample_p_ * scan_frac_) : 1e4);
         double t3 = now_s();
         double sc = model_score(r.features);
         r.score = sc;
@@ -1185,6 +1188,8 @@ private:
     std::vector<std::vector<int>> eslot_;       // eball_ as vector slots (union serving)
 
     std::vector<std::vector<int>> eshell_;
+    double scan_frac_ = 1.0;          // fixed fraction of the shell samples scanned per lookup (--shell-scan-frac)
+    uint32_t scan_thr_ = 0xFFFFFFFFu;
     double sample_p_ = 1.0;           // sampling rate of the shell sample (the intruder estimate is count / sample_p_)
     std::vector<std::vector<i64>> eshell_ids_;
     std::vector<double> used_;
@@ -1216,6 +1221,7 @@ PYBIND11_MODULE(_cachecore, m) {
         .def("set_model", &Core::set_model)
         .def("set_shell_balls", &Core::set_shell_balls)
         .def("set_sample_rate", &Core::set_sample_rate)
+        .def("set_scan_frac", &Core::set_scan_frac)
         .def("set_quantizer", &Core::set_quantizer)
         .def("set_ball_mode", &Core::set_ball_mode, py::arg("mode"), py::arg("m") = 64, py::arg("ef") = 64,
              py::arg("scan_below") = 0)

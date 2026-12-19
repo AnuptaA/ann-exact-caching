@@ -105,7 +105,7 @@ def missing_inputs(sets):
 def core_is_current():
     """True if the compiled cache core has every binding the code needs (a stale .so is gitignored and survives a pull)."""
     code = ("from simulations.approximate_hits.cachecore import _cachecore as c; "
-            "print(all(hasattr(c.Core, n) for n in ('graph_bytes', 'center_graph_bytes', 'center_search', 'set_center_m', 'shell_index_valid')))")
+            "print(all(hasattr(c.Core, n) for n in ('graph_bytes', 'center_graph_bytes', 'center_search', 'set_center_m', 'shell_index_valid', 'set_scan_frac')))")
     out = subprocess.run([PY, "-c", code], cwd=REPO, capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(REPO)))
     return out.stdout.strip() == "True"
 

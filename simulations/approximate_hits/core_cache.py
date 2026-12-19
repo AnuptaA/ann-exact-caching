@@ -98,6 +98,8 @@ class CoreCache(Cache):
         self.reads = 0                       # vectors a real cache reads from the backend (see _count_reads)
         self.index_s = 0.0                   # --shell-scope indexed: seconds spent building the shell index
         self.index_builds = 0
+        self.shell_scan_frac = 1.0
+        self._scan_set = 1.0
         self._read_exempt = np.empty(0, dtype=np.int64)
 
     # -- the core mirror ------------------------------------------------------------------
@@ -106,6 +108,10 @@ class CoreCache(Cache):
         if sb != self._scope_set:
             self.core.set_shell_balls(int(sb))
             self._scope_set = sb
+        frac = float(self.shell_scan_frac)
+        if frac != self._scan_set:
+            self.core.set_scan_frac(frac)
+            self._scan_set = frac
 
     def _ensure_index(self):
         """--shell-scope indexed: rebuild the shell index when the live samples changed since the last build."""

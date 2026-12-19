@@ -622,6 +622,7 @@ class Sim:
             self.cache = Cache(D, args.k, args.R, args.bits, self.M,
                                maintain=not getattr(args, "no_maintain", False))
         self.cache.shell_scope = getattr(args, "shell_scope", "all")
+        self.cache.shell_scan_frac = getattr(args, "shell_scan_frac", 1.0)
         rule, check = getattr(args, "delete_rule", "oracle"), getattr(args, "insert_check", "linear")
         if (rule != "oracle" or check != "linear") and getattr(args, "cache_impl", "python") != "core":
             raise SystemExit("--delete-rule and --insert-check other than the defaults need --cache-impl core")
@@ -941,7 +942,7 @@ class Sim:
         return int(chosen)
 
     WARM_KEYS = ("budget", "seed", "warmup", "stream", "target", "delta", "k", "f", "R", "bits", "warm_split",
-                 "oracle_score", "backend_file", "backend_target", "shell_scope", "shell_balls", "max_ball_k",
+                 "oracle_score", "backend_file", "backend_target", "shell_scope", "shell_balls", "max_ball_k", "shell_scan_frac",
                  "start", "label", "audit_rate", "cal_span")
 
     def warm_key(self):
@@ -3188,6 +3189,8 @@ def make_parser():
     ap.add_argument("--shell-scope", choices=["all", "balls", "indexed"], default="all",
                     help="intruder count over the whole shell sample, or only the shells "
                          "of the 3 best-fitting balls; indexed = the same count as all through an IVF index (core, PQ shells)")
+    ap.add_argument("--shell-scan-frac", type=float, default=1.0,
+                    help="with --shell-scope all (core): scan a fixed random fraction of the shell samples per lookup, count scaled by 1/fraction")
     ap.add_argument("--shell-balls", type=int, default=3,
                     help="with --shell-scope balls: how many best-fitting balls' shells "
                          "the intruder count covers")

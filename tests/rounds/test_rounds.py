@@ -532,3 +532,16 @@ def test_r12_indexed_arms(monkeypatch, tmp_path):
     steps = run.post("medrag", "medrag-ip-100k", 0.001, 8)
     assert [s[0] for s in steps] == ["medrag-ip-100k_balls30_timed_s0", "medrag-ip-100k_indexed_timed_s0"]
     assert "--shell-scope indexed" in steps[1][1] and "--core-shell-code pq" in steps[1][1] and "--timing-compose" in steps[1][1]
+
+
+def test_r13_scanfrac_arms(monkeypatch, tmp_path):
+    run = load_jobs("r13-scanfrac")
+    _fake_tuning(tmp_path, monkeypatch, load_jobs("r01a-tune"))
+    assert run.cells("spacev") == [] and run.cells("medrag") == []
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    lat = tmp_path / run.lat_file("rc-diffusiondb")
+    lat.parent.mkdir(parents=True)
+    lat.write_bytes(b"")
+    steps = run.post("laion", "rc-diffusiondb", 0.01, 8)
+    assert [s[0] for s in steps] == ["rc-diffusiondb_scan05_timed_s0", "rc-diffusiondb_scan10_timed_s0"]
+    assert "--shell-scan-frac 0.05" in steps[0][1] and "--shell-scope all" in steps[1][1] and "--timing-compose" in steps[0][1]
