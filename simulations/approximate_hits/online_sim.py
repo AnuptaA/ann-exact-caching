@@ -506,6 +506,12 @@ def og_build_half(q):
     return (((q * 2654435761) >> 7) & 1) == 0
 
 
+def first_occurrences(ids):
+    """The ids of one list without repeats, in order (repeats come from padding of short deep lists)."""
+    uniq, first = np.unique(ids, return_index=True)
+    return ids if len(uniq) == len(ids) else ids[np.sort(first)]
+
+
 def unique_rows(rows, fill):
     """Rows with repeated ids (padding of short answer lists) keep each id once; the repeats become fill, an id no
     vector has, so that a row never counts more than k distinct neighbours."""
@@ -531,7 +537,7 @@ def greedy_entries(D, cand, score, score_w, budget, k, target):
     tops = topk_present(D, centers, min(kmax, max(kvals))) if len(centers) else None
     pairs = [(i, c, K) for i, (c, km) in enumerate(cand) for K in kvals if K <= km]
     n_db = len(D["db"])
-    pop = GreedyPopulator([tops[i, :K] for i, _, K in pairs],
+    pop = GreedyPopulator([first_occurrences(tops[i, :K]) for i, _, K in pairs],
                           unique_rows(topk_present(D, score, k, key="answer"), n_db),
                           n_db + 1, k, target,
                           score_weights=np.asarray(score_w, dtype=np.int64))

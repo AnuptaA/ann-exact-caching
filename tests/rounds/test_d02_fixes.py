@@ -19,8 +19,8 @@ def test_unique_rows_keeps_each_id_once():
 
 def test_d02_scripts_use_their_own_folders():
     for d in ("spacev", "triviaqa", "laion", "medrag"):
-        text = (ROOT / "scripts/rounds/d02-dry" / f"{d}.sh").read_text()
-        assert "/data/runs/dry2" in text and "runs/dry2" in text and "d01-dry" not in text
+        text = (ROOT / "scripts/rounds/d03-dry" / f"{d}.sh").read_text()
+        assert "/data/runs/dry3" in text and "runs/dry3" in text and "d01-dry" not in text
         assert not re.search(r"/data/runs/dry\b", text)
 
 
@@ -40,3 +40,10 @@ def test_run_post_skipped_still_writes_done(tmp_path, monkeypatch):
     out = tmp_path / "runs/r/d/step"
     assert status == "skipped" and (out / "DONE").exists() and (out / "keep.json").exists()
     assert json.loads((out / "job.json").read_text())["skipped"] is True
+
+
+def test_first_occurrences_keeps_order():
+    from simulations.approximate_hits.online_sim import first_occurrences
+    assert first_occurrences(np.array([5, 3, 5, 9, 3])).tolist() == [5, 3, 9]
+    ids = np.array([1, 2, 3])
+    assert first_occurrences(ids) is ids

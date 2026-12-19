@@ -26,14 +26,15 @@ def check(rnd, dataset, runs):
     root = Path(runs) / rnd / dataset
     if common.DRY:
         cells = cells[:1]
-    expect = {}
+    expect, outside = {}, []
     for cell, budget in cells:
         for rel in mod.expected(dataset, cell, budget):
-            if rel.startswith("/"):
-                try:
-                    rel = str(Path(rel).relative_to(root))
-                except ValueError:
-                    pass
+            path = Path(rel)
+            if path.is_absolute() and root in path.parents:
+                rel = str(path.relative_to(root))
+            elif path.is_absolute() or rel.startswith("simulations/"):
+                outside.append(path if path.is_absolute() else common.REPO / rel)
+                continue
             folder, _, name = rel.partition("/")
             expect.setdefault((cell, folder), []).append(name)
     ran, missing, skipped = [], {}, {}
@@ -48,7 +49,8 @@ def check(rnd, dataset, runs):
     run_kinds = {common.job_kind(c, f) for (c, f) in expect if (root / f).exists()}
     return {"round": rnd, "dataset": dataset, "folders_expected": len(expect), "folders_ran": len(ran),
             "kinds_expected": len({common.job_kind(c, f) for (c, f) in expect}), "kinds_ran": len(run_kinds),
-            "kinds_not_run": sorted(k for k in skipped if k not in run_kinds), "missing_files": missing}
+            "kinds_not_run": sorted(k for k in skipped if k not in run_kinds), "missing_files": missing,
+            "outside_expected": len(outside), "outside_missing": [str(p) for p in outside if not p.exists()]}
 
 
 if __name__ == "__main__":
