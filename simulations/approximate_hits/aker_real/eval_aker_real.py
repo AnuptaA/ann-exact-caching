@@ -30,6 +30,7 @@ Budget: pool_size = budget x database size vector slots (Aker counts raw
 neighbor vectors; reserve neighbors (top_delta) occupy slots too).
 """
 
+import os
 import sys
 import json
 import time
@@ -48,7 +49,7 @@ logger = logging.getLogger(__name__)
 HERE = Path(__file__).parent
 RES = Path("simulations/approximate_hits/results")
 AKER = Path("datasets/aker")
-CONFIG = Path.home() / "third_party" / "aker" / "bootstrap" / "aker-standard.ini"
+CONFIG = Path(os.environ.get("TP", Path.home() / "third_party")) / "aker" / "bootstrap" / "aker-standard.ini"
 
 #-------------------------------------------------------------------------------
 

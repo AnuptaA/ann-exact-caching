@@ -19,16 +19,19 @@ import re
 import json
 import argparse
 import threading
+import shutil
 import subprocess
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
-REPO = Path("/local/home/jialind/ann-exact-caching")
+REPO = Path(os.environ.get("RECAL_REPO", Path(__file__).resolve().parents[3]))
 RES = REPO / "simulations/approximate_hits/results"
-OUT = RES / "aker_v2"
-PY = ".venv-ann/bin/python"
-HOME = Path.home()
-B = f"{HOME}/third_party/boost-install/lib:{HOME}/third_party/faiss-install/lib64"
+OUT = Path(os.environ["AKER_TUNE_OUT"]) if os.environ.get("AKER_TUNE_OUT") else RES / "aker_v2"
+PY = os.environ.get("RECAL_PY", ".venv-ann/bin/python")
+TP = Path(os.environ.get("TP", Path.home() / "third_party"))
+B = f"{TP}/boost-install/lib:{TP}/faiss-install/lib64"
+MAXREQ = int(os.environ.get("AKER_MAX_REQUESTS", 0))      # dry runs: a short stream
+BACKEND = []          # --backend-file / --backend-target of eval_aker_real.py (labels = the backend's answers instead of the exact top-500)
 TARGET = 0.9
 ROUNDS = 3
 NO_PIN = False
@@ -53,17 +56,20 @@ def run_one(prep, b, series, x, core):
     env = dict(os.environ, OMP_NUM_THREADS="1", PYTHONPATH=str(REPO))
     common = [PY, "-u", "simulations/approximate_hits/aker_real/eval_aker_real.py", "--prep",
               f"simulations/approximate_hits/results/online/{prep}", "--budget", str(b), "--delta", "0", "--stream", "trace", "--out", str(f),
-              "--k", str(K)]
+              "--k", str(K)] + BACKEND
+    if MAXREQ:
+        common += ["--max-requests", str(MAXREQ), "--warmup", str(MAXREQ // 5)]
     if series == "prox":
-        env["LD_LIBRARY_PATH"] = f"{HOME}/third_party/aker_prox/build/lib:{B}"
+        env["LD_LIBRARY_PATH"] = f"{TP}/aker_prox/build/lib:{B}"
         cmd = common + ["--prox-frac", str(x)]
     else:
         at = float(series.split("at")[1])
-        env["LD_LIBRARY_PATH"] = f"{HOME}/third_party/aker_init/build/lib:{B}"
+        env["LD_LIBRARY_PATH"] = f"{TP}/aker_init/build/lib:{B}"
         env["AKER_SHIM"] = "libakershim_init.so"
         env["AKER_INIT_FRAC"] = str(x)
         cmd = common + ["--alpha-tighten", str(at), "--alpha-loosen", "1.1"]
-    cmd = (["nice", "-n", "19"] if NO_PIN else ["taskset", "-c", str(core)]) + cmd
+    pin = [] if NO_PIN else ["taskset", "-c", str(core)] if shutil.which("taskset") else ["nice", "-n", "19"]
+    cmd = (["nice", "-n", "19"] if NO_PIN else pin) + cmd
     with open(out / "logs" / f"{t}.txt", "w") as lf:
         subprocess.run(cmd, cwd=REPO, env=env, stdout=lf, stderr=subprocess.STDOUT)
 
@@ -148,7 +154,7 @@ def summary(cells):
 
 
 def main():
-    global TARGET, ROUNDS, NO_PIN, K, OUT
+    global TARGET, ROUNDS, NO_PIN, K, OUT, PROX_GRID, INIT_GRID, ALPHA_T, BACKEND
     ap = argparse.ArgumentParser()
     ap.add_argument("cells", nargs="+")
     ap.add_argument("--workers", type=int, default=8)
@@ -159,10 +165,20 @@ def main():
     ap.add_argument("--rounds", type=int, default=3, help="grid round + bisection / extension rounds")
     ap.add_argument("--no-pin", action="store_true", help="run unpinned at nice 19 (soaks up idle CPU between pinned jobs)")
     ap.add_argument("--k", type=int, default=10, help="11-27 vary k: answer size (results in aker_v2_k<k> unless k = 10)")
+    ap.add_argument("--prox-grid", type=float, nargs="+", default=None, help="Proximity+ grid (default PROX_GRID)")
+    ap.add_argument("--init-grid", type=float, nargs="+", default=None, help="Aker initial-threshold grid (default INIT_GRID)")
+    ap.add_argument("--alpha-t", type=float, nargs="+", default=None, help="Aker alpha_T values (default ALPHA_T)")
+    ap.add_argument("--backend-file", default=None, help="labels = this backend's answers (needs --backend-target)")
+    ap.add_argument("--backend-target", default="0.95")
     a = ap.parse_args()
     K = a.k
     if K != 10:
-        OUT = RES / f"aker_v2_k{K}"
+        OUT = OUT.with_name(f"{OUT.name}_k{K}")
+    PROX_GRID = a.prox_grid or PROX_GRID
+    INIT_GRID = a.init_grid or INIT_GRID
+    ALPHA_T = a.alpha_t or ALPHA_T
+    if a.backend_file:
+        BACKEND = ["--backend-file", a.backend_file, "--backend-target", a.backend_target]
     TARGET, ROUNDS = a.target, a.rounds
     NO_PIN = a.no_pin
     if a.summary:

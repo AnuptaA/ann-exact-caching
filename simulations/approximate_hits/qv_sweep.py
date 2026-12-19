@@ -14,9 +14,9 @@ import subprocess
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
-REPO = Path("/local/home/jialind/ann-exact-caching")
 import os
-QV = Path(os.environ.get("QV_DIR", "/local/home/jialind/third_party/qvcache-vldb26"))
+REPO = Path(os.environ.get("RECAL_REPO", Path(__file__).resolve().parents[2]))
+QV = Path(os.environ.get("QV_DIR", Path.home() / "third_party" / "qvcache-det"))
 RES = REPO / "simulations/approximate_hits/results" / os.environ.get("QV_RES", "qvcache_real")
 
 

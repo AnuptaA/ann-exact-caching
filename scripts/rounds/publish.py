@@ -25,15 +25,15 @@ def exists(s3, key):
     return s3.list_objects_v2(Bucket=BUCKET, Prefix=key, MaxKeys=1).get("KeyCount", 0) > 0
 
 
-def ready(s3, need_layout):
+def ready(s3, need_layout, names=DATASETS):
     keys = ["READY"] + (["layout"] if need_layout else [])
-    return {d: all(exists(s3, f"ops/status/recal-{d}.{k}") for k in keys) for d in DATASETS}
+    return {d: all(exists(s3, f"ops/status/recal-{d}.{k}") for k in keys) for d in names}
 
 
 def publish_ready(s3, round_name, datasets):
     prefix = f"ops/rounds/{round_name}/"
     src = HERE / round_name
-    state = ready(s3, True)
+    state = ready(s3, True, tuple(datasets))
     published = []
     for d in datasets:
         key = f"{prefix}{d}.sh"

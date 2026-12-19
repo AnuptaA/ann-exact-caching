@@ -4,7 +4,9 @@ list over all cells (results/qvcache_det/<workload>/b<size>/runs). Stage 1 on a 
 
   QV_DIR=... QV_RES=qvcache_det QV_PCA_SAMPLE_RATE=10 QV_CPUSET=60-95 python3 simulations/approximate_hits/qv_det_tune.py CELL ... [--workers 20]
 """
+import os
 import sys
+import json
 import shutil
 import argparse
 import itertools
@@ -19,6 +21,8 @@ OLD = REPO / "simulations/approximate_hits/results/qvcache_real"
 
 
 def grid():
+    if os.environ.get("QV_GRID_JSON"):          # [[D, mini, p, pca_dim, buckets], ...] (scripts/rounds/baseline_settings.py)
+        return [tuple(x) for x in json.loads(os.environ["QV_GRID_JSON"])]
     g = []
     for (dims, bk), D, m in itertools.product([(16, 8), (32, 16)], [0.0, 0.05, 0.15, 0.3], [2, 4]):
         g.append((D, m, 0.5, dims, bk))
@@ -48,10 +52,10 @@ def prep_cell(w, b):
     base = RES / w / "base_pca100k.bin"
     if not base.exists():
         sys.path.insert(0, str(Path(__file__).parent))
-        import json
         import numpy as np
         cell = json.loads((d / "cell.json").read_text())
         db = np.load(cell["db"].replace("/ann", str(REPO)), mmap_mode="r")
+        db = db[:int(cell.get("n_db") or len(db))]
         write_base(db, base, 100000)
     if not (d / "base_pca100k.bin").exists():
         __import__("os").link(base, d / "base_pca100k.bin")

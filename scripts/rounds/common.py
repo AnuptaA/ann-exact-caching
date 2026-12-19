@@ -41,7 +41,7 @@ CELLS = {
     "laion": ("rc-diffusiondb", 0.01),
     "medrag": ("medrag-ip-100k", 0.001),
 }
-PARALLEL = {"spacev": 4, "triviaqa": 4, "laion": 4, "medrag": 6}
+PARALLEL = {"spacev": 4, "triviaqa": 4, "laion": 4, "medrag": 6, "scale": 4}
 
 
 # Upper end of the per-cell values in DESIGN.md (tune_core.py output replaces them when present).

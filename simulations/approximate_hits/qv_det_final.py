@@ -38,10 +38,11 @@ def main():
     ap.add_argument("--timed", action="store_true")
     ap.add_argument("--target", type=float, default=0.9, help="11-27, T sweep: the retention target the settings are chosen for; "
                     "the result goes to final_T<target>.json (0.9: final.json); full-stream runs are shared across targets")
+    ap.add_argument("--tol", type=float, default=0.0, help="selection floor = target - tol (the file name keeps the target)")
     ap.add_argument("--top", type=int, default=3, help="prefix settings confirmed on the full stream per cell")
     a = ap.parse_args()
     global TARGET
-    TARGET = a.target
+    TARGET = a.target - a.tol
     out_name = "final.json" if abs(a.target - 0.9) < 1e-9 else f"final_T{a.target:g}.json"
     runs_dir = lambda w, b: RES / w / f"b{b}" / "runs"
     if not a.timed:

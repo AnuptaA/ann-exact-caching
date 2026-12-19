@@ -8,6 +8,7 @@ Round A and L run as two job lists (L needs A's results).
 
   QV_DIR=... QV_RES=qvcache_det QV_PCA_SAMPLE_RATE=10 QV_CPUSET=60-95 python3 simulations/approximate_hits/qv_det_refine.py CELL ... [--workers 20]
 """
+import os
 import sys
 import json
 import argparse
@@ -19,7 +20,7 @@ import qv_sweep                                                    # noqa: E402
 from qv_sweep import RES, _run, tag                                # noqa: E402
 
 TARGET = 0.9
-Q = 40000
+Q = int(os.environ.get("QV_PREFIX_Q", 40000))       # stage-1 prefix; must match qv_det_tune.py --max-queries
 
 
 def load_runs(w, b):
