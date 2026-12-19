@@ -34,9 +34,12 @@ def main():
                     "the equal-memory arm uses per_budget[budget].nodes_cached of timing_v6/<w>/backend_s50.json")
     ap.add_argument("--L", type=int, default=None, help="search list (default: the workload's)")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--index-dir", default=None, help="index folder to open (default: the workload's), e.g. the _tp5k links folder")
     a = ap.parse_args()
     w = get(a.workload)
     info = w.backend_info()
+    if a.index_dir:
+        info["index_dir"] = a.index_dir
     if a.L:
         info["L"] = a.L
     nodes = w.node_cache() if a.nodes is None else a.nodes
