@@ -122,10 +122,18 @@ class _QueryTracker:
                         else np.asarray(weights, dtype=np.int64))
         owners = np.repeat(np.arange(self.n), topk.shape[1])
         self.ptr, self.query_of = _csr_by_key(topk.ravel(), owners, n_db)
+        ranked = np.sort(topk, axis=1)
+        self.repeats = (ranked[:, 1:] == ranked[:, :-1]).sum(axis=1)
         self.counts = np.zeros(self.n, dtype=np.int64)
 
     def add_vectors(self, new_v: np.ndarray) -> None:
         np.add.at(self.counts, _gather(self.ptr, self.query_of, new_v), 1)
+        if self.counts.max() > self.k:
+            worst = int(self.counts.argmax())
+            raise ValueError(
+                f"retention count {int(self.counts[worst])} > k = {self.k} (query {worst}): "
+                f"{len(new_v) - len(np.unique(new_v))} repeated ids in the added vectors, "
+                f"{int(self.repeats[worst])} repeated ids in that query's list")
 
     def remove_vectors(self, gone_v: np.ndarray) -> None:
         np.subtract.at(self.counts, _gather(self.ptr, self.query_of, gone_v), 1)
