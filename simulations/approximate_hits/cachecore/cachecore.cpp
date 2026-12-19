@@ -99,6 +99,41 @@ public:
     void set_shell_balls(int n) { shell_balls_ = n; }
     void set_sample_rate(double p) { sample_p_ = p; }
 
+    py::tuple live_samples() const {
+        std::vector<int> slots;
+        std::vector<i64> ids;
+        for (size_t s = 0; s < sid_.size(); ++s)
+            if (sref_[s] > 0 && !scached_[s]) { slots.push_back((int)s); ids.push_back(sid_[s]); }
+        return py::make_tuple(py::array_t<int>(slots.size(), slots.data()), py::array_t<i64>(ids.size(), ids.data()));
+    }
+
+    void set_shell_index(py::array_t<float, py::array::c_style | py::array::forcecast> cent,
+                         py::array_t<float, py::array::c_style | py::array::forcecast> rad,
+                         py::array_t<int, py::array::c_style | py::array::forcecast> start,
+                         py::array_t<int, py::array::c_style | py::array::forcecast> slots) {
+        if (cent.ndim() != 2 || cent.shape(1) != d_ || rad.shape(0) != cent.shape(0) || start.shape(0) != cent.shape(0) + 1)
+            throw std::invalid_argument("shell index shapes");
+        sidx_c_ = (int)cent.shape(0);
+        sidx_cent_.assign(cent.data(), cent.data() + cent.size());
+        sidx_rad_.assign(rad.data(), rad.data() + rad.size());
+        sidx_start_.assign(start.data(), start.data() + start.size());
+        sidx_slots_.assign(slots.data(), slots.data() + slots.size());
+        sidx_on_ = true;
+        sidx_valid_ = true;
+    }
+    void clear_shell_index() { sidx_on_ = sidx_valid_ = false; sidx_c_ = 0; }
+    bool shell_index_valid() const { return sidx_valid_; }
+    py::dict shell_index_stats() const {
+        py::dict d;
+        d["lookups"] = sidx_lookups_.load();
+        d["cells_scanned"] = sidx_cells_.load();
+        d["samples_scanned"] = sidx_scanned_.load();
+        d["stale_lookups"] = sidx_stale_.load();
+        d["cells"] = sidx_c_;
+        return d;
+    }
+    void reset_shell_index_stats() { sidx_lookups_ = sidx_cells_ = sidx_scanned_ = sidx_stale_ = 0; }
+
     // Shell samples as packed 4-bit codes (doc 9ai): sample values are lo + c * step per dimension (the
     // simulator's b-bit quantization); stored as two codes per byte instead of the decoded float32 values,
     // distances computed from the codes (identical counts, 1/8 of the memory read). Set before any sample.
@@ -589,7 +624,10 @@ private:
         } else {
             s = it->second;
         }
-        if (sref_[s]++ == 0 && !scached_[s]) ++n_samp_eff_;
+        if (sref_[s]++ == 0) {
+            sidx_valid_ = false;
+            if (!scached_[s]) ++n_samp_eff_;
+        }
     }
 
     // the sample's stored form in slot s: packed 4-bit codes + decoded norm, RaBitQ bits + norm + <x, u>, or float32
@@ -636,6 +674,7 @@ private:
         if (it == sslot_.end()) throw std::invalid_argument("sample not present");
         int s = it->second;
         if (--sref_[s] == 0) {
+            sidx_valid_ = false;
             if (!scached_[s]) --n_samp_eff_;
             sslot_.erase(it);
             sfree_.push_back(s);
@@ -646,6 +685,7 @@ private:
         auto it = sslot_.find(id);
         if (it == sslot_.end()) return;
         int s = it->second;
+        if (sref_[s] > 0 && scached_[s] != (cached ? 1 : 0)) sidx_valid_ = false;
         scached_[s] = cached ? 1 : 0;
         if (sref_[s] > 0) n_samp_eff_ += cached ? -1 : 1;
     }
@@ -883,7 +923,10 @@ private:
         int cnt = 0;
         QPrep qp;
         if (qpack_ || rq_ || pq_) qprep(x, qp);
-        if (shell_balls_ <= 0) {
+        if (shell_balls_ <= 0 && sidx_valid_) {
+            cnt = indexed_count(x, qp, nr, nr2);
+        } else if (shell_balls_ <= 0) {
+            if (sidx_on_) sidx_stale_.fetch_add(1, std::memory_order_relaxed);
             for (size_t s = 0; s < sid_.size(); ++s)
                 if (sref_[s] > 0 && !scached_[s] && sample_d2(x, qp, (int)s) < nr2) ++cnt;
         } else if (!ef_set) {             // one lookup at a time: one stamp array
@@ -1025,6 +1068,32 @@ private:
         return p.base + snorm_[s] - 2.f * acc;
     }
 
+    // Shell index (IVF over the live samples). The caller clusters the samples' reconstructed vectors; a cell is pruned when
+    // d(x, centroid) - radius > nr, so the count equals the whole-sample scan exactly. Any change of the live sample set
+    // invalidates it (lookups then scan every sample until the next set_shell_index).
+    int indexed_count(const float* x, const QPrep& qp, double nr, float nr2) const {
+        static thread_local std::vector<int> keep;
+        keep.clear();
+        const double lim = nr * (1.0 + 1e-3) + 1e-6;
+        for (int c = 0; c < sidx_c_; ++c) {
+            double dc = std::sqrt((double)l2sq(x, &sidx_cent_[(size_t)c * d_], d_));
+            if (dc - (double)sidx_rad_[c] <= lim) keep.push_back(c);
+        }
+        int cnt = 0;
+        size_t scanned = 0;
+        for (int c : keep) {
+            for (int j = sidx_start_[c]; j < sidx_start_[c + 1]; ++j) {
+                int s = sidx_slots_[j];
+                ++scanned;
+                if (!scached_[s] && sample_d2(x, qp, s) < nr2) ++cnt;
+            }
+        }
+        sidx_lookups_.fetch_add(1, std::memory_order_relaxed);
+        sidx_cells_.fetch_add((uint64_t)keep.size(), std::memory_order_relaxed);
+        sidx_scanned_.fetch_add((uint64_t)scanned, std::memory_order_relaxed);
+        return cnt;
+    }
+
     double model_score(const std::vector<double>& f) const {
         double sc = b_;
         for (int j = 0; j < N_FEAT; ++j) sc += (f[j] - mu_[j]) / sd_[j] * coef_[j];
@@ -1100,6 +1169,11 @@ private:
     std::vector<float> sstore_;
     std::vector<uint32_t> sstamp_;
     std::vector<int> sfree_;
+    bool sidx_on_ = false, sidx_valid_ = false;
+    int sidx_c_ = 0;
+    std::vector<float> sidx_cent_, sidx_rad_;
+    std::vector<int> sidx_start_, sidx_slots_;
+    mutable std::atomic<uint64_t> sidx_lookups_{0}, sidx_cells_{0}, sidx_scanned_{0}, sidx_stale_{0};
     uint32_t stamp_ = 0;
     size_t n_samp_eff_ = 0;
     // entries (rows)
@@ -1168,6 +1242,12 @@ PYBIND11_MODULE(_cachecore, m) {
         .def("lru_order", &Core::lru_order)
         .def("n_cached", &Core::n_cached)
         .def("n_samples", &Core::n_samples)
+        .def("live_samples", &Core::live_samples)
+        .def("set_shell_index", &Core::set_shell_index)
+        .def("clear_shell_index", &Core::clear_shell_index)
+        .def("shell_index_valid", &Core::shell_index_valid)
+        .def("shell_index_stats", &Core::shell_index_stats)
+        .def("reset_shell_index_stats", &Core::reset_shell_index_stats)
         .def("n_entries", &Core::n_entries)
         .def("memory", &Core::memory)
         .def("graph_elements", &Core::graph_elements)

@@ -519,3 +519,16 @@ def test_r11_allshells_timed_arms(monkeypatch, tmp_path):
     assert [s[0] for s in steps] == ["rc-diffusiondb_balls30_timed_s0", "rc-diffusiondb_all_timed_s0"]
     assert "--shell-scope all" in steps[1][1] and "--shell-balls 30" in steps[0][1] and "--timing-compose" in steps[0][1]
     assert "--core-shell-code pq" in steps[1][1]
+
+
+def test_r12_indexed_arms(monkeypatch, tmp_path):
+    run = load_jobs("r12-indexed")
+    _fake_tuning(tmp_path, monkeypatch, load_jobs("r01a-tune"))
+    assert run.cells("triviaqa") == []
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    lat = tmp_path / run.lat_file("medrag-ip-100k")
+    lat.parent.mkdir(parents=True)
+    lat.write_bytes(b"")
+    steps = run.post("medrag", "medrag-ip-100k", 0.001, 8)
+    assert [s[0] for s in steps] == ["medrag-ip-100k_balls30_timed_s0", "medrag-ip-100k_indexed_timed_s0"]
+    assert "--shell-scope indexed" in steps[1][1] and "--core-shell-code pq" in steps[1][1] and "--timing-compose" in steps[1][1]

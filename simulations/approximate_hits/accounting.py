@@ -42,6 +42,7 @@ class Accounting:
         self.bits, self.shell_code, self.R = int(bits), shell_code, int(R)
         self.repeat_fast, self.graph_m, self.center_m = bool(repeat_fast), int(graph_m), int(center_m)
         self.unit = float(self.dim * self.pool_bytes)          # bytes of one pooled vector
+        self.shell_index = False                                # --shell-scope indexed: IVF over the shell samples
 
     def budget_units(self, budget, n_db):
         """The budget fraction of the database, in bytes at the data's native type, expressed in pool vectors."""
@@ -49,7 +50,16 @@ class Accounting:
 
     @property
     def sample_bytes(self):
-        return float(ID_BYTES) if self.shell_code == "pq" else self.dim * self.bits / 8.0
+        if self.shell_code != "pq":
+            return self.dim * self.bits / 8.0
+        return float(2 * ID_BYTES) if self.shell_index else float(ID_BYTES)      # the index adds a 4-byte cell entry per sample
+
+    def index_fixed_bytes(self, n_samples):
+        """The IVF index besides its per-sample entries: about sqrt(n) float32 centroids, radii and cell offsets."""
+        if not self.shell_index or n_samples <= 0:
+            return 0.0
+        cells = float(np.ceil(np.sqrt(n_samples)))
+        return cells * (self.dim * 4 + 2 * ID_BYTES) + ID_BYTES
 
     @property
     def sample_units(self):
@@ -61,7 +71,7 @@ class Accounting:
         return b + (HASH_ENTRY_BYTES if self.repeat_fast else 0)
 
     def charge(self, n_cached, n_samples, n_entries, n_members, graph_bytes, center_graph_bytes):
-        """Charged bytes by component."""
+        """Charged bytes by component (n_samples: live samples that are not cached)."""
         model = (3 * MODEL_FEATURES + 1) * 4
         return {"pool": n_cached * self.dim * self.pool_bytes,
                 "samples": n_samples * self.sample_bytes,
@@ -72,7 +82,8 @@ class Accounting:
                 "graph": float(graph_bytes),
                 "center_graph": float(center_graph_bytes),
                 "repeat_hash": n_entries * HASH_ENTRY_BYTES if self.repeat_fast else 0,
-                "model": model}
+                "model": model,
+                "shell_index": self.index_fixed_bytes(n_samples)}
 
     def overhead_bytes(self, c):
         return sum(v for k, v in c.items() if k not in ("pool", "samples"))

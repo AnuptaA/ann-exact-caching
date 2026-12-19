@@ -1162,6 +1162,9 @@ class Sim:
                         "ex_wall_s": self.cost["maint"][-1]["repop_s"] - self._og_diag[0], "aux_bytes": self._aux_bytes}
             if self.acct is not None:
                 self._ex["charged_bytes"] = {k_: float(v_) for k_, v_ in self.cache.charge_report().items()}
+            if getattr(self.cache, "index_builds", 0):
+                self._ex["shell_index"] = dict(self.cache.core.shell_index_stats(), builds=self.cache.index_builds,
+                                               build_s=self.cache.index_s)
         if getattr(self.a, "og_recent_share", 0.0) > 0:
             self._recent_step(qb, serve, t)
 
@@ -3182,9 +3185,9 @@ def make_parser():
     ap.add_argument("--alarm-audit-rate", type=float, default=None,
                     help="audit rate for --alarm-audit-span queries after an alarm")
     ap.add_argument("--alarm-audit-span", type=int, default=10000)
-    ap.add_argument("--shell-scope", choices=["all", "balls"], default="all",
+    ap.add_argument("--shell-scope", choices=["all", "balls", "indexed"], default="all",
                     help="intruder count over the whole shell sample, or only the shells "
-                         "of the 3 best-fitting balls")
+                         "of the 3 best-fitting balls; indexed = the same count as all through an IVF index (core, PQ shells)")
     ap.add_argument("--shell-balls", type=int, default=3,
                     help="with --shell-scope balls: how many best-fitting balls' shells "
                          "the intruder count covers")

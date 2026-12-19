@@ -76,6 +76,7 @@ class CoreCache(Cache):
             if codes.shape[0] != len(self._db):
                 raise ValueError("pq codes do not match the database")
             self._pq_codes = np.ascontiguousarray(codes)
+            self._pq = (np.ascontiguousarray(piv, np.float32), np.asarray(cen, np.float32), [int(c) for c in chunk])
             self.core.set_pq(np.ascontiguousarray(piv), list(map(float, cen)), list(map(int, chunk)), self._pq_codes)
         # 4-bit code range per dimension: the sample's min / max, or its 1st / 99th percentile (robust, doc 9al:
         # outliers stretch min / max and coarsen the codes; the robust range matches float counts in the ladder)
@@ -95,6 +96,8 @@ class CoreCache(Cache):
         self._lists = {}
         self.update_stats = {"searches": 0, "center_checks": 0, "graph_distances_est": 0, "reads": 0}
         self.reads = 0                       # vectors a real cache reads from the backend (see _count_reads)
+        self.index_s = 0.0                   # --shell-scope indexed: seconds spent building the shell index
+        self.index_builds = 0
         self._read_exempt = np.empty(0, dtype=np.int64)
 
     # -- the core mirror ------------------------------------------------------------------
@@ -103,6 +106,18 @@ class CoreCache(Cache):
         if sb != self._scope_set:
             self.core.set_shell_balls(int(sb))
             self._scope_set = sb
+
+    def _ensure_index(self):
+        """--shell-scope indexed: rebuild the shell index when the live samples changed since the last build."""
+        if self.shell_scope != "indexed" or self.core.shell_index_valid():
+            return
+        if self.shell_code != "pq" or self.acct is None:
+            raise SystemExit("--shell-scope indexed needs --core-shell-code pq and --memory-accounting bytes")
+        from simulations.approximate_hits import shell_index
+        self.acct.shell_index = True
+        info = shell_index.build(self.core, self._pq_codes, *self._pq)
+        self.index_s += info["seconds"]
+        self.index_builds += 1
 
     def _quantize(self, x):
         if self.bits >= 32 or not len(x):
@@ -457,10 +472,20 @@ class CoreCache(Cache):
         pq sample costs one 4-byte id: 1 / dim of a vector)."""
         full = n_shell / self.dim if self.shell_code == "pq" else n_shell * self.bits / 32
         room = self.budget - n_cached
+        cap = getattr(self, "p_cap", 1.0)
         if self.acct is not None:
+            if self.shell_scope == "indexed":
+                self.acct.shell_index = True
             full = n_shell * self.acct.sample_units
             room -= self.overhead_units()
-        cap = getattr(self, "p_cap", 1.0)
+            if self.acct.shell_index and full > 0:
+                # the index's centroids grow with sqrt(p x n_shell): solve p by iteration, charging the larger of the last two values
+                already = self.charge_report()["shell_index"]
+                p_old, p = cap, cap
+                for _ in range(8):
+                    fixed = max(self.acct.index_fixed_bytes(p * n_shell), self.acct.index_fixed_bytes(p_old * n_shell))
+                    p_old, p = p, float(np.clip((room - (fixed - already) / self.acct.unit) / full, 0.0, cap))
+                return p
         return float(np.clip(room / full, 0.0, cap)) if full > 0 else 0.0
 
     def set_p_to_fill(self):
@@ -509,6 +534,7 @@ class CoreCache(Cache):
         self._scope()
         if self._core_p != self.p and len(self.entries):
             self._resync_samples()
+        self._ensure_index()
         qidx = np.asarray(qidx, dtype=np.int64)
         xs = np.ascontiguousarray(np.asarray(self._q[qidx], np.float32))
         # features for the controllers (no decision here); with a stage 2 (timing), near = the answer that
@@ -537,6 +563,7 @@ class CoreCache(Cache):
         self._scope()
         if self._core_p != self.p and len(self.entries):
             self._resync_samples()
+        self._ensure_index()
         if getattr(self, "_model_id", None) != id(model):
             mp = model.params
             self.core.set_model(list(map(float, mp["mu"])), list(map(float, mp["sd"])),
