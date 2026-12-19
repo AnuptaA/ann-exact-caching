@@ -7,6 +7,7 @@ RECAL_RUNS (/data/runs/final), RECAL_LOGS (/data/logs), RECAL_PAR (jobs at once)
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -28,6 +29,10 @@ RUNS = Path(os.environ.get("RECAL_RUNS", "/data/runs/final"))
 LOGS = Path(os.environ.get("RECAL_LOGS", "/data/logs"))
 S3 = os.environ.get("RECAL_S3", "s3://recal-eval-aa/runs/final")
 PRESET = "v9"
+# Dry run (RECAL_DRY=1): one cell per dataset, one job of each kind, short streams; the same scripts, so crashes, paths and
+# arguments are exercised without the matrix.
+DRY = os.environ.get("RECAL_DRY") == "1"
+DRY_QUERIES = int(os.environ.get("RECAL_DRY_QUERIES", 30000))
 
 # dataset -> (cell, budget fraction) of the smoke round and the default cell of later rounds
 CELLS = {
@@ -80,9 +85,27 @@ def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=Tru
         ef1 = EF1_DESIGN[family(cell)]
     sets.append(f"core_ef1={ef1}")
     sets.append(f"core_pq_dir={RES}/{PQ_DIR[fam]}")
-    if max_queries:
-        sets.append(f"max_queries={max_queries}")
+    if max_queries or DRY:
+        sets.append(f"max_queries={max_queries or DRY_QUERIES}")
     return sets
+
+
+def job_kind(cell, name):
+    """A job name without its cell prefix and seed suffix (the arm)."""
+    kind = name[len(cell) + 1:] if name.startswith(cell + "_") else name
+    return re.sub(r"_s\d+$", "", kind)
+
+
+def dry_trim(cells, jobs_of):
+    """Dry run: the first cell, and the first job of each kind in it. jobs_of(cell, budget) -> [(name, sets)]."""
+    cell, budget = cells[0]
+    seen, out = set(), []
+    for name, sets in jobs_of(cell, budget):
+        kind = job_kind(cell, name)
+        if kind not in seen:
+            seen.add(kind)
+            out.append((name, sets))
+    return [(cell, budget)], out
 
 
 def run_command(sets):
@@ -261,7 +284,10 @@ def main(rnd, dataset):
     cells = mod.cells(dataset) if hasattr(mod, "cells") else [CELLS[dataset]]
     ensure_packages()
     ensure_core()
-    jobs = [j for cell, budget in cells for j in mod.jobs(dataset, cell, budget, threads)]
+    if DRY and cells:
+        cells, jobs = dry_trim(cells, lambda cell, budget: mod.jobs(dataset, cell, budget, threads))
+    else:
+        jobs = [j for cell, budget in cells for j in mod.jobs(dataset, cell, budget, threads)]
     timeout = int(os.environ.get("RECAL_JOB_TIMEOUT", 6 * 3600))
     print(f"{rnd} {dataset}: {len(jobs)} jobs, {workers} at once, {threads} threads each", flush=True)
     with ThreadPoolExecutor(workers) as pool:
@@ -269,7 +295,10 @@ def main(rnd, dataset):
     if hasattr(mod, "post"):
         for cell, budget in cells:
             steps = mod.post(dataset, cell, budget, max(1, (os.cpu_count() or 32) // 2)) or []
-            for step in [steps] if isinstance(steps, tuple) else steps:
+            steps = [steps] if isinstance(steps, tuple) else steps
+            if DRY:
+                steps = [st for i, st in enumerate(steps) if job_kind(cell, st[0]) not in {job_kind(cell, x[0]) for x in steps[:i]}]
+            for step in steps:
                 results.append(run_post(rnd, dataset, *step))
     for name, status in results:
         print(f"{name}: {status}", flush=True)

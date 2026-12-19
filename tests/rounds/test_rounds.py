@@ -545,3 +545,11 @@ def test_r13_scanfrac_arms(monkeypatch, tmp_path):
     steps = run.post("laion", "rc-diffusiondb", 0.01, 8)
     assert [s[0] for s in steps] == ["rc-diffusiondb_scan05_timed_s0", "rc-diffusiondb_scan10_timed_s0"]
     assert "--shell-scan-frac 0.05" in steps[0][1] and "--shell-scope all" in steps[1][1] and "--timing-compose" in steps[0][1]
+
+
+def test_dry_trim_keeps_first_cell_and_one_job_per_kind():
+    cells = [("c1", 0.01), ("c2", 0.01)]
+    jobs = {"c1": [("c1_pq_s0", ["a"]), ("c1_pq_s1", ["b"]), ("c1_own_s0", ["c"])]}
+    got_cells, got = common.dry_trim(cells, lambda cell, budget: jobs[cell])
+    assert got_cells == [("c1", 0.01)] and [n for n, _ in got] == ["c1_pq_s0", "c1_own_s0"]
+    assert common.job_kind("c1", "c1_R100_pq_s2") == "R100_pq"
