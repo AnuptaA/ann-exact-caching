@@ -74,6 +74,7 @@ def main():
     ap.add_argument("--depth", type=int, default=100)
     ap.add_argument("--clients", type=int, nargs="+", default=[1, 4])
     ap.add_argument("--n", type=int, default=400, help="foreground queries per client and phase")
+    ap.add_argument("--reps", type=int, default=3, help="alone / with-deep pairs after the warm-up pass")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--warm", type=int, default=1000)
     ap.add_argument("--gap-ms", type=float, default=10.0)
@@ -94,13 +95,19 @@ def main():
         picks = stream[warm:][rng.choice(len(stream) - warm, clients * a.n, replace=False)]
         flags = rng.random(clients * a.n) < a.miss_share
         plans = [list(zip(picks[k * a.n:(k + 1) * a.n].tolist(), flags[k * a.n:(k + 1) * a.n].tolist())) for k in range(clients)]
-        row = {}
-        for phase, d in (("alone", None), ("with_deep", deep), ("alone_again", None)):
-            lat, log, wall = run_phase(be, q, plans, P, F, a.gap_ms / 1e3, d, a.workers)
-            row[phase] = summarize(lat, log, wall)
-            print(clients, phase, json.dumps(row[phase]), flush=True)
-        row["slowdown_mean"] = row["with_deep"]["mean_ms"] / np.mean([row["alone"]["mean_ms"], row["alone_again"]["mean_ms"]])
-        row["slowdown_p99"] = row["with_deep"]["p99_ms"] / np.mean([row["alone"]["p99_ms"], row["alone_again"]["p99_ms"]])
+        row = {"rounds": []}
+        run_phase(be, q, plans, P, F, a.gap_ms / 1e3, None, a.workers)      # warm-up pass over the same queries, discarded
+        for rep in range(a.reps):
+            pair = {}
+            for phase, d in (("alone", None), ("with_deep", deep)):
+                lat, log, wall = run_phase(be, q, plans, P, F, a.gap_ms / 1e3, d, a.workers)
+                pair[phase] = summarize(lat, log, wall)
+                print(clients, rep, phase, json.dumps(pair[phase]), flush=True)
+            pair["slowdown_mean"] = pair["with_deep"]["mean_ms"] / pair["alone"]["mean_ms"]
+            pair["slowdown_p99"] = pair["with_deep"]["p99_ms"] / pair["alone"]["p99_ms"]
+            row["rounds"].append(pair)
+        row["slowdown_mean"] = float(np.mean([r["slowdown_mean"] for r in row["rounds"]]))
+        row["slowdown_p99"] = float(np.mean([r["slowdown_p99"] for r in row["rounds"]]))
         res["runs"][f"clients{clients}"] = row
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
