@@ -1,7 +1,8 @@
 """f07-qvcache: the deterministic QVCache baseline on the final cells (Phase 7): build and determinism check, tuning grid on a stream
 prefix (qv_det_tune), refinement (qv_det_refine), the best settings on the full stream (qv_det_final), the timed rerun, and the
 paper's untuned settings (qv_untuned). On the six decision cells also the T sweep (final_T<T>.json and its timed rerun) and, on the
-vary-k cells, the whole pipeline at k = 1 / 5 / 100. Grids, selection floor and label source: baseline_settings.py.
+vary-k cells, the whole pipeline at k = 1 / 5 / 100. Grids, selection floor, byte basis and label source: baseline_settings.py.
+After the tuning, on the decision cells, qv_det_pca.py repeats the final setting with other PCA sample rates.
 Tuned settings for the other rounds: baseline_settings.tuned_path("qvcache", cell, budget, T, k).
 Needs Docker and a few GB for the image; QVCache runs in the container, pinned to QV_TUNE_CPUSET while tuning and QV_TIMED_CPUSET
 when timed (both outside the cores of the timed cache-path blocks)."""
@@ -63,7 +64,8 @@ def pipeline(dataset, cell, budget, k):
         (f"{key}_cell", f"{SETTINGS} qv-cell {cell} {budget:g} {k}", str(d / "cell.json"), []),
         (f"{key}_tune", f"{tune_env} QV_GRID_JSON='{grid}' {SIM}/qv_det_tune.py {c} --workers {w} --max-queries {bs.qv_prefix()}",
          str(d / "runs" / "TUNED"), []),
-        (f"{key}_refine", f"{tune_env} {SIM}/qv_det_refine.py {c} --workers {w}", str(d / "runs" / "REFINED"), []),
+        (f"{key}_refine", f"{tune_env} {SIM}/qv_det_refine.py {c} --workers {w} --target {bs.T0 - bs.QV_TOL:g}",
+         str(d / "runs" / "REFINED"), []),
         (f"{key}_final", f"{tune_env} {SIM}/qv_det_final.py {c} --workers {w}{final_args(bs.T0)}", str(d / "final.json"),
          [str(d / "final.json")]),
     ]
@@ -99,6 +101,11 @@ def post(dataset, cell, budget, threads):
         steps.append((f"{key}_timed{tail}", f"{env} {SIM}/qv_det_final.py {c} --workers 1 --timed{final_args(T)}",
                       f"{d}/TIMED{tail}", []))
         steps[-1] = (steps[-1][0], f"{steps[-1][1]} && touch {d}/TIMED{tail}", steps[-1][2], steps[-1][3])
+    if (cell, budget) in bs.DECISION:
+        d = bs.qv_cell_dir(cell, budget)
+        rates = " ".join(map(str, bs.QV_PCA_RATES[:1] if common.DRY else bs.QV_PCA_RATES))
+        steps.append((f"{cell}_b{budget:g}_pcacheck", f"{bs.qv_env(10, bs.QV_TUNE_CPUSET)} {SIM}/qv_det_pca.py {cell}:{budget:g} --rates {rates}",
+                      str(d / "pca_check.json"), [str(d / "pca_check.json")]))
     steps.append((f"{cell}_b{budget:g}_untuned", f"{SETTINGS} qv-untuned {cell} {budget:g} 10",
                   str(bs.qv_cell_dir(cell, budget) / "untuned.json"), [str(bs.qv_cell_dir(cell, budget) / "untuned.json")]))
     return steps
@@ -110,4 +117,6 @@ def expected(dataset, cell, budget):
         d = bs.qv_cell_dir(cell, budget, k)
         out += [str(d / final_name(T)), str(bs.tuned_path("qvcache", cell, budget, T, k)), str(d / "runs")]
     out.append(str(bs.qv_cell_dir(cell, budget) / "untuned.json"))
+    if (cell, budget) in bs.DECISION:
+        out.append(str(bs.qv_cell_dir(cell, budget) / "pca_check.json"))
     return out

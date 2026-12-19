@@ -269,3 +269,4 @@ datasets/tripclick/*
 datasets/medrag/*
 !datasets/medrag/*.sh
 !datasets/medrag/*.py
+simulations/approximate_hits/aker_real/aker_filter_ef.built

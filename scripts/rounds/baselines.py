@@ -2,8 +2,9 @@
 
 Tuned settings come from Phase 7 (baseline_settings.merge_tuned): RES/baselines/tuned_settings.json, a dict keyed "<cell>|<budget>"
 (budget as %g) with
-  aker:    {"series": "init_at<alpha_T>", "frac": <initial threshold fraction>}
-  prox:    {"frac": <threshold fraction>}
+  aker:    {"series": "init_at<alpha_T>[_al<alpha_L>][_fs<efSearch>_fc<efConstruction>]", "frac": <initial threshold fraction>,
+            "pool_frac": <pool slots / N from the byte budget>}
+  prox:    {"series": "prox[_fs.._fc..]", "frac": <threshold fraction>, "pool_frac": ...}
   qvcache: {"D", "mini", "p", "pca_dim", "buckets", "memory_L", "strategy"}
 A missing file or key stops a real run; a dry run uses DEFAULTS and says so.
 Environment: TP (default ~/third_party: aker_init, aker_prox, boost-install, faiss-install, as baseline_build_aker.sh leaves them),
@@ -41,23 +42,28 @@ def tuned(cell, budget):
     raise SystemExit(f"no tuned baseline settings for {key} in {TUNED} (written by the Phase 7 round)")
 
 
-def aker_env(mode, frac):
-    """Environment prefix that selects the Aker or Proximity+ library build."""
+def aker_env(mode, frac, series=None):
+    """Environment prefix that selects the Aker or Proximity+ library build (and the filter's ef values of a tuned variant)."""
+    filt = "".join(f" {k}={v}" for k, v in bs.aker_series.env(series or ("prox" if mode == "prox" else "init_at0.25")).items())
     if mode == "prox":
-        return f"OMP_NUM_THREADS=1 LD_LIBRARY_PATH={AKER_HOME}/aker_prox/build/lib:{AKER_LIBS}"
+        return f"OMP_NUM_THREADS=1 LD_LIBRARY_PATH={AKER_HOME}/aker_prox/build/lib:{AKER_LIBS}{filt}"
     return (f"OMP_NUM_THREADS=1 LD_LIBRARY_PATH={AKER_HOME}/aker_init/build/lib:{AKER_LIBS} "
-            f"AKER_SHIM=libakershim_init.so AKER_INIT_FRAC={frac}")
+            f"AKER_SHIM=libakershim_init.so AKER_INIT_FRAC={frac}{filt}")
 
 
 def eval_aker_command(mode, setting, prep, budget, delta, out, extra=()):
     """The authors' library on its own (eval_aker_real.py), as jd's update runs: inserts and deletes reach it as they happen."""
     args = ["--prep", prep, "--budget", str(budget), "--delta", str(delta), "--out", out, *extra]
+    series = setting.get("series", "prox" if mode == "prox" else "init_at0.25")
+    sp = bs.aker_series.parse(series)
     if mode == "prox":
         args += ["--prox-frac", str(setting["frac"])]
     else:
-        args += ["--alpha-tighten", setting["series"].split("at")[1], "--alpha-loosen", "1.1"]
+        args += ["--alpha-tighten", f"{sp['at']:g}", "--alpha-loosen", f"{sp['al']:g}"]
+    if setting.get("pool_frac") is not None:
+        args += ["--pool-frac", str(setting["pool_frac"])]
     py = common.PY
-    return (f"mkdir -p {shlex.quote(str(Path(out).parent))} && PYTHONPATH=. {aker_env(mode, setting.get('frac'))} "
+    return (f"mkdir -p {shlex.quote(str(Path(out).parent))} && PYTHONPATH=. {aker_env(mode, setting.get('frac'), series)} "
             f"{py} -u simulations/approximate_hits/aker_real/eval_aker_real.py " + " ".join(args))
 
 

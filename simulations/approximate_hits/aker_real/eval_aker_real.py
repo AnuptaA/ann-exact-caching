@@ -235,7 +235,7 @@ def run_quality(args, db, q, world, stream):
     """Replay the stream against World (truth, backend answers, data changes)."""
     k, delta = args.k, args.delta
     n_neigh = k + delta
-    pool = int(args.budget * len(db))
+    pool = int((args.pool_frac if args.pool_frac is not None else args.budget) * len(db))
     ak = Aker(q.shape[1], pool, k, delta, args.risk, args.alpha_tighten, args.alpha_loosen)
     changing = world.ev is not None
     KIND = {1: "exact", 2: "approx", 4: "linked"}
@@ -353,7 +353,7 @@ def run_timing(args, db, q, top, stream):
     guard.start()
     k, delta = args.k, args.delta
     n_neigh = k + delta
-    pool = int(args.budget * len(db))
+    pool = int((args.pool_frac if args.pool_frac is not None else args.budget) * len(db))
     ak = Aker(q.shape[1], pool, k, delta, args.risk, args.alpha_tighten, args.alpha_loosen)
     for i in range(args.warmup):
         qi = int(stream[i])
@@ -422,6 +422,8 @@ def main():
     ap = argparse.ArgumentParser(formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     ap.add_argument("--prep", type=str, default=str(RES / "online" / "spacev-aker-0.99"))
     ap.add_argument("--budget", type=float, default=0.01, help="pool size, share of the database")
+    ap.add_argument("--pool-frac", type=float, default=None, help="pool slots as a share of the database, when derived from a byte budget "
+                    "(overrides --budget for the pool; --budget still names the cell)")
     ap.add_argument("--k", type=int, default=10)
     ap.add_argument("--delta", type=int, default=5, help="Aker top_delta (reserve neighbors)")
     ap.add_argument("--risk", type=float, default=0.35)

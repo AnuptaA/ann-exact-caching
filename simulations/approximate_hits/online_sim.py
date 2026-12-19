@@ -3188,6 +3188,7 @@ def make_parser():
     ap.add_argument("--aker-real-at", type=float, default=0.9)
     ap.add_argument("--aker-real-al", type=float, default=1.1)
     ap.add_argument("--aker-real-prox", type=float, default=None)
+    ap.add_argument("--aker-real-pool-frac", type=float, default=None, help="Aker pool slots as a share of the database (byte budget)")
     ap.add_argument("--update-every", type=int, default=0,
                     help="lru / ogreedy: admit and evict after every this many requests (1 = every request; "
                          "0 = once per --batch); calibration and drift tests stay per batch (doc 9ag)")

@@ -9,20 +9,26 @@ Two modes, kept apart in the results (the reported point is the better one at re
          the authors' code hard-codes g = 1/4), alpha_T in {0.1, 0.25, 0.5} (alpha_L = 1.1, the paper's default), reserve 0
 For each series (prox; init x alpha_T) the knob (f or g) is run on a log grid, then two rounds of bisection (3 points each)
 between the largest value that meets the target and the next larger one that does not.
+Staged (AKER_PREFIX_REQ > 0, as jd's QVCache tuning): the grids, bisection and the stage-2 variants (alpha_L, filter ef) run on
+a prefix of the stream (results in trace_b<b>_pre); the 3 best settings per mode (by prefix hit rate at retention >= target,
+none: the 2 highest retention) then run on the full stream (trace_b<b>).
 
   python3 simulations/approximate_hits/aker_real/aker_tune.py spacev-aker-0.6:0.01 ... [--workers 8] [--first-core 0]
   python3 simulations/approximate_hits/aker_real/aker_tune.py --summary CELL ...
   11-27, sweep of the target T: --target 0.8 --rounds 4 [--no-pin] (same result folder; the runs are per setting)
 """
 import os
-import re
 import json
 import argparse
 import threading
 import shutil
+import sys
 import subprocess
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
+
+sys.path.insert(0, str(Path(__file__).parent))
+import aker_series  # noqa: E402
 
 REPO = Path(os.environ.get("RECAL_REPO", Path(__file__).resolve().parents[3]))
 RES = REPO / "simulations/approximate_hits/results"
@@ -31,6 +37,12 @@ PY = os.environ.get("RECAL_PY", ".venv-ann/bin/python")
 TP = Path(os.environ.get("TP", Path.home() / "third_party"))
 B = f"{TP}/boost-install/lib:{TP}/faiss-install/lib64"
 MAXREQ = int(os.environ.get("AKER_MAX_REQUESTS", 0))      # dry runs: a short stream
+PREFIX_REQ = int(os.environ.get("AKER_PREFIX_REQ", 0))    # stage-1 prefix (0: no stages, every run on the full stream)
+POOL_FRAC = os.environ.get("AKER_POOL_FRAC")             # pool slots as a share of the database (byte budget), '' / unset: --budget
+DIRSUF = ""                                               # "_pre" while a stage runs on the prefix
+TOP = 3
+ALPHA_L_EXTRA = [1.0, 1.25]
+FILTER_EF_EXTRA = [(16, 8), (32, 16), (64, 32)]            # (efSearch, efConstruction); the library's 8 / 16 is the default
 BACKEND = []          # --backend-file / --backend-target of eval_aker_real.py (labels = the backend's answers instead of the exact top-500)
 TARGET = 0.9
 ROUNDS = 3
@@ -38,16 +50,20 @@ NO_PIN = False
 K = 10
 PROX_GRID = [0.005, 0.01, 0.02, 0.03, 0.05, 0.07, 0.1, 0.15, 0.2, 0.3]
 INIT_GRID = [0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.25]
-ALPHA_T = [0.25, 0.1, 0.5]
+ALPHA_T = [0.25, 0.1, 0.5, 0.75, 0.9]
 
 
 def tag(series, x):
     return f"{series}_{x:g}"
 
 
+def cell_dir(prep, b):
+    return OUT / prep / f"trace_b{b}{DIRSUF}"
+
+
 def run_one(prep, b, series, x, core):
-    """series: 'prox' or 'init_at<alpha_T>'."""
-    out = OUT / prep / f"trace_b{b}"
+    """series: 'prox' or 'init_at<alpha_T>', with the optional variant suffixes of aker_series."""
+    out = cell_dir(prep, b)
     t = tag(series, x)
     f = out / f"{t}.json"
     if f.exists():
@@ -57,17 +73,21 @@ def run_one(prep, b, series, x, core):
     common = [PY, "-u", "simulations/approximate_hits/aker_real/eval_aker_real.py", "--prep",
               f"simulations/approximate_hits/results/online/{prep}", "--budget", str(b), "--delta", "0", "--stream", "trace", "--out", str(f),
               "--k", str(K)] + BACKEND
-    if MAXREQ:
-        common += ["--max-requests", str(MAXREQ), "--warmup", str(MAXREQ // 5)]
-    if series == "prox":
+    if POOL_FRAC:
+        common += ["--pool-frac", POOL_FRAC]
+    nreq = PREFIX_REQ if DIRSUF else MAXREQ
+    if nreq:
+        common += ["--max-requests", str(nreq), "--warmup", str(nreq // 5)]
+    sp = aker_series.parse(series)
+    env.update(aker_series.env(series))
+    if sp["mode"] == "prox":
         env["LD_LIBRARY_PATH"] = f"{TP}/aker_prox/build/lib:{B}"
         cmd = common + ["--prox-frac", str(x)]
     else:
-        at = float(series.split("at")[1])
         env["LD_LIBRARY_PATH"] = f"{TP}/aker_init/build/lib:{B}"
         env["AKER_SHIM"] = "libakershim_init.so"
         env["AKER_INIT_FRAC"] = str(x)
-        cmd = common + ["--alpha-tighten", str(at), "--alpha-loosen", "1.1"]
+        cmd = common + ["--alpha-tighten", str(sp["at"]), "--alpha-loosen", str(sp["al"])]
     pin = [] if NO_PIN else ["taskset", "-c", str(core)] if shutil.which("taskset") else ["nice", "-n", "19"]
     cmd = (["nice", "-n", "19"] if NO_PIN else pin) + cmd
     with open(out / "logs" / f"{t}.txt", "w") as lf:
@@ -75,7 +95,7 @@ def run_one(prep, b, series, x, core):
 
 
 def result(prep, b, series, x):
-    f = OUT / prep / f"trace_b{b}" / f"{tag(series, x)}.json"
+    f = cell_dir(prep, b) / f"{tag(series, x)}.json"
     if not f.exists():
         return None
     try:
@@ -108,6 +128,39 @@ def series_list():
     return [("prox", PROX_GRID)] + [(f"init_at{at:g}", INIT_GRID) for at in ALPHA_T]
 
 
+def stage_runs(prep, b):
+    """[(series, x, hit, retention)] of every finished run in the current stage folder."""
+    out = []
+    for f in sorted(cell_dir(prep, b).glob("*.json")):
+        sx = aker_series.split(f.stem)
+        r = result(prep, b, *sx) if sx else None
+        if r:
+            out.append((sx[0], sx[1], r[0], r[1]))
+    return out
+
+
+def best_per_mode(runs, n=TOP):
+    """The n best (series, x) per mode by hit rate at retention >= TARGET; none: the 2 with the highest retention."""
+    out = []
+    for mode in ("prox", "aker"):
+        rs = [r for r in runs if aker_series.parse(r[0])["mode"] == mode]
+        ok = sorted((r for r in rs if r[3] >= TARGET), key=lambda r: -r[2])[:n]
+        out += [(r[0], r[1]) for r in (ok or sorted(rs, key=lambda r: -r[3])[:2])]
+    return out
+
+
+def variant_jobs(prep, b):
+    """Stage 2: alpha_L and filter-ef variants of the best settings (alpha_L only for Aker's own adaptive rule)."""
+    jobs = []
+    for series, x in best_per_mode(stage_runs(prep, b)):
+        sp = aker_series.parse(series)
+        base = f"init_at{sp['at']:g}" if sp["mode"] == "aker" else "prox"
+        if sp["mode"] == "aker":
+            jobs += [(prep, b, aker_series.make(base, al=al), x) for al in ALPHA_L_EXTRA]
+        jobs += [(prep, b, aker_series.make(base, al=sp["al"], fs=fs, fc=fc), x) for fs, fc in FILTER_EF_EXTRA]
+    return jobs
+
+
 def tune(cells, workers, first_core):
     slots = list(range(first_core, first_core + workers))
     lock = threading.Lock()
@@ -121,6 +174,8 @@ def tune(cells, workers, first_core):
             with lock:
                 slots.append(c)
                 slots.sort()
+    global DIRSUF
+    DIRSUF = "_pre" if PREFIX_REQ else ""
     for rnd in range(ROUNDS):                  # round 0: the grids; then bisection (or extension past the grid's ends)
         jobs = []
         for cell in cells:
@@ -129,26 +184,41 @@ def tune(cells, workers, first_core):
                 if rnd == 0:
                     xs = grid
                 else:
-                    d = OUT / prep / f"trace_b{b}"
-                    known = sorted(set(grid) | {float(f.stem.split("_")[-1]) for f in d.glob(f"{series}_*.json")})
+                    d = cell_dir(prep, b)
+                    known = sorted(set(grid) | {float(f.stem.split("_")[-1]) for f in d.glob(f"{series}_*.json")
+                                                if aker_series.split(f.stem) == (series, float(f.stem.split("_")[-1]))})
                     xs = bisect_points([(x, result(prep, b, series, x)) for x in known])
                 jobs += [(prep, b, series, x) for x in xs]
         print(f"round {rnd}: {len(jobs)} jobs", flush=True)
         with ThreadPoolExecutor(workers) as ex:
             list(ex.map(do, jobs))
+    if not PREFIX_REQ:
+        return
+    jobs = [j for cell in cells for j in variant_jobs(*cell.split(":"))]
+    print(f"variants: {len(jobs)} jobs", flush=True)
+    with ThreadPoolExecutor(workers) as ex:
+        list(ex.map(do, jobs))
+    full = []
+    for cell in cells:
+        prep, b = cell.split(":")
+        full += [(prep, b, series, x) for series, x in best_per_mode(stage_runs(prep, b))]
+    DIRSUF = ""
+    print(f"full stream: {len(full)} jobs", flush=True)
+    with ThreadPoolExecutor(workers) as ex:
+        list(ex.map(do, full))
 
 
 def summary(cells):
     for cell in cells:
         prep, b = cell.split(":")
         best = {}
-        for f in (OUT / prep / f"trace_b{b}").glob("*.json"):
-            m = re.match(r"(prox|init_at[0-9.]+)_([0-9.e-]+)$", f.stem)
-            if not m:
+        for f in cell_dir(prep, b).glob("*.json"):
+            sx = aker_series.split(f.stem)
+            if not sx:
                 continue
-            r = result(prep, b, m.group(1), float(m.group(2)))
-            if r and r[1] >= TARGET and r[0] > best.get(m.group(1), (0,))[0]:
-                best[m.group(1)] = (r[0], r[1], float(m.group(2)))
+            r = result(prep, b, *sx)
+            if r and r[1] >= TARGET and r[0] > best.get(sx[0], (0,))[0]:
+                best[sx[0]] = (r[0], r[1], sx[1])
         line = "; ".join(f"{k}: {100 * v[0]:.1f}% (ret {v[1]:.3f}, x={v[2]:g})" for k, v in sorted(best.items())) or "no setting reaches the target"
         print(f"{prep:18s} {b:7s} {line}")
 

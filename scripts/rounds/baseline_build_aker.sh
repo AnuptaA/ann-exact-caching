@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds what the real Aker baseline needs under $TP (default ~/third_party): Boost 1.86, FAISS 1.8.0, xxHash 0.8.2 headers,
-# YCSB-C, Aker at 6bb326a, then the Standard, Proximity and init-fraction shims (aker_real/build.sh, build_init.sh).
+# YCSB-C, Aker at 6bb326a (filter ef exposed by patch_filter_ef.py), then the Standard, Proximity and init-fraction shims (aker_real/build.sh, build_init.sh).
 # Needs cmake, g++, rsync, git, curl and an OpenBLAS (libopenblas-dev); nothing is installed here. Each stage skips when done.
 set -euo pipefail
 TP="${TP:-$HOME/third_party}"
@@ -35,6 +35,8 @@ if [ ! -f "$TP/aker/extern/xxHash/xxhash.h" ]; then
     done
 fi
 [ -d "$TP/aker/extern/YCSB-C" ] || git clone --quiet https://github.com/basicthinker/YCSB-C "$TP/aker/extern/YCSB-C"
+python3 "$REAL/patch_filter_ef.py" "$TP/aker"
 TP="$TP" sh "$REAL/build.sh"
 TP="$TP" sh "$REAL/build_init.sh"
 ls "$REAL"/libakershim.so "$REAL"/libakershim_prox.so "$REAL"/libakershim_init.so
+touch "$REAL/aker_filter_ef.built"

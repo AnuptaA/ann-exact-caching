@@ -10,7 +10,7 @@ import baseline_settings as bs
 import common
 
 RUN = "f08c-scale-aker"
-BUILD_MARKER = "simulations/approximate_hits/aker_real/libakershim_init.so"
+BUILD_MARKER = "simulations/approximate_hits/aker_real/aker_filter_ef.built"
 SETTINGS = f"{common.PY} scripts/rounds/baseline_settings.py"
 
 

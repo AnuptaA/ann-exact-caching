@@ -1,13 +1,16 @@
 """Settings and helper commands shared by the baseline rounds (f07-aker, f07-qvcache, f08*-scale).
 
-Open choices live here as named constants (a later decision is a one-line change): the label source, the selection floors, and
-the tuning grids. Tuned settings are written to tuned_path(...) for the Phase 1 and Phase 5 rounds to read.
+Decisions live here as named constants: the label source (DiskANN's answers, the headline's labels), one selection floor
+(T - 0.01) for every baseline, the tuning grids, and the byte basis. Every baseline is sized from the same byte budget M as ReCal
+(budget x N x d x native bytes per coordinate); Aker's pool slots and QVCache's points are derived from M with the byte models
+below. Tuned settings are written to tuned_path(...) for the Phase 1 and Phase 5 rounds to read.
 
   python scripts/rounds/baseline_settings.py select-aker CELL BUDGET T K
   python scripts/rounds/baseline_settings.py timed-aker MODE CELL BUDGET T K OUT [STREAM]    MODE: aker | prox
   python scripts/rounds/baseline_settings.py qv-cell CELL BUDGET K
   python scripts/rounds/baseline_settings.py qv-untuned CELL BUDGET K
   python scripts/rounds/baseline_settings.py tuned-qv CELL BUDGET T K
+  python scripts/rounds/baseline_settings.py pool-frac CELL BUDGET K          Aker pool slots / N under the byte budget
 """
 import json
 import os
@@ -20,18 +23,29 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import common
 
-# ---- open decisions ------------------------------------------------------------------------------------------------------
-LABELS = "exact"        # tuning labels: "exact" (the prep's top-500, as jd) or "diskann" (the cell's DiskANN answers)
-AKER_TOL = 0.01         # Aker and Proximity+ keep settings with retention >= T - AKER_TOL (0.89 at T = 0.9)
-QV_TOL = 0.0            # QVCache keeps settings with retention >= T - QV_TOL (0.90); set to AKER_TOL for one floor
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "simulations" / "approximate_hits" / "aker_real"))
+import aker_series  # noqa: E402
+
+# ---- decisions (final_run_plan.md item on the baseline grids) -------------------------------------------------------------
+LABELS = "diskann"      # tuning labels: the cell's DiskANN answers (backend_target 0.95), as the headline's
+AKER_TOL = 0.01         # one selection floor for all baselines: retention >= T - 0.01 (0.89 at T = 0.9)
+QV_TOL = 0.01
 PROX_GRID = [0.005, 0.01, 0.02, 0.03, 0.05, 0.07, 0.1, 0.15, 0.2, 0.3]
 INIT_GRID = [0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.25]
-ALPHA_T = [0.25, 0.1, 0.5]
+ALPHA_T = [0.25, 0.1, 0.5, 0.75, 0.9]       # the paper's 0.25 and the repo config's 0.9 included
+AKER_PREFIX = 40000                         # stage-1 prefix of the Aker tuning (as QVCache's)
 QV_REGIONS = [(16, 8), (32, 16)]            # (PCA dimensions, buckets)
 QV_D = [0.0, 0.05, 0.15, 0.3]
 QV_MINI = [2, 4]
-QV_P = 0.5
-QV_P_EXTRA = [(0.0, 0.1), (0.0, 0.9), (0.15, 0.1), (0.15, 0.9)]      # (D, p) at 2 mini-indexes, regions 16 x 8
+QV_P = [0.5, 0.9]                           # 0.9 is the paper's alpha
+QV_P_EXTRA = [(0.0, 0.1), (0.15, 0.1)]      # (D, p) at 2 mini-indexes, regions 16 x 8
+QV_PCA_RATES = [100, 1]                     # PCA sample checks at the final setting (1 in 100 and all of the 100K-vector file)
+# byte models (nominal sizes; main's recal/accounting.py): Aker per pooled object 48 + coord x d, per entry 80 + coord x d + 32
+# (representative, filter links, metadata); QVCache per point coord x d + 4 + 4 R (vector, tag, graph row), fixed PCA matrix
+# and mean (pca_dim x d x 4 + d x 4) and 16 bytes per region
+AKER_OBJECT_BYTES, AKER_ENTRY_BYTES, AKER_FILTER_BYTES = 48, 80, 32
+AKER_OBJECTS_PER_ENTRY = None               # pooled objects per entry; None = k (no sharing, the safe side for the byte budget)
+QV_TAG_BYTES, QV_GRAPH_R, QV_REGION_BYTES, QV_N_MINI = 4, 64, 16, 4
 # ----------------------------------------------------------------------------------------------------------------------------
 
 T0 = 0.9
@@ -45,6 +59,7 @@ QV_TIMED_CPUSET = os.environ.get("RECAL_QV_TIMED_CPUSET", "4-7")
 TP = Path(os.environ.get("TP", Path.home() / "third_party"))
 QV_DIR = Path(os.environ.get("QV_DIR", TP / "qvcache-det"))
 DRY_AKER = dict(prox=[0.02, 0.1], init=[0.01, 0.1], alpha_t=[0.25], rounds=2)
+AKER_PREFIX_DRY = 15000
 
 # Phase 8: SPACEV prefixes of the 10M base (the 10M point is the headline run), smallest first
 SCALE_N = (1_000_000, 3_000_000, 30_000_000, 100_000_000)
@@ -127,49 +142,94 @@ def backend_file(cell):
 
 
 def qv_grid():
-    g = [(D, m, QV_P, dims, bk) for (dims, bk) in QV_REGIONS for D in QV_D for m in QV_MINI]
+    g = [(D, m, p, dims, bk) for (dims, bk) in QV_REGIONS for D in QV_D for m in QV_MINI for p in QV_P]
     g += [(D, 2, p, 16, 8) for D, p in QV_P_EXTRA]
     return g
 
 
-def aker_series(grids=None):
-    return ["prox"] + [f"init_at{a:g}" for a in ALPHA_T]
-
-
 def aker_tune_cmd(cell, budget, T=T0, k=10):
-    """aker_tune.py for one cell and budget (settings are stored per run, so every T shares them)."""
+    """aker_tune.py for one cell and budget (settings are stored per run, so every T shares them). Bisection aims at the
+    selection floor T - AKER_TOL; the pool slots come from the byte budget (pool-frac)."""
     dry = common.DRY
     prox = DRY_AKER["prox"] if dry else PROX_GRID
     init = DRY_AKER["init"] if dry else INIT_GRID
     at = DRY_AKER["alpha_t"] if dry else ALPHA_T
     rounds = DRY_AKER["rounds"] if dry else (AKER_ROUNDS if abs(T - T0) < 1e-9 else AKER_ROUNDS_OTHER_T)
     fam = common.family(cell)
-    env = f"RECAL_REPO={common.REPO} RECAL_PY={common.PY} AKER_TUNE_OUT={aker_tune_dir(10)} "
+    env = (f"RECAL_REPO={common.REPO} RECAL_PY={common.PY} AKER_TUNE_OUT={aker_tune_dir(10)} "
+           f"AKER_PREFIX_REQ={AKER_PREFIX_DRY if dry else AKER_PREFIX} ")
     if dry:
         env += f"AKER_MAX_REQUESTS={common.DRY_QUERIES} "
-    cmd = (f"{env}{common.PY} simulations/approximate_hits/aker_real/aker_tune.py {cell}:{budget:g} --workers {TUNE_WORKERS.get(fam, 8)} "
-           f"--no-pin --target {T:g} --rounds {rounds} --k {k} --prox-grid {' '.join(map(str, prox))} "
+    pool = f"{aker_tune_dir(k)}/{cell}/trace_b{budget:g}/POOL_FRAC"
+    cmd = (f"export AKER_POOL_FRAC=$({common.PY} scripts/rounds/baseline_settings.py pool-frac {cell} {budget:g} {k}) && "
+           f"test -n \"$AKER_POOL_FRAC\" && mkdir -p $(dirname {pool}) && echo $AKER_POOL_FRAC > {pool} && "
+           f"{env}{common.PY} simulations/approximate_hits/aker_real/aker_tune.py {cell}:{budget:g} --workers {TUNE_WORKERS.get(fam, 8)} "
+           f"--no-pin --target {T - AKER_TOL:g} --rounds {rounds} --k {k} --prox-grid {' '.join(map(str, prox))} "
            f"--init-grid {' '.join(map(str, init))} --alpha-t {' '.join(map(str, at))}")
     if LABELS == "diskann":
         cmd += f" --backend-file {backend_file(cell)} --backend-target 0.95"
     return cmd
 
 
+def cell_geometry(cell):
+    """(n_db, d, bytes per coordinate) of a cell's base: what the byte budget M = budget x n_db x d x coord is made of."""
+    import numpy as np
+    sys.path.insert(0, str(common.REPO))
+    from simulations.approximate_hits.run_e2e_oracle_trace import AKER, WORKLOADS
+
+    prep = Path(common.RES) / "online" / cell
+    meta = json.loads((prep / "meta.json").read_text())
+    p = AKER / WORKLOADS[meta["trace"]]["base"]
+    db = Path(meta["base_file"]) if meta.get("base_file") else p.with_name(p.stem + "-f32.npy")
+    n_db = int(meta.get("n_db_prefix") or np.load(db, mmap_mode="r").shape[0])
+    d = int(np.load(prep / "q.npy", mmap_mode="r").shape[1])
+    return n_db, d, 1 if cell.startswith("spacev") else 4
+
+
+def aker_pool_slots(budget, n_db, d, coord, k=10):
+    """Pool slots of Aker (and Proximity+) whose full cache, entries and filter included, costs M."""
+    share = AKER_OBJECTS_PER_ENTRY or k
+    per_object = AKER_OBJECT_BYTES + coord * d
+    per_entry = AKER_ENTRY_BYTES + coord * d + AKER_FILTER_BYTES
+    return max(1, int(budget * n_db * d * coord / (per_object + per_entry / share)))
+
+
+def qv_points(budget, n_db, d, coord):
+    """QVCache cached points whose vectors, graphs and PCA state cost M (the largest PCA and region count of the grid, so that
+    no setting exceeds M); a multiple of the mini-index count."""
+    dims = max(x[0] for x in QV_REGIONS)
+    regions = max(x[0] * x[1] for x in QV_REGIONS)
+    fixed = dims * d * 4 + d * 4 + regions * QV_REGION_BYTES
+    per_point = coord * d + QV_TAG_BYTES + 4 * QV_GRAPH_R
+    points = int((budget * n_db * d * coord - fixed) // per_point)
+    return max(QV_N_MINI, points // QV_N_MINI * QV_N_MINI)
+
+
+def pool_frac(cell, budget, k=10):
+    n_db, d, coord = cell_geometry(cell)
+    return aker_pool_slots(budget, n_db, d, coord, k) / n_db
+
+
 def select_aker(cell, budget, T=T0, k=10):
-    """Per mode (Aker, Proximity+) the best hit rate among the tuning runs with retention >= T - AKER_TOL; none: highest retention."""
+    """Per mode (Aker, Proximity+) the best hit rate among the full-stream runs with retention >= T - AKER_TOL; none: highest
+    retention. The runs are the 3 best settings per mode of the prefix stage (aker_tune.py), variants included."""
     d = common.REPO / aker_tune_dir(k) / cell / f"trace_b{budget:g}"
     cand = {"aker": [], "prox": []}
     for f in sorted(d.glob("*.json")):
-        m = re.match(r"(prox|init_at[0-9.]+)_([0-9.e-]+)$", f.stem)
-        if not m:
+        sx = aker_series.split(f.stem)
+        if not sx:
             continue
         try:
             s = json.loads(f.read_text())["summary"]
         except (KeyError, ValueError):
             continue
-        cand["prox" if m.group(1) == "prox" else "aker"].append(
-            dict(series=m.group(1), x=float(m.group(2)), hit=s["hit_rate"], ret=s["retention_vs_backend"]))
-    out = dict(cell=cell, budget=budget, T=T, k=k, labels=LABELS, tol=AKER_TOL, runs={m: len(c) for m, c in cand.items()})
+        cand[aker_series.parse(sx[0])["mode"]].append(dict(series=sx[0], x=sx[1], hit=s["hit_rate"], ret=s["retention_vs_backend"]))
+    pool_file = d / "POOL_FRAC"
+    frac = float(pool_file.read_text()) if pool_file.exists() else None
+    if frac is None and not common.DRY:
+        raise SystemExit(f"{pool_file} missing: the tuning did not record its pool size")
+    out = dict(cell=cell, budget=budget, T=T, k=k, labels=LABELS, tol=AKER_TOL, pool_frac=frac,
+               runs={m: len(c) for m, c in cand.items()})
     for mode, cs in cand.items():
         ok = [c for c in cs if c["ret"] >= T - AKER_TOL]
         if cs:
@@ -181,14 +241,16 @@ def select_aker(cell, budget, T=T0, k=10):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(out, indent=1))
     if abs(T - T0) < 1e-9 and k == 10:
-        merge_tuned(cell, budget, aker=dict(series=out["aker"]["series"], frac=out["aker"]["x"]), prox=dict(frac=out["prox"]["x"]))
+        merge_tuned(cell, budget, aker=dict(series=out["aker"]["series"], frac=out["aker"]["x"], pool_frac=frac),
+                    prox=dict(series=out["prox"]["series"], frac=out["prox"]["x"], pool_frac=frac))
     print(json.dumps({m: out[m] for m in ("aker", "prox")}))
     return out
 
 
 def timed_aker(mode, cell, budget, T, k, out, stream="trace"):
     """One timed run of Aker or Proximity+ at the tuned setting: the cache path timed, misses charged DiskANN's measured latency."""
-    tuned = json.loads((common.REPO / tuned_path("aker", cell, budget, T, k)).read_text())[mode]
+    data = json.loads((common.REPO / tuned_path("aker", cell, budget, T, k)).read_text())
+    tuned = data[mode]
     sets = ["preset=final"] + common.base_sets(cell, budget, out, None, 1, seed=0)
     lat = f"{common.RES}/timing_v6/{cell}/backend_s50_lat.npy"
     shifted = f"{common.RES}/timing_v6/{cell}/backend_s50_{stream}_lat.npy"
@@ -201,13 +263,17 @@ def timed_aker(mode, cell, budget, T, k, out, stream="trace"):
                  f"timing_compose={common.RES}/timing_v6/{cell}-k100/backend_s50_lat.npy"]
     tp = os.environ.get("TP", str(TP))
     boost = f"{tp}/boost-install/lib:{tp}/faiss-install/lib64"
+    sp = aker_series.parse(tuned["series"])
+    filt = "".join(f" {k_}={v}" for k_, v in aker_series.env(tuned["series"]).items())
+    if data.get("pool_frac") is not None:
+        sets += [f"aker_real_pool_frac={data['pool_frac']}"]
     if mode == "prox":
         sets += [f"aker_real_prox={tuned['x']}"]
-        env = f"OMP_NUM_THREADS=1 LD_LIBRARY_PATH={tp}/aker_prox/build/lib:{boost}"
+        env = f"OMP_NUM_THREADS=1 LD_LIBRARY_PATH={tp}/aker_prox/build/lib:{boost}{filt}"
     else:
-        sets += ["aker_real_prox=none", f"aker_real_at={tuned['series'].split('at')[1]}", "aker_real_al=1.1"]
+        sets += ["aker_real_prox=none", f"aker_real_at={sp['at']:g}", f"aker_real_al={sp['al']:g}"]
         env = (f"OMP_NUM_THREADS=1 LD_LIBRARY_PATH={tp}/aker_init/build/lib:{boost} AKER_SHIM=libakershim_init.so "
-               f"AKER_INIT_FRAC={tuned['x']}")
+               f"AKER_INIT_FRAC={tuned['x']}{filt}")
     cmd = common.run_command(sets).replace("PYTHONPATH=. ", f"PYTHONPATH=. {env} ", 1)
     Path(out).mkdir(parents=True, exist_ok=True)
     print(cmd, flush=True)
@@ -215,7 +281,8 @@ def timed_aker(mode, cell, budget, T, k, out, stream="trace"):
 
 
 def qv_cell(cell, budget, k=10):
-    """cell.json of qv_real.py under results/<qv_res>/<cell>/b<budget>: stream, labels, budget in vectors; dry: a short stream."""
+    """cell.json of qv_real.py under results/<qv_res>/<cell>/b<budget>: stream, labels, budget in vectors (cache points whose vectors,
+    graphs and PCA state cost the byte budget, qv_points); dry: a short stream."""
     import numpy as np
     sys.path.insert(0, str(common.REPO))
     from simulations.approximate_hits.run_e2e_oracle_trace import AKER, WORKLOADS
@@ -239,9 +306,13 @@ def qv_cell(cell, budget, k=10):
     if meta.get("base_file"):          # scaling past 10M: a longer float32 base of the same data
         db = Path(meta["base_file"])
     n_db = int(meta.get("n_db_prefix") or np.load(db, mmap_mode="r").shape[0])
+    d_dim = int(np.load(prep / "q.npy", mmap_mode="r").shape[1])
+    coord = 1 if cell.startswith("spacev") else 4
+    capacity = qv_points(budget, n_db, d_dim, coord)
     rel = lambda path: f"/ann/{os.path.relpath(path, common.REPO)}" if Path(path).is_absolute() else f"/ann/{path}"
     cell_json = dict(workload=cell, budget_frac=budget, db=rel(db), q=rel(prep / "q.npy"), top=rel(top), stream="/out/stream.npy",
-                     warmup=min(20000, len(stream) // 5), budget=int(round(budget * n_db)), k=k, n_db=n_db)
+                     warmup=min(20000, len(stream) // 5), budget=capacity, k=k, n_db=n_db,
+                     budget_bytes=int(budget * n_db * d_dim * coord), native_coord_bytes=coord)
     (out / "cell.json").write_text(json.dumps(cell_json, indent=1))
     print(cell, budget, cell_json["budget"], "vectors,", len(stream), "requests, warm-up", cell_json["warmup"])
 
@@ -262,7 +333,9 @@ def tuned_qv(cell, budget, T=T0, k=10):
     fin = json.loads((d / name).read_text())
     run = json.loads((d / "runs" / f"full_{fin['setting']}.json").read_text())
     a = run["args"]
+    cell_cfg = json.loads((d / "cell.json").read_text()) if (d / "cell.json").exists() else {}
     out = dict(cell=cell, budget=budget, T=T, k=k, labels=LABELS, tol=QV_TOL, setting=fin["setting"], hit=fin["hit_mean"],
+               capacity_points=cell_cfg.get("budget"), budget_bytes=cell_cfg.get("budget_bytes"),
                ret=fin["retention_mean"], meets=fin["meets_target_fresh"],
                args={x: a[x] for x in ("D", "mini", "p", "pca_dim", "buckets", "memory_L", "strategy") if x in a})
     path = common.REPO / tuned_path("qvcache", cell, budget, T, k)
@@ -279,6 +352,8 @@ def main(argv):
         select_aker(a[0], float(a[1]), float(a[2]), int(a[3]))
     elif cmd == "timed-aker":
         return timed_aker(a[0], a[1], float(a[2]), float(a[3]), int(a[4]), a[5], a[6] if len(a) > 6 else "trace")
+    elif cmd == "pool-frac":
+        print(f"{pool_frac(a[0], float(a[1]), int(a[2])):.8f}")
     elif cmd == "qv-cell":
         qv_cell(a[0], float(a[1]), int(a[2]))
     elif cmd == "qv-untuned":

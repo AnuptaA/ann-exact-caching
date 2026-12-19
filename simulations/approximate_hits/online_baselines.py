@@ -545,7 +545,8 @@ class AkerRealSim(Base):
             thr = args.aker_real_prox * float(np.median(((np.asarray(q[rows], np.float32) - nn) ** 2).sum(axis=1)))
             os.environ["AKER_GLOBAL_THRESH"] = repr(thr)
         self.delta = args.aker_real_delta
-        self.ak = _Aker(self.D["q"].shape[1], int(args.budget * len(self.D["db"])), self.k, self.delta, 0.35,
+        pool_frac = args.aker_real_pool_frac if args.aker_real_pool_frac is not None else args.budget
+        self.ak = _Aker(self.D["q"].shape[1], int(pool_frac * len(self.D["db"])), self.k, self.delta, 0.35,
                         args.aker_real_at, args.aker_real_al)
         self.timing = None
         if getattr(args, "timing_compose", None):

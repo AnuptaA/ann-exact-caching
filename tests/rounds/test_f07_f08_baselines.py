@@ -77,10 +77,13 @@ def test_selection_floor_and_label_constants(monkeypatch, tmp_path):
     monkeypatch.setattr(common, "RES", str(tmp_path))
     d = bs.aker_tune_dir() / "cellx" / "trace_b0.01"
     d.mkdir(parents=True)
-    for name, hit, ret in [("prox_0.05", 0.30, 0.895), ("prox_0.1", 0.35, 0.85), ("init_at0.25_0.01", 0.20, 0.91), ("init_at0.1_0.02", 0.25, 0.80)]:
+    (d / "POOL_FRAC").write_text("0.006\n")
+    for name, hit, ret in [("prox_0.05", 0.30, 0.895), ("prox_0.1", 0.35, 0.85), ("init_at0.25_0.01", 0.20, 0.91), ("init_at0.1_0.02", 0.25, 0.80),
+                           ("init_at0.25_al1.25_fs16_fc8_0.01", 0.22, 0.90)]:
         (d / f"{name}.json").write_text(json.dumps({"summary": {"hit_rate": hit, "retention_vs_backend": ret}}))
     out = bs.select_aker("cellx", 0.01, 0.9, 10)
-    assert out["prox"]["x"] == 0.05 and out["prox"]["meets"] and out["aker"]["series"] == "init_at0.25"
+    assert out["prox"]["x"] == 0.05 and out["prox"]["meets"] and out["aker"]["series"] == "init_at0.25_al1.25_fs16_fc8"
+    assert out["pool_frac"] == 0.006 and out["labels"] == "diskann" and out["tol"] == 0.01
     monkeypatch.setattr(bs, "AKER_TOL", 0.0)
     out = bs.select_aker("cellx", 0.01, 0.9, 10)
     assert out["prox"]["x"] == 0.1 or not out["prox"]["meets"]
@@ -105,7 +108,8 @@ def test_grids_are_constants_in_the_commands():
     cmd = bs.aker_tune_cmd("spacev-aker-0.6", 0.01)
     assert "--prox-grid 0.005 0.01" in cmd and "--alpha-t 0.25 0.1 0.5" in cmd and "--rounds 3" in cmd
     assert "--rounds 4" in bs.aker_tune_cmd("spacev-aker-0.6", 0.01, 0.8)
-    assert len(bs.qv_grid()) == 20
+    assert "--target 0.89" in cmd and "AKER_PREFIX_REQ=40000" in cmd and "pool-frac" in cmd and "--backend-file" in cmd
+    assert len(bs.qv_grid()) == 34 and bs.QV_TOL == bs.AKER_TOL == 0.01 and bs.LABELS == "diskann"
 
 
 def test_scale_rounds(dry):
@@ -152,3 +156,82 @@ def test_timed_aker_command_parses(monkeypatch, tmp_path):
         assert args.method == "aker" and args.aker_real and args.k == 100 and args.timing_compose.endswith("-k100/backend_s50_lat.npy")
         assert args.backend_file.endswith("spacev-aker-0.99-k100/diskann.npz") and args.aker_real_delta == 0
         assert (args.aker_real_prox == 0.05) == (mode == "prox")
+
+
+def test_byte_models_size_baselines_from_the_same_budget():
+    n, d = 10_000_000, 100
+    m = 0.01 * n * d * 1                        # SPACEV: int8, 100 bytes per vector
+    slots = bs.aker_pool_slots(0.01, n, d, 1, 10)
+    per = (48 + 100) + (80 + 100 + 32) / 10
+    assert slots == int(m / per) and slots < 0.01 * n
+    points = bs.qv_points(0.01, n, d, 1)
+    assert points % 4 == 0 and points * (100 + 4 + 256) <= m and points < slots
+    n, d = 1_000_000, 512                       # float32 cells
+    assert bs.aker_pool_slots(0.01, n, d, 4, 10) < 0.01 * n
+
+
+def test_aker_series_names_round_trip():
+    from simulations.approximate_hits.aker_real import aker_series as a
+    assert a.make("init_at0.25") == "init_at0.25" and a.make("prox", fs=8, fc=16) == "prox"
+    name = a.make("init_at0.9", al=1.25, fs=16, fc=8)
+    assert name == "init_at0.9_al1.25_fs16_fc8"
+    assert a.parse(name) == dict(mode="aker", at=0.9, al=1.25, fs=16, fc=8)
+    assert a.split(f"{name}_0.05") == (name, 0.05) and a.split("prox_0.1") == ("prox", 0.1)
+    assert a.env(name) == {"AKER_FILTER_EF_SEARCH": "16", "AKER_FILTER_EF_CONSTRUCTION": "8"} and a.env("prox") == {}
+
+
+def test_timed_aker_uses_variant_and_pool(monkeypatch, tmp_path):
+    monkeypatch.setattr(common, "DRY", False)
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    path = bs.tuned_path("aker", "spacev-aker-0.99", 0.01, 0.9, 10)
+    (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / path).write_text(json.dumps({"pool_frac": 0.006, "aker": dict(series="init_at0.9_al1.25_fs16_fc8", x=0.02),
+                                             "prox": dict(series="prox", x=0.05)}))
+    seen = {}
+    monkeypatch.setattr(bs.subprocess, "run", lambda cmd, **kw: seen.setdefault("cmd", cmd) and type("R", (), {"returncode": 0})())
+    assert bs.timed_aker("aker", "spacev-aker-0.99", 0.01, 0.9, 10, str(tmp_path / "o")) == 0
+    cmd = seen["cmd"]
+    assert "--aker-real-at 0.9 --aker-real-al 1.25 --aker-real-pool-frac 0.006" in cmd
+    assert "AKER_FILTER_EF_SEARCH=16" in cmd and "AKER_FILTER_EF_CONSTRUCTION=8" in cmd
+
+
+def test_eval_aker_command_carries_pool_and_variant():
+    sys.path.insert(0, str(ROUNDS))
+    import baselines
+    cmd = baselines.eval_aker_command("aker", dict(series="init_at0.5_al1_fs32_fc16", frac=0.02, pool_frac=0.006), "p", 0.01, 10, "o")
+    assert "--alpha-tighten 0.5" in cmd and "--alpha-loosen 1" in cmd and "--pool-frac 0.006" in cmd and "AKER_FILTER_EF_SEARCH=32" in cmd
+
+
+def test_pca_check_is_a_decision_cell_step():
+    mod = load("f07-qvcache")
+    steps = [s[0] for s in mod.post("spacev", "spacev-aker-0.6", 0.01, 8)]
+    assert any(n.endswith("_pcacheck") for n in steps)
+    assert any(e.endswith("pca_check.json") for e in mod.expected("spacev", "spacev-aker-0.6", 0.01))
+
+
+def test_aker_tune_stages(monkeypatch, tmp_path):
+    sys.path.insert(0, str(REPO / "simulations" / "approximate_hits" / "aker_real"))
+    import aker_tune as at
+
+    monkeypatch.setattr(at, "OUT", tmp_path)
+    monkeypatch.setattr(at, "PREFIX_REQ", 100)
+    monkeypatch.setattr(at, "TARGET", 0.89)
+    monkeypatch.setattr(at, "ROUNDS", 1)
+    monkeypatch.setattr(at, "PROX_GRID", [0.05, 0.1])
+    monkeypatch.setattr(at, "INIT_GRID", [0.01, 0.02])
+    monkeypatch.setattr(at, "ALPHA_T", [0.25])
+    ran = []
+
+    def fake(prep, b, series, x, core):
+        ran.append((bool(at.DIRSUF), series, x))
+        f = at.cell_dir(prep, b) / f"{at.tag(series, x)}.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps({"summary": {"hit_rate": 0.2 + x, "retention_vs_backend": 0.95 - x}}))
+
+    monkeypatch.setattr(at, "run_one", fake)
+    at.tune(["cellx:0.01"], 2, 0)
+    pre = [r for r in ran if r[0]]
+    full = [r for r in ran if not r[0]]
+    assert len([r for r in pre if r[1] == "prox"]) == 2 and len(pre) == 4 + 13
+    assert any("_al1.25" in r[1] for r in pre) and any("_fs64_fc32" in r[1] for r in pre)
+    assert len(full) == 6 and all(f[1] in {r[1] for r in pre} for f in full)
