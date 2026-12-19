@@ -238,25 +238,29 @@ def run_job(rnd, dataset, name, sets, timeout):
 
 
 def run_post(rnd, dataset, name, cmd, marker, keep):
-    """A command run after the jobs (one at a time): skipped when its marker file exists; files in keep are copied to the run folder."""
+    """A command run after the jobs (one at a time): not run when its marker file exists; files in keep are copied to the run folder."""
     out = RUNS / rnd / dataset / name
     out.mkdir(parents=True, exist_ok=True)
-    if (REPO / marker).exists():
-        return name, "skipped"
+    skipped = (REPO / marker).exists()
     log_path = LOGS / rnd / f"{dataset}_{name}.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(log_path, "w") as log:
-        rc = subprocess.run(cmd, shell=True, cwd=REPO, stdout=log, stderr=subprocess.STDOUT,
-                            env=dict(os.environ, PYTHONPATH=str(REPO))).returncode
+    if skipped:
+        rc = 0
+        log_path.write_text(f"skipped: {marker} exists\n")
+    else:
+        with open(log_path, "w") as log:
+            rc = subprocess.run(cmd, shell=True, cwd=REPO, stdout=log, stderr=subprocess.STDOUT,
+                                env=dict(os.environ, PYTHONPATH=str(REPO))).returncode
     for path in keep:
         if (REPO / path).exists():
             subprocess.run(["cp", str(REPO / path), str(out)])
     subprocess.run(["cp", str(log_path), str(out / "log.txt")])
     (out / "job.json").write_text(json.dumps({"round": rnd, "dataset": dataset, "job": name, "command": cmd,
-                                              "git_commit": commit(), "packages": installed_versions(), "returncode": rc}, indent=1))
+                                              "git_commit": commit(), "packages": installed_versions(), "returncode": rc,
+                                              "skipped": skipped}, indent=1))
     (out / ("DONE" if rc == 0 else "FAILED")).write_text(f"rc {rc}\n")
     sync(out, f"{S3}/{rnd}/{dataset}/{name}")
-    return name, "ok" if rc == 0 else f"failed rc {rc}"
+    return name, "skipped" if skipped else ("ok" if rc == 0 else f"failed rc {rc}")
 
 
 WORKING_STATE = ("cand_ids", "scoring_set", "cal_labels", "credits")

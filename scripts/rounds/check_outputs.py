@@ -29,6 +29,11 @@ def check(rnd, dataset, runs):
     expect = {}
     for cell, budget in cells:
         for rel in mod.expected(dataset, cell, budget):
+            if rel.startswith("/"):
+                try:
+                    rel = str(Path(rel).relative_to(root))
+                except ValueError:
+                    pass
             folder, _, name = rel.partition("/")
             expect.setdefault((cell, folder), []).append(name)
     ran, missing, skipped = [], {}, {}

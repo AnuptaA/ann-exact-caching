@@ -110,7 +110,8 @@ def main():
         print(rnd.__name__, len(jobs), "jobs", flush=True)
         with ThreadPoolExecutor(a.workers) as ex:
             list(ex.map(lambda j: _run(*j), jobs))
-    qv_sweep.summary(a.cells)
+    if not qv_sweep.summary(a.cells):
+        sys.exit("no QVCache runs finished")
 
 
 if __name__ == "__main__":

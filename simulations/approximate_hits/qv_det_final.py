@@ -56,6 +56,7 @@ def main():
         jobs = [(w, b, f"full_{tag}", extra_of(args)) for (w, b), cs in plan.items() for tag, args in cs]
         with ThreadPoolExecutor(a.workers) as ex:
             list(ex.map(lambda j: _run(*j), jobs))
+        missing = []
         for (w, b), cs in plan.items():
             best = None
             for tag, args in cs:
@@ -75,6 +76,10 @@ def main():
                 (RES / w / f"b{b}" / out_name).write_text(json.dumps(dict(res, target=TARGET), indent=1))
                 print(f"{w:18s} {b:6s} {tag:22s} hit {100 * r['hit_rate']:.1f}% retention {r['retention']:.3f} "
                       f"{'meets target' if res['meets_target_fresh'] else 'DOES NOT meet the target'}")
+            else:
+                missing.append(f"{w}:{b}")
+        if missing:
+            sys.exit(f"no full-stream run finished for {', '.join(missing)}")
     else:
         def one(c):
             w, b = c.split(":")

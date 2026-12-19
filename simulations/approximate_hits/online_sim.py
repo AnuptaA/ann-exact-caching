@@ -506,6 +506,18 @@ def og_build_half(q):
     return (((q * 2654435761) >> 7) & 1) == 0
 
 
+def unique_rows(rows, fill):
+    """Rows with repeated ids (padding of short answer lists) keep each id once; the repeats become fill, an id no
+    vector has, so that a row never counts more than k distinct neighbours."""
+    order = np.argsort(rows, axis=1, kind="stable")
+    ranked = np.take_along_axis(rows, order, axis=1)
+    repeat = np.zeros(rows.shape, dtype=bool)
+    repeat[:, 1:] = ranked[:, 1:] == ranked[:, :-1]
+    mask = np.zeros(rows.shape, dtype=bool)
+    np.put_along_axis(mask, order, repeat, axis=1)
+    return np.where(mask, fill, rows)
+
+
 def greedy_entries(D, cand, score, score_w, budget, k, target):
     """Greedy cache (dict center -> K) and its oracle hits on the scoring set.
 
@@ -518,9 +530,10 @@ def greedy_entries(D, cand, score, score_w, budget, k, target):
     kmax = max([km for _, km in cand] + [1])
     tops = topk_present(D, centers, min(kmax, max(kvals))) if len(centers) else None
     pairs = [(i, c, K) for i, (c, km) in enumerate(cand) for K in kvals if K <= km]
+    n_db = len(D["db"])
     pop = GreedyPopulator([tops[i, :K] for i, _, K in pairs],
-                          topk_present(D, score, k, key="answer"),
-                          len(D["db"]), k, target,
+                          unique_rows(topk_present(D, score, k, key="answer"), n_db),
+                          n_db + 1, k, target,
                           score_weights=np.asarray(score_w, dtype=np.int64))
     while pop.step(int(budget)) is not None:
         pass

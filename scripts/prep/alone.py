@@ -40,8 +40,9 @@ L = int(bk["targets"]["0.95"]["effort"]); beam = int(bk["targets"]["0.95"].get("
 index = a.index_dir or bk.get("index_dir")
 req = np.asarray(stream[w:], dtype=np.int64)
 timed = np.flatnonzero((np.arange(len(req)) % a.sample_every) == 0)
-xq = np.ascontiguousarray(q[req[timed]].astype(np.float32))
-warm = np.ascontiguousarray(q[np.asarray(stream[max(0, w - a.warm):w], dtype=np.int64)].astype(np.float32))
+qdtype = np.int8 if prep.name.startswith("spacev") else np.float32
+xq = np.ascontiguousarray(q[req[timed]].astype(qdtype))
+warm = np.ascontiguousarray(q[np.asarray(stream[max(0, w - a.warm):w], dtype=np.int64)].astype(qdtype))
 ix = open_diskann(index, a.nodes)
 time_backend(ix, warm, a.k, L, beam, a.gap_ms)
 lat = time_backend(ix, xq, a.k, L, beam, a.gap_ms)

@@ -42,6 +42,8 @@ def tag(D, m, p, dims, bk):
 
 
 def summary(cells, target=0.9):
+    """Print the best run per cell; return False if any cell has no runs."""
+    complete = True
     for c in cells:
         w, b = c.split(":")
         best, n = None, 0
@@ -54,6 +56,8 @@ def summary(cells, target=0.9):
                 best = (f.stem, r)
         print(f"{w:18s} {b:7s} {n:3d} runs | best meeting {target}: " +
               (f"hit {100 * best[1]['hit_rate']:.1f}% ret {best[1]['retention']:.3f} ({best[0]})" if best else "none"))
+        complete = complete and n > 0
+    return complete
 
 
 def main():

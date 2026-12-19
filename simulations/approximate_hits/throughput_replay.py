@@ -524,9 +524,10 @@ def main():
     if flag:
         Path(flag).touch()
         time.sleep(15)
-    for i in range(300):                                       # warm the page cache with real misses
+    n_warm = min(300, n)
+    for i in range(n_warm):                                    # warm the page cache with real misses
         jobs.put((-1, int(qids[i]), 10))
-    for i in range(300):
+    for i in range(n_warm):
         done.get(timeout=600)
     disk = DiskShare(pids=[] if a.backend in ("pgvector", "s3v", "lance") else [p.pid for p in procs],
                      container="pgv" if a.backend == "pgvector" else None)
