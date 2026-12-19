@@ -43,8 +43,7 @@
 namespace py = pybind11;
 using i64 = int64_t;
 
-static const int N_FEAT = 7;
-static const int N_BALLS = 3;
+static const int DEFAULT_BALLS = 3;
 static const double POOR_FIT = 10.0;
 static const double EPS = 1e-12;
 
@@ -85,18 +84,25 @@ public:
           space_(dim) {
         cap_ = std::max<size_t>(capacity, 1024);
         if (graph_on_) hnsw_.reset(new hnswlib::HierarchicalNSW<float>(&space_, cap_, M_, efc_, seed_));
-        mu_.assign(N_FEAT, 0.0);
-        sd_.assign(N_FEAT, 1.0);
-        coef_.assign(N_FEAT, 0.0);
+        set_n_balls(DEFAULT_BALLS);
     }
 
     // ---------------------------------------------------------------- model / settings
     void set_model(std::vector<double> mu, std::vector<double> sd, std::vector<double> coef, double b) {
-        if (mu.size() != N_FEAT || sd.size() != N_FEAT || coef.size() != N_FEAT)
-            throw std::invalid_argument("model needs 7 features");
+        if ((int)mu.size() != nfeat_ || (int)sd.size() != nfeat_ || (int)coef.size() != nfeat_)
+            throw std::invalid_argument("model needs 2 * n_balls + 1 features");
         mu_ = mu; sd_ = sd; coef_ = coef; b_ = b;
     }
     void set_shell_balls(int n) { shell_balls_ = n; }
+    // best-fitting balls whose offset and size are model features (default 3: 7 features); resets the model
+    void set_n_balls(int n) {
+        n_balls_ = std::max(n, 1);
+        nfeat_ = 2 * n_balls_ + 1;
+        ball_m_ = std::max(ball_m_, n_balls_);
+        mu_.assign(nfeat_, 0.0);
+        sd_.assign(nfeat_, 1.0);
+        coef_.assign(nfeat_, 0.0);
+    }
     void set_sample_rate(double p) { sample_p_ = p; }
     void set_scan_frac(double f) { scan_frac_ = f; scan_thr_ = f >= 1.0 ? 0xFFFFFFFFu : (uint32_t)(f * 4294967296.0); }
 
@@ -159,7 +165,7 @@ public:
     // mode 3: the nearest centers by a full scan (the same features as mode 2, exact); in mode 2, caches of at
     // most scan_below entries are scanned too (a scan is cheaper than the graph there, doc 9ai)
     void set_ball_mode(int mode, int m, int ef, int scan_below) {
-        ball_mode_ = mode; ball_m_ = std::max(m, N_BALLS); ball_ef_ = std::max(ef, ball_m_); ball_scan_below_ = scan_below;
+        ball_mode_ = mode; ball_m_ = std::max(m, n_balls_); ball_ef_ = std::max(ef, ball_m_); ball_scan_below_ = scan_below;
         if ((mode == 1 || mode == 2) && !cidx_) rebuild_center_index();
     }
     void set_threads(int n) { threads_ = std::max(1, n); }
@@ -526,7 +532,7 @@ public:
             py::gil_scoped_release nogil;
             // phase 1: decisions (stage 1); hnswlib's search list is global, so it is set once per phase
             if (ef1 > 0) hnsw_->setEf(std::max(ef1, k_));
-            if (cidx_ && ball_mode_ > 0) cidx_->setEf(std::max<size_t>(ball_ef_, std::max<size_t>(ball_m_, std::max(N_BALLS, shell_balls_))));
+            if (cidx_ && ball_mode_ > 0) cidx_->setEf(std::max<size_t>(ball_ef_, std::max<size_t>(ball_m_, std::max(n_balls_, shell_balls_))));
             parallel_for(n, threads_, [&](ssize_t i) { res[i] = lookup_ptr(base + i * d_, lam, ef1, 0, 1, true, true); });
             // phase 2: served points of the hits (stage 2); exact repeats keep the fast path's answer
             if (ef2 > 0 && serve_balls_ == 0) {
@@ -543,13 +549,13 @@ public:
         py::array_t<bool> hit(n), fast(n);
         py::array_t<double> score(n), nr(n);
         py::array_t<i64> near({(ssize_t)n, (ssize_t)k_});
-        py::array_t<double> feat({(ssize_t)n, (ssize_t)N_FEAT});
+        py::array_t<double> feat({(ssize_t)n, (ssize_t)nfeat_});
         auto H = hit.mutable_unchecked<1>(); auto S = score.mutable_unchecked<1>(); auto R = nr.mutable_unchecked<1>();
         auto N = near.mutable_unchecked<2>(); auto F = feat.mutable_unchecked<2>(); auto FA = fast.mutable_unchecked<1>();
         for (ssize_t i = 0; i < n; ++i) {
             H(i) = res[i].hit; S(i) = res[i].score; R(i) = res[i].nr; FA(i) = res[i].fast;
             for (int j = 0; j < k_; ++j) N(i, j) = j < (int)res[i].near.size() ? res[i].near[j] : -1;
-            for (int j = 0; j < N_FEAT; ++j) F(i, j) = res[i].features[j];
+            for (int j = 0; j < nfeat_; ++j) F(i, j) = res[i].features[j];
         }
         return py::make_tuple(hit, score, near, nr, feat, fast);
     }
@@ -757,7 +763,7 @@ private:
     LookupResult lookup_ptr(const float* x, double lam, int ef1, int ef2, int threads, bool ef_set = false,
                             bool full = false) {
         LookupResult r;
-        r.features.assign(N_FEAT, POOR_FIT);
+        r.features.assign(nfeat_, POOR_FIT);
         double t0 = now_s();
         int fe = (repeat_fast_ && n_cached_ >= (size_t)k_) ? fast_row(x) : -1;
         if (fe >= 0 && !full) {
@@ -848,11 +854,11 @@ private:
 
     LookupResult lookup_full(const float* x, double lam, int ef1, int ef2, int threads, bool ef_set) {
         LookupResult r;
-        r.features.assign(N_FEAT, POOR_FIT);
+        r.features.assign(nfeat_, POOR_FIT);
         double t0 = now_s();
         std::vector<std::pair<float, i64>> nn;
         if (n_cached_ < (size_t)k_) {        // fewer than k cached vectors: nothing can be served (scored as the simulator)
-            r.features[N_FEAT - 1] = 0.0;
+            r.features[nfeat_ - 1] = 0.0;
             r.score = model_score(r.features);
             return r;
         }
@@ -867,7 +873,7 @@ private:
         // balls
         size_t ne = ec_.size();
         std::vector<double> fit(ne), de(ne);
-        size_t nb = std::min<size_t>(N_BALLS, ne);
+        size_t nb = std::min<size_t>(n_balls_, ne);
         size_t ns = shell_balls_ > 0 ? std::min<size_t>(shell_balls_, ne) : 0;
         size_t sv = serve_balls_ > 0 ? std::min<size_t>(serve_balls_, ne) : 0;
         size_t top = std::max(std::max(nb, ns), sv);
@@ -950,7 +956,7 @@ private:
         r.intruders = cnt;
         // 11-26: the feature is the ESTIMATED number of intruders, count / p (a sample of rate p), so it does not move when the sampling
         // rate does; without a sample (p ~ 0) the number is unknown: a large value (pessimistic)
-        r.features[N_FEAT - 1] = std::log1p(sample_p_ > 1e-3 ? (double)cnt / (sample_p_ * scan_frac_) : 1e4);
+        r.features[nfeat_ - 1] = std::log1p(sample_p_ > 1e-3 ? (double)cnt / (sample_p_ * scan_frac_) : 1e4);
         double t3 = now_s();
         double sc = model_score(r.features);
         r.score = sc;
@@ -1099,7 +1105,7 @@ private:
 
     double model_score(const std::vector<double>& f) const {
         double sc = b_;
-        for (int j = 0; j < N_FEAT; ++j) sc += (f[j] - mu_[j]) / sd_[j] * coef_[j];
+        for (int j = 0; j < nfeat_; ++j) sc += (f[j] - mu_[j]) / sd_[j] * coef_[j];
         return sc;
     }
 
@@ -1188,6 +1194,7 @@ private:
     std::vector<std::vector<int>> eslot_;       // eball_ as vector slots (union serving)
 
     std::vector<std::vector<int>> eshell_;
+    int n_balls_ = DEFAULT_BALLS, nfeat_ = 2 * DEFAULT_BALLS + 1;
     double scan_frac_ = 1.0;          // fixed fraction of the shell samples scanned per lookup (--shell-scan-frac)
     uint32_t scan_thr_ = 0xFFFFFFFFu;
     double sample_p_ = 1.0;           // sampling rate of the shell sample (the intruder estimate is count / sample_p_)
@@ -1222,6 +1229,7 @@ PYBIND11_MODULE(_cachecore, m) {
         .def("set_shell_balls", &Core::set_shell_balls)
         .def("set_sample_rate", &Core::set_sample_rate)
         .def("set_scan_frac", &Core::set_scan_frac)
+        .def("set_n_balls", &Core::set_n_balls)
         .def("set_quantizer", &Core::set_quantizer)
         .def("set_ball_mode", &Core::set_ball_mode, py::arg("mode"), py::arg("m") = 64, py::arg("ef") = 64,
              py::arg("scan_below") = 0)

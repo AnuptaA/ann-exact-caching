@@ -623,6 +623,11 @@ class Sim:
                                maintain=not getattr(args, "no_maintain", False))
         self.cache.shell_scope = getattr(args, "shell_scope", "all")
         self.cache.shell_scan_frac = getattr(args, "shell_scan_frac", 1.0)
+        n_balls = getattr(args, "n_balls", N_BALLS)
+        if n_balls != N_BALLS:
+            if getattr(args, "cache_impl", "python") != "core":
+                raise SystemExit("--n-balls other than 3 needs --cache-impl core")
+            self.cache.core.set_n_balls(int(n_balls))
         rule, check = getattr(args, "delete_rule", "oracle"), getattr(args, "insert_check", "linear")
         if (rule != "oracle" or check != "linear") and getattr(args, "cache_impl", "python") != "core":
             raise SystemExit("--delete-rule and --insert-check other than the defaults need --cache-impl core")
@@ -734,6 +739,8 @@ class Sim:
         """lambda from the labeled queries of the last --cal-span queries since
         the last reset (weighted normal bound, fixed order)."""
         fz = getattr(self.a, "freeze_lambda_at", 0)
+        if fz < 0:
+            fz = self.a.warmup          # -1: no recalibration after the warm-up
         if fz and t > fz and getattr(self, "lam", None) is not None:
             return                      # 11-26 reference: lambda frozen from this request on (no recalibration)
         lo = max(t - self.a.cal_span, getattr(self, "win_start", 0))      # doc 9aw: after an alarm only newer labels
@@ -942,7 +949,7 @@ class Sim:
         return int(chosen)
 
     WARM_KEYS = ("budget", "seed", "warmup", "stream", "target", "delta", "k", "f", "R", "bits", "warm_split",
-                 "oracle_score", "backend_file", "backend_target", "shell_scope", "shell_balls", "max_ball_k", "shell_scan_frac",
+                 "oracle_score", "backend_file", "backend_target", "shell_scope", "shell_balls", "max_ball_k", "shell_scan_frac", "n_balls",
                  "start", "label", "audit_rate", "cal_span")
 
     def warm_key(self):
@@ -3041,7 +3048,7 @@ def make_parser():
                     help="11-27: per batch with inserts, time the real cache's search for affected entries (distance from every "
                          "inserted vector to every entry center, brute force; cost['updates'] probe_*). Timing only, no effect on results")
     ap.add_argument("--freeze-lambda-at", type=int, default=0,
-                    help="reference runs: stop recalibrating lambda after this request (0 = never)")
+                    help="reference runs: stop recalibrating lambda after this request (0 = never, -1 = after the warm-up)")
     ap.add_argument("--audit-target", type=int, default=30,
                     help="raise the audit rate to aim at this many audits per batch "
                          "(0 = fixed rate)")
@@ -3191,6 +3198,8 @@ def make_parser():
                          "of the 3 best-fitting balls; indexed = the same count as all through an IVF index (core, PQ shells)")
     ap.add_argument("--shell-scan-frac", type=float, default=1.0,
                     help="with --shell-scope all (core): scan a fixed random fraction of the shell samples per lookup, count scaled by 1/fraction")
+    ap.add_argument("--n-balls", type=int, default=3,
+                    help="core: best-fitting balls whose offset and size are model features (2 n + 1 features)")
     ap.add_argument("--shell-balls", type=int, default=3,
                     help="with --shell-scope balls: how many best-fitting balls' shells "
                          "the intruder count covers")

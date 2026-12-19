@@ -7,7 +7,7 @@ runs use (doc 9ah; the rules of stage1_tune.py, doc 9af, which tuned FAISS graph
               requests and the hit rate moves by <= 0.005, at every cutoff (the state's, or --lam when the
               state has none); the lowest passing search list
   stage 2     served points of the exact-hit requests: search list halved from 2048 while their mean
-              retention (overlap with DiskANN's top-10) stays within 0.003 of search list 2048's
+              retention (overlap with DiskANN's top-k) stays within 0.003 of search list 2048's
 Writes results/tuning_core/<workload>/b<budget>.json.
 
   PYTHONPATH=. .venv-core/bin/python simulations/approximate_hits/tune_core.py --workload tripclick-ip --budget 0.1
@@ -65,7 +65,7 @@ def main():
     w = get(a.workload)
     db, q, _, _ = load_prep(w.prep_dir)
     st = dict(np.load(a.state or w.state_dir / f"state_b{a.budget:g}.npz", allow_pickle=False))
-    ans = np.load(w.answers_file)[f"answer_{w.target}"][:, :10]
+    ans = np.load(w.answers_file)[f"answer_{w.target}"][:, :int(st["k"])]
     warm_all = np.asarray(np.load(w.prep_dir / "streams.npz")[w.stream][:int(st["warmup"])], dtype=np.int64)
     lams = [float(v) for v in a.lam.split(",")] if a.lam else [float(st["lam"])]
     if not all(np.isfinite(lams)):
