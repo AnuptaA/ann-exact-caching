@@ -28,12 +28,15 @@ HASH_ENTRY_BYTES = 16
 MODEL_FEATURES = 7
 
 
+HNSW_MAP_AND_LEVEL_BYTES = 36  # label map node (24 + bucket pointer 8) and the 4-byte level; keep equal to cachecore.cpp
+
+
 def hnsw_bytes_per_element(m):
     """Expected bytes per element of an hnswlib graph with parameter M, without the vector: level-0 link list (2M ids and a
-    count), the label, and the upper-level link lists (an element reaches level >= 1 with probability 1 / M, so on average
+    count), the label, the label map node and level (HNSW_MAP_AND_LEVEL_BYTES), and the upper-level link lists (an element reaches level >= 1 with probability 1 / M, so on average
     1 / (M - 1) upper levels of M ids and a count). For estimates before a graph exists; the core measures the real one."""
     m = max(int(m), 2)
-    return (2 * m * 4 + 4) + 8 + (m * 4 + 4) / (m - 1)
+    return (2 * m * 4 + 4) + 8 + HNSW_MAP_AND_LEVEL_BYTES + (m * 4 + 4) / (m - 1)
 
 
 class Accounting:

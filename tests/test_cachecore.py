@@ -472,3 +472,12 @@ def test_center_search_returns_entry_centers_nearest_first(world):
     found = core.center_search(q[cen[5]], 10, 64)
     assert len(found) > 0 and set(found) <= set(cen.tolist())
     assert found[0] == cen[5]
+
+
+def test_graph_bytes_include_label_map_and_levels(world):
+    from simulations.approximate_hits.accounting import HNSW_MAP_AND_LEVEL_BYTES, hnsw_bytes_per_element
+    rng, db, q, ents, model = world
+    core = _graph_core(db, q, ents, model, 16)
+    per_element = core.graph_bytes() / core.graph_elements()
+    assert per_element >= 2 * 16 * 4 + 4 + 8 + HNSW_MAP_AND_LEVEL_BYTES
+    assert abs(per_element - hnsw_bytes_per_element(16)) < 0.2 * per_element

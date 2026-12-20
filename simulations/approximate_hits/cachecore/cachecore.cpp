@@ -463,13 +463,15 @@ public:
         return (double)n_cached_ + (double)n_samp_eff_ * bits / 32.0;
     }
     size_t graph_elements() const { return hnsw_ ? hnsw_->getCurrentElementCount() : 0; }
-    // Bytes of an hnswlib graph without the vectors: per element the level-0 link list and the label, plus the upper-level
-    // link lists, measured from the index's own sizes. Elements marked deleted are not counted (a real cache compacts them).
+    // Bytes of an hnswlib graph without the vectors: per element the level-0 link list and the label, the label map node
+    // (key, value, next pointer, bucket pointer) and the level, plus the upper-level link lists, measured from the index's
+    // own sizes. Elements marked deleted are not counted (a real cache compacts them).
+    static constexpr double kMapAndLevelBytes = 36.0;
     static double graph_bytes_of(const hnswlib::HierarchicalNSW<float>* h, size_t deleted) {
         if (!h) return 0.0;
         size_t n = h->cur_element_count;
         if (n == 0) return 0.0;
-        double total = (double)n * (double)(h->size_links_level0_ + sizeof(hnswlib::labeltype));
+        double total = (double)n * ((double)(h->size_links_level0_ + sizeof(hnswlib::labeltype)) + kMapAndLevelBytes);
         for (size_t i = 0; i < n; ++i) total += (double)h->element_levels_[i] * (double)h->size_links_per_element_;
         return total * (double)(n > deleted ? n - deleted : 0) / (double)n;
     }
