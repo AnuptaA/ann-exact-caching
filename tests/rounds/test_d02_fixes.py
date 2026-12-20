@@ -19,8 +19,8 @@ def test_unique_rows_keeps_each_id_once():
 
 def test_d02_scripts_use_their_own_folders():
     for d in ("spacev", "triviaqa", "laion", "medrag"):
-        text = (ROOT / "scripts/rounds/d06-dry" / f"{d}.sh").read_text()
-        assert "/data/runs/dry6" in text and "runs/dry6" in text and "d01-dry" not in text
+        text = (ROOT / "scripts/rounds/d07-dry" / f"{d}.sh").read_text()
+        assert "/data/runs/dry7" in text and "runs/dry7" in text and "d01-dry" not in text
         assert not re.search(r"/data/runs/dry\b", text)
 
 
@@ -47,3 +47,33 @@ def test_first_occurrences_keeps_order():
     assert first_occurrences(np.array([5, 3, 5, 9, 3])).tolist() == [5, 3, 9]
     ids = np.array([1, 2, 3])
     assert first_occurrences(ids) is ids
+
+
+def _common(monkeypatch, dry, runs, **attrs):
+    sys.path.insert(0, str(ROOT / "scripts/rounds"))
+    import common
+    monkeypatch.setattr(common, "DRY", dry)
+    monkeypatch.setattr(common, "RUNS", Path(runs))
+    for name, value in attrs.items():
+        monkeypatch.setattr(common, name, value)
+    return common
+
+
+def test_dry_writes_never_use_real_result_folders(monkeypatch):
+    real = _common(monkeypatch, False, "/data/runs/final")
+    real_paths = (real.tuning_file("c", 0.01, "v"), real.state_file("c", 0.01, "v"))
+    dry = _common(monkeypatch, True, "/data/runs/dry7")
+    dry_paths = (dry.tuning_file("c", 0.01, "v"), dry.state_file("c", 0.01, "v"))
+    assert not set(real_paths) & set(dry_paths)
+    assert "tuning_core_dry7" in dry_paths[0] and "timing_v4_dry7" in dry_paths[1]
+    assert not any("_dry" in p for p in real_paths)
+
+
+def test_dry_tuning_input_falls_back_to_real_file(monkeypatch, tmp_path):
+    dry = _common(monkeypatch, True, "/data/runs/dry7", REPO=tmp_path, RES="res")
+    (tmp_path / "res/tuning_core/c").mkdir(parents=True)
+    (tmp_path / "res/tuning_core/c/b0.01.json").write_text("{}")
+    assert dry.tuning_input("c", 0.01) == "res/tuning_core/c/b0.01.json"
+    (tmp_path / "res/tuning_core_dry7/c").mkdir(parents=True)
+    (tmp_path / "res/tuning_core_dry7/c/b0.01.json").write_text("{}")
+    assert dry.tuning_input("c", 0.01) == "res/tuning_core_dry7/c/b0.01.json"

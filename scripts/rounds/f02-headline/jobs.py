@@ -48,7 +48,7 @@ def cells(dataset):
 
 def variant_for(dataset, cell, budget):
     """The accounting variant whose tuning file exists: only the decision budget is tuned."""
-    tuned = (common.REPO / common.tuning_file(cell, budget, DEEP.variant(dataset))).exists()
+    tuned = (common.REPO / common.tuning_input(cell, budget, DEEP.variant(dataset))).exists()
     return DEEP.variant(dataset) if tuned else None
 
 

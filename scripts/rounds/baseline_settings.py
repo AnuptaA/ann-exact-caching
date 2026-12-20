@@ -112,7 +112,7 @@ DRIFT = {"spacev-aker-0.6": "multishift", "triviaqa-ip-0.6": "shift", "rc-diffus
 
 
 def dry_tag():
-    return "_dry" if common.DRY else ""        # dry-run files never mix with the real ones
+    return common.dry_tag()
 
 
 def aker_tune_dir(k=10):

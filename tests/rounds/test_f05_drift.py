@@ -12,8 +12,8 @@ LAT = {d: run.lat_file(c, st) for d, (c, _, st) in run.DRIFT.items()}
 
 
 def setup(dataset, monkeypatch, tmp_path, aker=True):
-    fake_repo(tmp_path, monkeypatch, latency=[LAT[dataset]])
     monkeypatch.setattr(common, "RUNS", tmp_path / "runs")
+    fake_repo(tmp_path, monkeypatch, latency=[LAT[dataset]])
     cell, budget = run.cells(dataset)[0]
     stream = run.stream_of(cell)
     for mode in ("aker", "prox") if aker else ():

@@ -48,14 +48,31 @@ PARALLEL = {"spacev": 4, "triviaqa": 4, "laion": 4, "medrag": 6, "scale": 4}
 EF1_DESIGN = {"spacev": 64, "triviaqa": 64, "rc-diffusiondb": 256, "medrag-ip-100k": 16}
 
 
+def dry_tag() -> str:
+    """Suffix of every results folder a dry run writes, so it never mixes with real ones nor with other dry runs."""
+    if not DRY:
+        return ""
+    return f"_{RUNS.name}" if RUNS.name != "final" else "_dry"
+
+
 def tuning_file(cell, budget, variant=None):
+    """Where a tuning is written (dry: its own folder)."""
     tail = f"_{variant}" if variant else ""
-    return RES + f"/tuning_core/{cell}/b{budget:g}{tail}.json"
+    return RES + f"/tuning_core{dry_tag()}/{cell}/b{budget:g}{tail}.json"
+
+
+def tuning_input(cell, budget, variant=None):
+    """Where a tuning is read: a dry run prefers its own file and falls back to the real one."""
+    path = tuning_file(cell, budget, variant)
+    if DRY and not (REPO / path).exists():
+        tail = f"_{variant}" if variant else ""
+        return RES + f"/tuning_core/{cell}/b{budget:g}{tail}.json"
+    return path
 
 
 def state_file(cell, budget, variant=None):
     tail = f"_{variant}" if variant else ""
-    return f"{RES}/timing_v4/{cell}/state_b{budget:g}{tail}.npz"
+    return f"{RES}/timing_v4{dry_tag()}/{cell}/state_b{budget:g}{tail}.npz"
 
 
 def family(cell):
@@ -76,7 +93,7 @@ def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=Tru
             f"out={out}", f"core_threads={threads}", f"seed={seed}"]
     if labels:       # update cells run on the exact backend: online_sim refuses index labels with a changing database
         sets += [f"backend_file={RES}/backends/{cell}/diskann.npz", "backend_target=0.95"]
-    tuning = REPO / tuning_file(cell, budget, variant)
+    tuning = REPO / tuning_input(cell, budget, variant)
     if tuning.exists():
         ef1 = json.loads(tuning.read_text())["stage1"]["ef"]
     elif variant:
