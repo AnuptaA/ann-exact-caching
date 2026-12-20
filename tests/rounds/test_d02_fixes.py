@@ -19,8 +19,8 @@ def test_unique_rows_keeps_each_id_once():
 
 def test_d02_scripts_use_their_own_folders():
     for d in ("spacev", "triviaqa", "laion", "medrag"):
-        text = (ROOT / "scripts/rounds/d04-dry" / f"{d}.sh").read_text()
-        assert "/data/runs/dry4" in text and "runs/dry4" in text and "d01-dry" not in text
+        text = (ROOT / "scripts/rounds/d05-dry" / f"{d}.sh").read_text()
+        assert "/data/runs/dry5" in text and "runs/dry5" in text and "d01-dry" not in text
         assert not re.search(r"/data/runs/dry\b", text)
 
 
