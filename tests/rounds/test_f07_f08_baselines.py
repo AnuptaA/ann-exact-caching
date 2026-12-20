@@ -162,12 +162,24 @@ def test_byte_models_size_baselines_from_the_same_budget():
     n, d = 10_000_000, 100
     m = 0.01 * n * d * 1                        # SPACEV: int8, 100 bytes per vector
     slots = bs.aker_pool_slots(0.01, n, d, 1, 10)
-    per = (48 + 100) + (80 + 100 + 32) / 10
+    per = bs.aker_object_bytes(d) + bs.aker_entry_bytes(d, 10) / bs.AKER_OBJECTS_PER_ENTRY
     assert slots == int(m / per) and slots < 0.01 * n
     points = bs.qv_points(0.01, n, d, 1)
-    assert points % 4 == 0 and points * (100 + 4 + 256) <= m and points < slots
+    assert points % 4 == 0 and points * bs.qv_point_bytes(d) + bs.qv_fixed_bytes(d, 32) <= m and points < slots
     n, d = 1_000_000, 512                       # float32 cells
     assert bs.aker_pool_slots(0.01, n, d, 4, 10) < 0.01 * n
+
+
+def test_byte_models_count_the_audited_structures():
+    d = 100
+    # Aker: float32 vectors (shim), 56 byte slot, 32 byte map node; entry has query vector, filter vector, faiss graph and maps
+    assert bs.aker_object_bytes(d) == 56 + 32 + 4 * d
+    assert abs(bs.faiss_hnsw_bytes(4) - (12 + 4 * (8 + 4 / 3))) < 1e-9
+    assert bs.aker_entry_bytes(d, 10) == 80 + 80 + 32 + 56 + 400 + (400 + bs.faiss_hnsw_bytes(4) + 8 + 32)
+    # QVCache: aligned dim 104, float32 data and a graph row at degree aligned_dim, row header and tag maps
+    assert bs.qv_point_bytes(100) == 4 * 104 + 4 * 104 + 24 + 12
+    assert bs.qv_point_bytes(768) == 8 * 768 + 36
+    assert bs.qv_fixed_bytes(100, 32) == (32 * 100 + 100 + 64) * 4 + bs.QV_REGIONS_PLANNED * (bs.QV_REGION_BASE_BYTES + 64)
 
 
 def test_aker_series_names_round_trip():

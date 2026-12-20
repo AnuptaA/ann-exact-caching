@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 TOLERANCE = 0.10
 KB = 1024
-# the byte models of baseline_settings.py, repeated here so that the report reads without the repository's data
+# the nominal byte models m01 ran with (baseline_settings.py before the audit); the audited models replace them in the plan
 AKER_OBJECT, AKER_ENTRY, AKER_FILTER = 48, 80, 32
 QV_TAG, QV_R, QV_REGION = 4, 64, 16
 

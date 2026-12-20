@@ -40,12 +40,24 @@ QV_MINI = [2, 4]
 QV_P = [0.5, 0.9]                           # 0.9 is the paper's alpha
 QV_P_EXTRA = [(0.0, 0.1), (0.15, 0.1)]      # (D, p) at 2 mini-indexes, regions 16 x 8
 QV_PCA_RATES = [100, 1]                     # PCA sample checks at the final setting (1 in 100 and all of the 100K-vector file)
-# byte models (nominal sizes; main's recal/accounting.py): Aker per pooled object 48 + coord x d, per entry 80 + coord x d + 32
-# (representative, filter links, metadata); QVCache per point coord x d + 4 + 4 R (vector, tag, graph row), fixed PCA matrix
-# and mean (pca_dim x d x 4 + d x 4) and 16 bytes per region
-AKER_OBJECT_BYTES, AKER_ENTRY_BYTES, AKER_FILTER_BYTES = 48, 80, 32
-AKER_OBJECTS_PER_ENTRY = None               # pooled objects per entry; None = k (no sharing, the safe side for the byte budget)
-QV_TAG_BYTES, QV_GRAPH_R, QV_REGION_BYTES, QV_N_MINI = 4, 64, 16, 4
+# Byte models: logical bytes of the data structures each system allocates, the rule ReCal's recal accounting follows (payload, links,
+# ids, id maps and metadata; no mutexes, allocator headers or growth capacity). Sources: vendored Aker (third_party/aker) and the
+# QVCache artifact at 39731c6 (with DiskANN's in-memory index).
+# Aker (the shim sets vector_in_bytes = d x 4, so every vector is float32, also on SPACEV):
+#   pooled object: VectorSlot 56 (vptr, header 16, data ptr, 2 aux, state, distance) + pool map node 32 + 4 d payload
+#   entry: ANNSCacheEntry 80 + neighbors_list 8 k + lookup-table node 32 + query VectorSlot 56 + 4 d payload
+#          + filter: 4 d float32 vector, faiss HNSW (levels 4, offsets 8, links 4 (2 M + M / (M - 1))), IDMap id 8, reg_map node 32
+AKER_COORD_BYTES = 4
+AKER_SLOT_BYTES, AKER_MAP_NODE_BYTES, AKER_ENTRY_BYTES, AKER_NEIGHBOR_PTR_BYTES = 56, 32, 80, 8
+AKER_FILTER_M, AKER_FILTER_IDMAP_BYTES = 4, 8
+# pooled objects per entry in the pool at capacity: m01 saw 8.65 (SPACEV 0.6) and 5.28 (LAION); 5 never under-charges those cells
+AKER_OBJECTS_PER_ENTRY = 5.0
+# QVCache (the python binding is float only; create_memory_index passes aligned_dim as the graph degree R, not the R argument):
+#   per point: 4 a data (a = d rounded up to 8), 4 a graph row (max degree a) + 24 row header, tag maps 12
+#   fixed: PCA components, mean, min and max ((d P + d + 2 P) 4) and one record per visited region (theta map node, key, 4 thetas,
+#   insertion-order node: 272 + 2 P bytes), regions planned at QV_REGIONS_PLANNED (distinct regions are created lazily, not logged)
+QV_COORD_BYTES, QV_ROW_HEADER_BYTES, QV_TAG_MAP_BYTES = 4, 24, 12
+QV_REGION_BASE_BYTES, QV_REGIONS_PLANNED, QV_N_MINI = 272, 4096, 4
 # ----------------------------------------------------------------------------------------------------------------------------
 
 T0 = 0.9
@@ -186,22 +198,46 @@ def cell_geometry(cell):
     return n_db, d, 1 if cell.startswith("spacev") else 4
 
 
+def faiss_hnsw_bytes(m):
+    """Bytes per element of a faiss HNSW graph without the vector: levels, offsets, level-0 links (2 m) and the upper levels
+    (a node reaches level l with probability m^-l, m links each)."""
+    return 4 + 8 + 4 * (2 * m + m / (m - 1))
+
+
+def aker_object_bytes(d):
+    """One pooled neighbor: slot, pool map node and the float32 vector."""
+    return AKER_SLOT_BYTES + AKER_MAP_NODE_BYTES + AKER_COORD_BYTES * d
+
+
+def aker_entry_bytes(d, k=10):
+    """One cache entry: entry struct, neighbor pointer list, lookup node, query slot and vector, and its share of the filter."""
+    filt = (AKER_COORD_BYTES * d + faiss_hnsw_bytes(AKER_FILTER_M) + AKER_FILTER_IDMAP_BYTES + AKER_MAP_NODE_BYTES)
+    return (AKER_ENTRY_BYTES + AKER_NEIGHBOR_PTR_BYTES * k + AKER_MAP_NODE_BYTES + AKER_SLOT_BYTES
+            + AKER_COORD_BYTES * d + filt)
+
+
 def aker_pool_slots(budget, n_db, d, coord, k=10):
-    """Pool slots of Aker (and Proximity+) whose full cache, entries and filter included, costs M."""
-    share = AKER_OBJECTS_PER_ENTRY or k
-    per_object = AKER_OBJECT_BYTES + coord * d
-    per_entry = AKER_ENTRY_BYTES + coord * d + AKER_FILTER_BYTES
-    return max(1, int(budget * n_db * d * coord / (per_object + per_entry / share)))
+    """Pool slots of Aker (and Proximity+) whose full cache, entries and filter included, costs M (coord: bytes of the native
+    coordinate that M is made of)."""
+    per_slot = aker_object_bytes(d) + aker_entry_bytes(d, k) / AKER_OBJECTS_PER_ENTRY
+    return max(1, int(budget * n_db * d * coord / per_slot))
+
+
+def qv_point_bytes(d):
+    """One cached point: float32 vector, graph row at degree aligned_dim with its header, and the tag maps."""
+    a = -(-d // 8) * 8
+    return QV_COORD_BYTES * a + QV_COORD_BYTES * a + QV_ROW_HEADER_BYTES + QV_TAG_MAP_BYTES
+
+
+def qv_fixed_bytes(d, dims):
+    """PCA state plus the planned region records (the grid's largest PCA dimension, so no setting exceeds M)."""
+    return (dims * d + d + 2 * dims) * 4 + QV_REGIONS_PLANNED * (QV_REGION_BASE_BYTES + 2 * dims)
 
 
 def qv_points(budget, n_db, d, coord):
-    """QVCache cached points whose vectors, graphs and PCA state cost M (the largest PCA and region count of the grid, so that
-    no setting exceeds M); a multiple of the mini-index count."""
+    """QVCache cached points whose vectors, graphs and PCA state cost M; a multiple of the mini-index count."""
     dims = max(x[0] for x in QV_REGIONS)
-    regions = max(x[0] * x[1] for x in QV_REGIONS)
-    fixed = dims * d * 4 + d * 4 + regions * QV_REGION_BYTES
-    per_point = coord * d + QV_TAG_BYTES + 4 * QV_GRAPH_R
-    points = int((budget * n_db * d * coord - fixed) // per_point)
+    points = int((budget * n_db * d * coord - qv_fixed_bytes(d, dims)) // qv_point_bytes(d))
     return max(QV_N_MINI, points // QV_N_MINI * QV_N_MINI)
 
 
