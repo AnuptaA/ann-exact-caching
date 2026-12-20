@@ -21,6 +21,7 @@ hit on its own.
 """
 
 import copy
+import logging
 from typing import List, Optional
 
 import numpy as np
@@ -94,6 +95,8 @@ def _csr_by_key(keys: np.ndarray, values: np.ndarray, n_keys: int):
     ptr = np.zeros(n_keys + 1, dtype=np.int64)
     np.cumsum(np.bincount(keys, minlength=n_keys), out=ptr[1:])
     return ptr, values[order]
+
+logger = logging.getLogger(__name__)
 
 
 def _gather(ptr: np.ndarray, data: np.ndarray, keys: np.ndarray) -> np.ndarray:
@@ -183,7 +186,13 @@ class GreedyPopulator:
         self.n_cand = len(cand_vectors)
         self.n_score = len(score_topk)
 
-        sizes = np.array([len(c) for c in cand_vectors], dtype=np.int64)
+        unique = [np.unique(c) for c in cand_vectors]
+        repeated = [len(c) - len(u) for c, u in zip(cand_vectors, unique)]
+        if any(repeated):
+            logger.info(f"candidate lists with repeated ids: {sum(r > 0 for r in repeated)} "
+                        f"of {len(repeated)}, {sum(repeated)} repeated ids")
+        cand_vectors = unique
+        sizes =np.array([len(c) for c in cand_vectors], dtype=np.int64)
         self.cand_ptr = np.zeros(self.n_cand + 1, dtype=np.int64)
         np.cumsum(sizes, out=self.cand_ptr[1:])
         self.cand_v = np.concatenate(cand_vectors).astype(np.int64)
