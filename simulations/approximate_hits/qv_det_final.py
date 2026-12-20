@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Stage 2 of the deterministic QVCache tuning (qv_det_tune.py ran the grid on a prefix of the stream). Per cell: the 3 settings with the
 highest prefix hit rate among those with prefix retention >= 0.9 (none: the 2 highest-retention settings) run on the FULL stream once
-(runs are deterministic, so one run is the result: names full_<tag>); the setting with the best full-stream hit rate whose retention is
+(runs are deterministic, so one run is the result: names full_<tag>; each configuration is sized at the region count of its prefix
+run and re-run once at the full-stream count if that is larger, see qv_bytes.py); the setting with the best full-stream hit rate whose retention is
 >= 0.9 (none: the highest retention) is the cell's result -> final.json, with 'meets_target'.
 With --timed: then that setting runs once more with the cache-path time of every search recorded (names timed_<tag>.json, key 'timing';
 needs a quiet machine, run with few workers on pinned cores), the arm throughput_replay.py replays.
@@ -15,7 +16,8 @@ from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, str(Path(__file__).parent))
-from qv_sweep import RES, _run          # noqa: E402
+import qv_bytes                          # noqa: E402
+from qv_sweep import REPO, RES, _run     # noqa: E402
 
 TARGET = 0.9
 
@@ -25,9 +27,29 @@ def load(f):
 
 
 def extra_of(args, more=()):
+    sized = ["--capacity", str(args["capacity"]), "--regions-charged", str(args.get("regions_charged", 0))] if args.get("capacity") else []
     return ["--D", str(args["D"]), "--mini", str(args["mini"]), "--p", str(args["p"]), "--pca-dim", str(args["pca_dim"]),
             "--buckets", str(args["buckets"]), "--memory-L", str(args.get("memory_L", 128)),
-            "--strategy", args.get("strategy", "SEQUENTIAL_LRU_ADAPTIVE"), "--det", *more]
+            "--strategy", args.get("strategy", "SEQUENTIAL_LRU_ADAPTIVE"), "--det", *sized, *more]
+
+
+def end_regions(run):
+    """Active PCA regions at the end of a run (None: the run did not log them)."""
+    return (run.get("pca_regions") or {}).get("end")
+
+
+def sized_args(w, b, args, regions):
+    """args with the capacity that fits the byte budget at this configuration's PCA dimension and region count."""
+    cell = load(RES / w / f"b{b}" / "cell.json")
+    d = cell.get("dim") or int(__import__("numpy").load(cell["q"].replace("/ann", str(REPO)), mmap_mode="r").shape[1])
+    cap = qv_bytes.capacity(cell["budget_bytes"], d, cell["native_coord_bytes"], args["pca_dim"], regions)
+    return dict(args, capacity=cap, regions_charged=regions)
+
+
+def resize_plan(w, b, args, prefix_run):
+    """Full-stream job for one prefix candidate, sized at the region count of its prefix run."""
+    regions = end_regions(prefix_run) or qv_bytes.QV_REGIONS_ALLOWANCE
+    return sized_args(w, b, args, regions)
 
 
 def main():
@@ -52,10 +74,25 @@ def main():
             runs = [(f, load(f)) for f in sorted(runs_dir(w, b).glob(f"*{a.prefix}.json")) if not f.name.startswith(("full_", "timed_"))]
             ok = sorted([r for r in runs if r[1]["retention"] >= TARGET], key=lambda r: -r[1]["hit_rate"])[:a.top]
             cand = ok if ok else sorted(runs, key=lambda r: -r[1]["retention"])[:2]
-            plan[(w, b)] = [(f.stem[:len(f.stem) - len(a.prefix)], r["args"]) for f, r in cand]
+            plan[(w, b)] = [(f.stem[:len(f.stem) - len(a.prefix)], resize_plan(w, b, r["args"], r)) for f, r in cand]
         jobs = [(w, b, f"full_{tag}", extra_of(args)) for (w, b), cs in plan.items() for tag, args in cs]
         with ThreadPoolExecutor(a.workers) as ex:
             list(ex.map(lambda j: _run(*j), jobs))
+        # a run whose full-stream region count exceeds the charge is re-run once at the measured count
+        redo = []
+        for (w, b), cs in plan.items():
+            for i, (tag, args) in enumerate(cs):
+                f = runs_dir(w, b) / f"full_{tag}.json"
+                if not f.exists():
+                    continue
+                done = load(f)
+                n_end = end_regions(done)
+                if n_end is not None and n_end > done["args"].get("regions_charged", 0):
+                    f.rename(f.with_name(f"first_full_{tag}.json"))
+                    cs[i] = (tag, sized_args(w, b, args, n_end))
+                    redo.append((w, b, f"full_{tag}", extra_of(cs[i][1])))
+        with ThreadPoolExecutor(a.workers) as ex:
+            list(ex.map(lambda j: _run(*j), redo))
         missing = []
         for (w, b), cs in plan.items():
             best = None
@@ -72,7 +109,10 @@ def main():
                 key, tag, args, r = best
                 res = dict(workload=w, budget=b, setting=tag, hit_rate=[r["hit_rate"]], retention=[r["retention"]], hit_mean=r["hit_rate"],
                            retention_mean=r["retention"], meets_target_fresh=bool(r["retention"] >= TARGET), meets_target_in_selection=bool(key[0]),
-                           deterministic=True)
+                           deterministic=True, capacity=r["args"].get("capacity"),
+                           regions_charged=r["args"].get("regions_charged"), regions_measured=end_regions(r),
+                           regions_within_charge=end_regions(r) is not None
+                           and end_regions(r) <= r["args"].get("regions_charged", 0))
                 (RES / w / f"b{b}" / out_name).write_text(json.dumps(dict(res, target=TARGET), indent=1))
                 print(f"{w:18s} {b:6s} {tag:22s} hit {100 * r['hit_rate']:.1f}% retention {r['retention']:.3f} "
                       f"{'meets target' if res['meets_target_fresh'] else 'DOES NOT meet the target'}")

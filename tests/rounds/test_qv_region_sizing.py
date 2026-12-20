@@ -1,0 +1,68 @@
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "simulations" / "approximate_hits"))
+
+import qv_bytes  # noqa: E402
+import qv_det_final as fin  # noqa: E402
+
+BUDGET = 73_480_000
+D, COORD = 768, 4
+
+
+def test_capacity_fits_budget_at_measured_regions():
+    for dims, regions in ((16, 19877), (32, 59218)):
+        cap = qv_bytes.capacity(BUDGET, D, COORD, dims, regions)
+        used = cap * qv_bytes.point_bytes(D, COORD) + qv_bytes.fixed_bytes(D, dims, regions)
+        assert cap % qv_bytes.QV_N_MINI == 0 and used <= BUDGET
+        assert used + qv_bytes.QV_N_MINI * qv_bytes.point_bytes(D, COORD) > BUDGET
+    assert qv_bytes.capacity(BUDGET, D, COORD, 32, 59218) < qv_bytes.capacity(BUDGET, D, COORD, 16, 19877)
+
+
+def _setup(tmp_path, monkeypatch, end_regions):
+    cell_dir = tmp_path / "w" / "b0.001"
+    runs = cell_dir / "runs"
+    runs.mkdir(parents=True)
+    (cell_dir / "cell.json").write_text(json.dumps(dict(budget_bytes=BUDGET, native_coord_bytes=COORD, dim=D, budget=1000)))
+    args = dict(D=0.0, mini=2, p=0.5, pca_dim=16, buckets=8)
+    (runs / "D0_m2_p0.5_r16x8_q40000.json").write_text(json.dumps(
+        dict(args=args, retention=0.95, hit_rate=0.5, pca_regions={"end": 19877})))
+    calls = []
+
+    def fake_run(w, b, name, extra):
+        if (runs / f"{name}.json").exists():
+            return
+        calls.append((name, extra))
+        cap = int(extra[extra.index("--capacity") + 1])
+        charged = int(extra[extra.index("--regions-charged") + 1])
+        n_end = end_regions(len(calls))
+        (runs / f"{name}.json").write_text(json.dumps(dict(
+            args=dict(args, capacity=cap, regions_charged=charged), retention=0.95, hit_rate=0.4, pca_regions={"end": n_end})))
+
+    monkeypatch.setattr(fin, "RES", tmp_path)
+    monkeypatch.setattr(fin, "_run", fake_run)
+    monkeypatch.setattr(sys, "argv", ["qv_det_final.py", "w:0.001", "--workers", "1"])
+    return cell_dir, calls
+
+
+def test_final_stage_sizes_each_configuration_at_its_prefix_regions(tmp_path, monkeypatch):
+    cell_dir, calls = _setup(tmp_path, monkeypatch, lambda i: 19000)
+    fin.main()
+    assert len(calls) == 1
+    out = json.loads((cell_dir / "final.json").read_text())
+    assert out["regions_charged"] == 19877 and out["regions_within_charge"] is True
+    assert out["capacity"] == qv_bytes.capacity(BUDGET, D, COORD, 16, 19877)
+
+
+def test_final_stage_reruns_once_when_full_stream_regions_exceed_the_charge(tmp_path, monkeypatch):
+    cell_dir, calls = _setup(tmp_path, monkeypatch, lambda i: 30000)
+    fin.main()
+    assert len(calls) == 2
+    out = json.loads((cell_dir / "final.json").read_text())
+    assert out["regions_charged"] == 30000 and out["regions_within_charge"] is True
+    assert out["capacity"] == qv_bytes.capacity(BUDGET, D, COORD, 16, 30000)
+    assert (cell_dir / "runs" / "first_full_D0_m2_p0.5_r16x8.json").exists()
+    fin.main()
+    assert len(calls) == 2

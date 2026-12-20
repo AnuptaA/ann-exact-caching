@@ -26,6 +26,11 @@ import common
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "simulations" / "approximate_hits" / "aker_real"))
 import aker_series  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "simulations" / "approximate_hits"))
+import qv_bytes  # noqa: E402
+from qv_bytes import (QV_REGION_BASE_BYTES, QV_REGIONS_ALLOWANCE, QV_N_MINI, QV_ROW_HEADER_BYTES,  # noqa: E402,F401
+                      QV_STATE_COORD_BYTES, QV_TAG_MAP_BYTES)
+
 # ---- decisions (final_run_plan.md item on the baseline grids) -------------------------------------------------------------
 LABELS = "diskann"      # tuning labels: the cell's DiskANN answers (backend_target 0.95), as the headline's
 AKER_TOL = 0.01         # one selection floor for all baselines: retention >= T - 0.01 (0.89 at T = 0.9)
@@ -56,11 +61,11 @@ AKER_OBJECTS_PER_ENTRY = 5.0
 # degree R, not the R argument):
 #   per point: coord d vector, 4 a graph row (a = d rounded up to 8, max degree a) + 24 row header, tag maps 12
 #   fixed: PCA components, mean, min and max (float32, (d P + d + 2 P) 4) and one record per visited region (theta map node, key,
-#   4 thetas, insertion-order node: 272 + 2 P bytes). The region count depends on the data: sizing reserves QV_REGIONS_ALLOWANCE
-#   records; qv_real.py reports the real count (get_number_of_active_pca_regions) at the end of warm-up and of the stream with the
-#   bytes it implies, and flags a run whose count exceeds the allowance (then the cell is re-sized at the measured count).
-QV_ROW_HEADER_BYTES, QV_TAG_MAP_BYTES, QV_STATE_COORD_BYTES = 24, 12, 4
-QV_REGION_BASE_BYTES, QV_REGIONS_ALLOWANCE, QV_N_MINI = 272, 4096, 4
+#   4 thetas, insertion-order node: 272 + 2 P bytes; formulas in simulations/approximate_hits/qv_bytes.py). The region count depends
+#   on the stream and the (P, buckets) grid (MedRAG 0.1%: 19,877 regions at 16 x 8 and 59,218 at 32 x 16 after 40,000 requests), so:
+#   the prefix stage runs at the cell capacity (QV_REGIONS_ALLOWANCE records) and records the count (qv_real.py, pca_regions); the
+#   full-stream stage (qv_det_final.py) re-sizes each configuration at its own prefix count and re-runs it once at the full-stream
+#   count if that exceeds the charge; final.json reports regions charged and measured.
 # Robustness line: every baseline also runs at its pre-audit budget (nominal constants of the first sizing: Aker object 48 + c d, entry
 # 80 + c d + 32 shared by k objects; QVCache c d + 260 per point, 512 regions of 16 bytes) on these cells, at the audited run's tuned
 # settings, full stream, seed 0
@@ -233,26 +238,22 @@ def aker_pool_slots(budget, n_db, d, coord, k=10):
 
 
 def qv_point_bytes(d, coord):
-    """One cached point: vector at native precision, graph row at degree aligned_dim (4-byte links) with its header, tag maps."""
-    a = -(-d // 8) * 8
-    return coord * d + 4 * a + QV_ROW_HEADER_BYTES + QV_TAG_MAP_BYTES
+    return qv_bytes.point_bytes(d, coord)
 
 
 def qv_region_bytes(dims, regions):
-    """Records of the visited regions (theta map node, key, thetas, insertion-order node)."""
-    return regions * (QV_REGION_BASE_BYTES + 2 * dims)
+    return qv_bytes.region_bytes(dims, regions)
 
 
 def qv_fixed_bytes(d, dims, regions=QV_REGIONS_ALLOWANCE):
-    """PCA state plus the region records (the grid's largest PCA dimension, so no setting exceeds M)."""
-    return (dims * d + d + 2 * dims) * QV_STATE_COORD_BYTES + qv_region_bytes(dims, regions)
+    return qv_bytes.fixed_bytes(d, dims, regions)
 
 
 def qv_points(budget, n_db, d, coord, regions=QV_REGIONS_ALLOWANCE):
-    """QVCache cached points whose vectors, graphs and PCA state cost M; a multiple of the mini-index count."""
+    """Cell capacity for the prefix stage and the audit tables: QV_REGIONS_ALLOWANCE region records at the grid's largest PCA
+    dimension. The final stage re-sizes each configuration at its own measured region count (qv_det_final.py)."""
     dims = max(x[0] for x in QV_REGIONS)
-    points = int((budget * n_db * d * coord - qv_fixed_bytes(d, dims, regions)) // qv_point_bytes(d, coord))
-    return max(QV_N_MINI, points // QV_N_MINI * QV_N_MINI)
+    return qv_bytes.capacity(budget * n_db * d * coord, d, coord, dims, regions)
 
 
 def aker_pool_slots_old(budget, n_db, d, coord, k=10):
@@ -381,7 +382,7 @@ def qv_cell(cell, budget, k=10):
     rel = lambda path: f"/ann/{os.path.relpath(path, common.REPO)}" if Path(path).is_absolute() else f"/ann/{path}"
     cell_json = dict(workload=cell, budget_frac=budget, db=rel(db), q=rel(prep / "q.npy"), top=rel(top), stream="/out/stream.npy",
                      warmup=min(20000, len(stream) // 5), budget=capacity, k=k, n_db=n_db,
-                     budget_bytes=int(budget * n_db * d_dim * coord), native_coord_bytes=coord)
+                     budget_bytes=int(budget * n_db * d_dim * coord), native_coord_bytes=coord, dim=d_dim)
     (out / "cell.json").write_text(json.dumps(cell_json, indent=1))
     print(cell, budget, cell_json["budget"], "vectors,", len(stream), "requests, warm-up", cell_json["warmup"])
 

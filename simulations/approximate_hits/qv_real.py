@@ -76,6 +76,9 @@ def main():
     ap.add_argument("--insert-threads", type=int, default=4)
     ap.add_argument("--strategy", default="SEQUENTIAL_LRU_ADAPTIVE")
     ap.add_argument("--max-queries", type=int, default=0)
+    ap.add_argument("--capacity", type=int, default=0, help="cached points; 0: the cell's budget (qv_det_final.py sizes each "
+                    "configuration at its own region count)")
+    ap.add_argument("--regions-charged", type=int, default=0, help="region records the capacity was sized for (recorded only)")
     ap.add_argument("--settle-ms", type=float, default=0.0, help="wait after a miss so the async insert can finish")
     ap.add_argument("--det", action="store_true", help="deterministic: insert and theta updates synchronous and in order "
                     "(1 insert thread, no lazy theta updates, wait for the background work after every miss); needs the "
@@ -101,21 +104,22 @@ def main():
     base = Path(a.cell).with_name("base.bin" if not a.det else "base_pca100k.bin")
     if not base.exists():
         write_base(db, base, 50000 if not a.det else 100000)
+    capacity = a.capacity or int(cell["budget"])
     backend = AnswerBackend(db, q, top, stream, k)
     if a.mem_report:
         sys.path.insert(0, str(Path(__file__).parent))
         import mem_probe
         mem_probe.snapshot(a.mem_report, "before_cache")
     cache = qvc.QVCache(str(base), str(Path(a.out).with_suffix(".pca")), a.R, a.memory_L, 8, 8, 1.2, a.threads, a.threads, False,
-                        a.p, a.D, int(cell["budget"]), 2, bool(a.regional), a.pca_dim, a.buckets, 2 ** 63,
+                        a.p, a.D, capacity, 2, bool(a.regional), a.pca_dim, a.buckets, 2 ** 63,
                         a.insert_threads, not a.det, a.mini, False, 32, qvc.Metric.L2 if hasattr(qvc, "Metric") else None, backend) \
         if hasattr(qvc, "Metric") else qvc.QVCache(str(base), str(Path(a.out).with_suffix(".pca")), a.R, a.memory_L, 8, 8, 1.2,
-                                                    a.threads, a.threads, False, a.p, a.D, int(cell["budget"]), 2,
+                                                    a.threads, a.threads, False, a.p, a.D, capacity, 2,
                                                     bool(a.regional), a.pca_dim, a.buckets, 2 ** 63, a.insert_threads, not a.det,
                                                     a.mini, False, 32, backend=backend)
     if a.mem_report:
         mem_probe.snapshot(a.mem_report, "after_init", vectors=int(cache.get_number_of_vectors_in_memory_index()),
-                           capacity=int(cell["budget"]))
+                           capacity=capacity)
     try:
         cache.set_search_strategy(getattr(qvc.SearchStrategy, a.strategy))
     except Exception as e:                     # strategy names differ between versions

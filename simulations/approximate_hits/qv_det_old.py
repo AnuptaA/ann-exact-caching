@@ -18,7 +18,7 @@ def main():
     audited = RES / w / f"b{b}"
     fin = load(audited / "final.json")
     name = f"full_{fin['setting']}"
-    args = load(audited / "runs" / f"{name}.json")["args"]
+    args = {k: v for k, v in load(audited / "runs" / f"{name}.json")["args"].items() if k not in ("capacity", "regions_charged")}
     _run(w, f"{b}_oldbudget", name, extra_of(args))
     old_file = RES / w / f"b{b}_oldbudget" / "runs" / f"{name}.json"
     if not old_file.exists():

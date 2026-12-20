@@ -34,7 +34,8 @@ DRIFT = [("spacev-aker-0.6", "multishift"), ("triviaqa-ip-0.6", "shift"), ("rc-d
 def extra_of(args):
     return ["--D", str(args["D"]), "--mini", str(args["mini"]), "--p", str(args["p"]), "--pca-dim", str(args["pca_dim"]),
             "--buckets", str(args["buckets"]), "--memory-L", str(args.get("memory_L", 128)),
-            "--strategy", args.get("strategy", "SEQUENTIAL_LRU_ADAPTIVE"), "--det"]
+            "--strategy", args.get("strategy", "SEQUENTIAL_LRU_ADAPTIVE"), "--det"] + \
+           (["--capacity", str(args["capacity"])] if args.get("capacity") else [])
 
 
 def run_in(cell_dir, name, extra):
