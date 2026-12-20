@@ -106,9 +106,20 @@ def post(dataset, cell, budget, threads):
         rates = " ".join(map(str, bs.QV_PCA_RATES[:1] if common.DRY else bs.QV_PCA_RATES))
         steps.append((f"{cell}_b{budget:g}_pcacheck", f"{bs.qv_env(10, bs.QV_TUNE_CPUSET)} {SIM}/qv_det_pca.py {cell}:{budget:g} --rates {rates}",
                       str(d / "pca_check.json"), [str(d / "pca_check.json")]))
+    if (cell, budget) in bs.ROBUST:
+        steps += old_budget_steps(cell, budget)
     steps.append((f"{cell}_b{budget:g}_untuned", f"{SETTINGS} qv-untuned {cell} {budget:g} 10",
                   str(bs.qv_cell_dir(cell, budget) / "untuned.json"), [str(bs.qv_cell_dir(cell, budget) / "untuned.json")]))
     return steps
+
+
+def old_budget_steps(cell, budget):
+    """Robustness line: the tuned setting on the full stream at the pre-audit point count; old_budget.json next to final.json."""
+    d = bs.qv_cell_dir(cell, budget)
+    key = f"{cell}_b{budget:g}"
+    return [(f"{key}_oldcell", f"{SETTINGS} qv-cell-old {cell} {budget:g} 10", f"{d}_oldbudget/cell.json", []),
+            (f"{key}_oldbudget", f"{bs.qv_env(10, bs.QV_TIMED_CPUSET)} {SIM}/qv_det_old.py {cell}:{budget:g}",
+             str(d / "old_budget.json"), [str(d / "old_budget.json")])]
 
 
 def expected(dataset, cell, budget):
@@ -119,4 +130,6 @@ def expected(dataset, cell, budget):
     out.append(str(bs.qv_cell_dir(cell, budget) / "untuned.json"))
     if (cell, budget) in bs.DECISION:
         out.append(str(bs.qv_cell_dir(cell, budget) / "pca_check.json"))
+    if (cell, budget) in bs.ROBUST:
+        out.append(str(bs.qv_cell_dir(cell, budget) / "old_budget.json"))
     return out

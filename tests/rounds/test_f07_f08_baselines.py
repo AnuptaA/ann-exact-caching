@@ -162,24 +162,26 @@ def test_byte_models_size_baselines_from_the_same_budget():
     n, d = 10_000_000, 100
     m = 0.01 * n * d * 1                        # SPACEV: int8, 100 bytes per vector
     slots = bs.aker_pool_slots(0.01, n, d, 1, 10)
-    per = bs.aker_object_bytes(d) + bs.aker_entry_bytes(d, 10) / bs.AKER_OBJECTS_PER_ENTRY
+    per = bs.aker_object_bytes(d, 1) + bs.aker_entry_bytes(d, 1, 10) / bs.AKER_OBJECTS_PER_ENTRY
     assert slots == int(m / per) and slots < 0.01 * n
     points = bs.qv_points(0.01, n, d, 1)
-    assert points % 4 == 0 and points * bs.qv_point_bytes(d) + bs.qv_fixed_bytes(d, 32) <= m and points < slots
+    assert points % 4 == 0 and points * bs.qv_point_bytes(d, 1) + bs.qv_fixed_bytes(d, 32) <= m and points < slots
     n, d = 1_000_000, 512                       # float32 cells
     assert bs.aker_pool_slots(0.01, n, d, 4, 10) < 0.01 * n
 
 
 def test_byte_models_count_the_audited_structures():
     d = 100
-    # Aker: float32 vectors (shim), 56 byte slot, 32 byte map node; entry has query vector, filter vector, faiss graph and maps
-    assert bs.aker_object_bytes(d) == 56 + 32 + 4 * d
+    # vectors at native precision (int8 here), other structures at logical bytes
+    assert bs.aker_object_bytes(d, 1) == 56 + 32 + d
+    assert bs.aker_object_bytes(768, 4) == 56 + 32 + 4 * 768
     assert abs(bs.faiss_hnsw_bytes(4) - (12 + 4 * (8 + 4 / 3))) < 1e-9
-    assert bs.aker_entry_bytes(d, 10) == 80 + 80 + 32 + 56 + 400 + (400 + bs.faiss_hnsw_bytes(4) + 8 + 32)
-    # QVCache: aligned dim 104, float32 data and a graph row at degree aligned_dim, row header and tag maps
-    assert bs.qv_point_bytes(100) == 4 * 104 + 4 * 104 + 24 + 12
-    assert bs.qv_point_bytes(768) == 8 * 768 + 36
-    assert bs.qv_fixed_bytes(100, 32) == (32 * 100 + 100 + 64) * 4 + bs.QV_REGIONS_PLANNED * (bs.QV_REGION_BASE_BYTES + 64)
+    assert bs.aker_entry_bytes(d, 1, 10) == 80 + 80 + 32 + 56 + d + (d + bs.faiss_hnsw_bytes(4) + 8 + 32)
+    # QVCache: vector at native precision, graph row at degree aligned_dim (104, 4-byte links), row header and tag maps
+    assert bs.qv_point_bytes(100, 1) == 100 + 4 * 104 + 24 + 12
+    assert bs.qv_point_bytes(768, 4) == 4 * 768 + 4 * 768 + 36
+    assert bs.qv_fixed_bytes(100, 32) == (32 * 100 + 100 + 64) * 4 + bs.QV_REGIONS_ALLOWANCE * (bs.QV_REGION_BASE_BYTES + 64)
+    assert bs.qv_points(0.01, 10**7, 100, 1, regions=0) > bs.qv_points(0.01, 10**7, 100, 1)
 
 
 def test_aker_series_names_round_trip():
@@ -247,3 +249,18 @@ def test_aker_tune_stages(monkeypatch, tmp_path):
     assert len([r for r in pre if r[1] == "prox"]) == 2 and len(pre) == 4 + 13
     assert any("_al1.25" in r[1] for r in pre) and any("_fs64_fc32" in r[1] for r in pre)
     assert len(full) == 6 and all(f[1] in {r[1] for r in pre} for f in full)
+
+
+def test_old_budgets_reproduce_the_pre_audit_sizes():
+    n, d = 10_000_000, 100
+    assert abs(bs.aker_pool_slots_old(0.01, n, d, 1, 10) / n - 0.00591) < 2e-5
+    assert abs(bs.qv_points_old(0.01, n, d, 1) / n - 0.00277) < 2e-5
+    assert bs.aker_pool_slots_old(0.01, n, d, 1, 10) > bs.aker_pool_slots(0.01, n, d, 1, 10)
+
+
+def test_robustness_steps_only_on_the_robust_cells():
+    for rnd in ("f07-aker", "f07-qvcache"):
+        mod = load(rnd)
+        for cell, budget in [("spacev-aker-0.6", 0.01), ("spacev-aker-0.99", 0.01), ("rc-diffusiondb", 0.01), ("triviaqa-ip-0.6", 0.01)]:
+            names = [s[0] for s in mod.post("x", cell, budget, 1)]
+            assert any(n.endswith("oldbudget") for n in names) == ((cell, budget) in bs.ROBUST)

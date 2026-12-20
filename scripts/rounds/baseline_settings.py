@@ -40,24 +40,33 @@ QV_MINI = [2, 4]
 QV_P = [0.5, 0.9]                           # 0.9 is the paper's alpha
 QV_P_EXTRA = [(0.0, 0.1), (0.15, 0.1)]      # (D, p) at 2 mini-indexes, regions 16 x 8
 QV_PCA_RATES = [100, 1]                     # PCA sample checks at the final setting (1 in 100 and all of the 100K-vector file)
-# Byte models: logical bytes of the data structures each system allocates, the rule ReCal's recal accounting follows (payload, links,
-# ids, id maps and metadata; no mutexes, allocator headers or growth capacity). Sources: vendored Aker (third_party/aker) and the
-# QVCache artifact at 39731c6 (with DiskANN's in-memory index).
-# Aker (the shim sets vector_in_bytes = d x 4, so every vector is float32, also on SPACEV):
-#   pooled object: VectorSlot 56 (vptr, header 16, data ptr, 2 aux, state, distance) + pool map node 32 + 4 d payload
-#   entry: ANNSCacheEntry 80 + neighbors_list 8 k + lookup-table node 32 + query VectorSlot 56 + 4 d payload
-#          + filter: 4 d float32 vector, faiss HNSW (levels 4, offsets 8, links 4 (2 M + M / (M - 1))), IDMap id 8, reg_map node 32
-AKER_COORD_BYTES = 4
+# Byte models, the same rule for every system (ReCal's recal accounting included): every stored vector is charged at the data's
+# native precision (coord bytes per coordinate: int8 on SPACEV, float32 elsewhere), whatever the implementation stores; all other
+# structures are charged at their logical bytes (links, ids, id maps, slots, metadata; no mutexes, allocator headers or growth
+# capacity). Sources: vendored Aker (third_party/aker) and the QVCache artifact at 39731c6 (with DiskANN's in-memory index).
+# Aker (the shim stores float32, so its real memory is larger on SPACEV; not charged):
+#   pooled object: VectorSlot 56 (vptr, header 16, data ptr, 2 aux, state, distance) + pool map node 32 + coord d vector
+#   entry: ANNSCacheEntry 80 + neighbors_list 8 k + lookup-table node 32 + query VectorSlot 56 + coord d query vector
+#          + filter: coord d vector, faiss HNSW (levels 4, offsets 8, links 4 (2 M + M / (M - 1))), IDMap id 8, reg_map node 32
 AKER_SLOT_BYTES, AKER_MAP_NODE_BYTES, AKER_ENTRY_BYTES, AKER_NEIGHBOR_PTR_BYTES = 56, 32, 80, 8
 AKER_FILTER_M, AKER_FILTER_IDMAP_BYTES = 4, 8
 # pooled objects per entry in the pool at capacity: m01 saw 8.65 (SPACEV 0.6) and 5.28 (LAION); 5 never under-charges those cells
 AKER_OBJECTS_PER_ENTRY = 5.0
-# QVCache (the python binding is float only; create_memory_index passes aligned_dim as the graph degree R, not the R argument):
-#   per point: 4 a data (a = d rounded up to 8), 4 a graph row (max degree a) + 24 row header, tag maps 12
-#   fixed: PCA components, mean, min and max ((d P + d + 2 P) 4) and one record per visited region (theta map node, key, 4 thetas,
-#   insertion-order node: 272 + 2 P bytes), regions planned at QV_REGIONS_PLANNED (distinct regions are created lazily, not logged)
-QV_COORD_BYTES, QV_ROW_HEADER_BYTES, QV_TAG_MAP_BYTES = 4, 24, 12
-QV_REGION_BASE_BYTES, QV_REGIONS_PLANNED, QV_N_MINI = 272, 4096, 4
+# QVCache (the python binding is float only, charged at native precision; create_memory_index passes aligned_dim as the graph
+# degree R, not the R argument):
+#   per point: coord d vector, 4 a graph row (a = d rounded up to 8, max degree a) + 24 row header, tag maps 12
+#   fixed: PCA components, mean, min and max (float32, (d P + d + 2 P) 4) and one record per visited region (theta map node, key,
+#   4 thetas, insertion-order node: 272 + 2 P bytes). The region count depends on the data: sizing reserves QV_REGIONS_ALLOWANCE
+#   records; qv_real.py reports the real count (get_number_of_active_pca_regions) at the end of warm-up and of the stream with the
+#   bytes it implies, and flags a run whose count exceeds the allowance (then the cell is re-sized at the measured count).
+QV_ROW_HEADER_BYTES, QV_TAG_MAP_BYTES, QV_STATE_COORD_BYTES = 24, 12, 4
+QV_REGION_BASE_BYTES, QV_REGIONS_ALLOWANCE, QV_N_MINI = 272, 4096, 4
+# Robustness line: every baseline also runs at its pre-audit budget (nominal constants of the first sizing: Aker object 48 + c d, entry
+# 80 + c d + 32 shared by k objects; QVCache c d + 260 per point, 512 regions of 16 bytes) on these cells, at the audited run's tuned
+# settings, full stream, seed 0
+OLD_AKER_OBJECT, OLD_AKER_ENTRY, OLD_AKER_FILTER = 48, 80, 32
+OLD_QV_TAG, OLD_QV_GRAPH_R, OLD_QV_REGION = 4, 64, 16
+ROBUST = {("spacev-aker-0.6", 0.01), ("rc-diffusiondb", 0.01)}
 # ----------------------------------------------------------------------------------------------------------------------------
 
 T0 = 0.9
@@ -204,46 +213,69 @@ def faiss_hnsw_bytes(m):
     return 4 + 8 + 4 * (2 * m + m / (m - 1))
 
 
-def aker_object_bytes(d):
-    """One pooled neighbor: slot, pool map node and the float32 vector."""
-    return AKER_SLOT_BYTES + AKER_MAP_NODE_BYTES + AKER_COORD_BYTES * d
+def aker_object_bytes(d, coord):
+    """One pooled neighbor: slot, pool map node and the vector at native precision."""
+    return AKER_SLOT_BYTES + AKER_MAP_NODE_BYTES + coord * d
 
 
-def aker_entry_bytes(d, k=10):
+def aker_entry_bytes(d, coord, k=10):
     """One cache entry: entry struct, neighbor pointer list, lookup node, query slot and vector, and its share of the filter."""
-    filt = (AKER_COORD_BYTES * d + faiss_hnsw_bytes(AKER_FILTER_M) + AKER_FILTER_IDMAP_BYTES + AKER_MAP_NODE_BYTES)
+    filt = coord * d + faiss_hnsw_bytes(AKER_FILTER_M) + AKER_FILTER_IDMAP_BYTES + AKER_MAP_NODE_BYTES
     return (AKER_ENTRY_BYTES + AKER_NEIGHBOR_PTR_BYTES * k + AKER_MAP_NODE_BYTES + AKER_SLOT_BYTES
-            + AKER_COORD_BYTES * d + filt)
+            + coord * d + filt)
 
 
 def aker_pool_slots(budget, n_db, d, coord, k=10):
     """Pool slots of Aker (and Proximity+) whose full cache, entries and filter included, costs M (coord: bytes of the native
     coordinate that M is made of)."""
-    per_slot = aker_object_bytes(d) + aker_entry_bytes(d, k) / AKER_OBJECTS_PER_ENTRY
+    per_slot = aker_object_bytes(d, coord) + aker_entry_bytes(d, coord, k) / AKER_OBJECTS_PER_ENTRY
     return max(1, int(budget * n_db * d * coord / per_slot))
 
 
-def qv_point_bytes(d):
-    """One cached point: float32 vector, graph row at degree aligned_dim with its header, and the tag maps."""
+def qv_point_bytes(d, coord):
+    """One cached point: vector at native precision, graph row at degree aligned_dim (4-byte links) with its header, tag maps."""
     a = -(-d // 8) * 8
-    return QV_COORD_BYTES * a + QV_COORD_BYTES * a + QV_ROW_HEADER_BYTES + QV_TAG_MAP_BYTES
+    return coord * d + 4 * a + QV_ROW_HEADER_BYTES + QV_TAG_MAP_BYTES
 
 
-def qv_fixed_bytes(d, dims):
-    """PCA state plus the planned region records (the grid's largest PCA dimension, so no setting exceeds M)."""
-    return (dims * d + d + 2 * dims) * 4 + QV_REGIONS_PLANNED * (QV_REGION_BASE_BYTES + 2 * dims)
+def qv_region_bytes(dims, regions):
+    """Records of the visited regions (theta map node, key, thetas, insertion-order node)."""
+    return regions * (QV_REGION_BASE_BYTES + 2 * dims)
 
 
-def qv_points(budget, n_db, d, coord):
+def qv_fixed_bytes(d, dims, regions=QV_REGIONS_ALLOWANCE):
+    """PCA state plus the region records (the grid's largest PCA dimension, so no setting exceeds M)."""
+    return (dims * d + d + 2 * dims) * QV_STATE_COORD_BYTES + qv_region_bytes(dims, regions)
+
+
+def qv_points(budget, n_db, d, coord, regions=QV_REGIONS_ALLOWANCE):
     """QVCache cached points whose vectors, graphs and PCA state cost M; a multiple of the mini-index count."""
     dims = max(x[0] for x in QV_REGIONS)
-    points = int((budget * n_db * d * coord - qv_fixed_bytes(d, dims)) // qv_point_bytes(d))
+    points = int((budget * n_db * d * coord - qv_fixed_bytes(d, dims, regions)) // qv_point_bytes(d, coord))
     return max(QV_N_MINI, points // QV_N_MINI * QV_N_MINI)
 
 
-def pool_frac(cell, budget, k=10):
+def aker_pool_slots_old(budget, n_db, d, coord, k=10):
+    """Pool slots under the pre-audit byte model (robustness line)."""
+    per_object = OLD_AKER_OBJECT + coord * d
+    per_entry = OLD_AKER_ENTRY + coord * d + OLD_AKER_FILTER
+    return max(1, int(budget * n_db * d * coord / (per_object + per_entry / k)))
+
+
+def qv_points_old(budget, n_db, d, coord):
+    """QVCache points under the pre-audit byte model (robustness line)."""
+    dims = max(x[0] for x in QV_REGIONS)
+    regions = max(x[0] * x[1] for x in QV_REGIONS)
+    fixed = dims * d * 4 + d * 4 + regions * OLD_QV_REGION
+    per_point = coord * d + OLD_QV_TAG + 4 * OLD_QV_GRAPH_R
+    points = int((budget * n_db * d * coord - fixed) // per_point)
+    return max(QV_N_MINI, points // QV_N_MINI * QV_N_MINI)
+
+
+def pool_frac(cell, budget, k=10, old=False):
     n_db, d, coord = cell_geometry(cell)
-    return aker_pool_slots(budget, n_db, d, coord, k) / n_db
+    slots = aker_pool_slots_old if old else aker_pool_slots
+    return slots(budget, n_db, d, coord, k) / n_db
 
 
 def select_aker(cell, budget, T=T0, k=10):
@@ -283,7 +315,7 @@ def select_aker(cell, budget, T=T0, k=10):
     return out
 
 
-def timed_aker(mode, cell, budget, T, k, out, stream="trace"):
+def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False):
     """One timed run of Aker or Proximity+ at the tuned setting: the cache path timed, misses charged DiskANN's measured latency."""
     data = json.loads((common.REPO / tuned_path("aker", cell, budget, T, k)).read_text())
     tuned = data[mode]
@@ -301,8 +333,9 @@ def timed_aker(mode, cell, budget, T, k, out, stream="trace"):
     boost = f"{tp}/boost-install/lib:{tp}/faiss-install/lib64"
     sp = aker_series.parse(tuned["series"])
     filt = "".join(f" {k_}={v}" for k_, v in aker_series.env(tuned["series"]).items())
-    if data.get("pool_frac") is not None:
-        sets += [f"aker_real_pool_frac={data['pool_frac']}"]
+    frac = pool_frac(cell, budget, k, old=True) if old_budget else data.get("pool_frac")
+    if frac is not None:
+        sets += [f"aker_real_pool_frac={frac}"]
     if mode == "prox":
         sets += [f"aker_real_prox={tuned['x']}"]
         env = f"OMP_NUM_THREADS=1 LD_LIBRARY_PATH={tp}/aker_prox/build/lib:{boost}{filt}"
@@ -353,6 +386,22 @@ def qv_cell(cell, budget, k=10):
     print(cell, budget, cell_json["budget"], "vectors,", len(stream), "requests, warm-up", cell_json["warmup"])
 
 
+def qv_cell_old(cell, budget, k=10):
+    """Cell folder b<budget>_oldbudget: the audited cell's stream and labels at the pre-audit point count (robustness line)."""
+    import shutil
+    src = common.REPO / qv_cell_dir(cell, budget, k)
+    dst = src.with_name(src.name + "_oldbudget")
+    dst.mkdir(parents=True, exist_ok=True)
+    cfg = json.loads((src / "cell.json").read_text())
+    n_db, d, coord = cell_geometry(cell)
+    cfg["budget"] = qv_points_old(budget, n_db, d, coord)
+    for name in ("stream.npy", "top.npy"):
+        if (src / name).exists():
+            shutil.copyfile(src / name, dst / name)
+    (dst / "cell.json").write_text(json.dumps(cfg, indent=1))
+    print(cell, budget, "old budget", cfg["budget"], "points")
+
+
 def qv_untuned(cell, budget, k=10):
     os.environ.update(QV_DIR=str(QV_DIR), QV_RES=qv_res(k), QV_PCA_SAMPLE_RATE="10", QV_CPUSET=QV_TUNE_CPUSET)
     sys.path.insert(0, str(common.REPO / "simulations" / "approximate_hits"))
@@ -388,8 +437,12 @@ def main(argv):
         select_aker(a[0], float(a[1]), float(a[2]), int(a[3]))
     elif cmd == "timed-aker":
         return timed_aker(a[0], a[1], float(a[2]), float(a[3]), int(a[4]), a[5], a[6] if len(a) > 6 else "trace")
+    elif cmd == "timed-aker-old":
+        return timed_aker(a[0], a[1], float(a[2]), float(a[3]), int(a[4]), a[5], "trace", old_budget=True)
     elif cmd == "pool-frac":
         print(f"{pool_frac(a[0], float(a[1]), int(a[2])):.8f}")
+    elif cmd == "qv-cell-old":
+        qv_cell_old(a[0], float(a[1]), int(a[2]))
     elif cmd == "qv-cell":
         qv_cell(a[0], float(a[1]), int(a[2]))
     elif cmd == "qv-untuned":

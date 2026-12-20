@@ -123,6 +123,7 @@ def main():
     hits = np.zeros(len(stream), bool)
     ret = np.zeros(len(stream))
     dts = np.zeros(len(stream))
+    regions = {}
     fet = np.zeros(len(stream), np.int64)      # 11-27: backend vector fetches so far, after each request (--det: in request order)
     t0 = time.time()
     for i, r in enumerate(stream):
@@ -150,6 +151,8 @@ def main():
                 elif changed and time.time() - t_last > 0.002:
                     break
         fet[i] = backend.n_fetched
+        if i + 1 == int(cell["warmup"]):
+            regions["warmup_end"] = int(cache.get_number_of_active_pca_regions())
         if a.mem_report and i + 1 == int(cell["warmup"]):
             mem_probe.snapshot(a.mem_report, "warmup_end", vectors=int(cache.get_number_of_vectors_in_memory_index()))
         if i % 5000 == 0:
@@ -163,6 +166,9 @@ def main():
                retention=float(ret[served].sum() / max(served.sum(), 1)), seconds=time.time() - t0,
                vectors_in_cache=int(cache.get_number_of_vectors_in_memory_index()), backend_searches=backend.n_search,
                hit_rate_all=float(hits.mean()))
+    regions["end"] = int(cache.get_number_of_active_pca_regions())
+    res["pca_regions"] = regions
+    print("active PCA regions", regions, flush=True)
     fetched = np.diff(np.r_[0, fet])                 # per request (with --det the insert after a miss finishes before the next request)
     res["vectors_fetched_after_warmup"] = int(fetched[w:].sum())
     if a.timed:
