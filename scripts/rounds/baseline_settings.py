@@ -356,7 +356,7 @@ def qv_points_old(budget, n_db, d, coord):
 
 
 def aker_pool_slots_vec(budget, n_db, d, coord, k=10):
-    """Pool slots under the vector-only rule (jd's: one native vector per slot, no structure bytes; robustness line)."""
+    """Pool slots under the vector-only rule (the reference rule: one native vector per slot, no structure bytes; robustness line)."""
     return max(1, int(budget * n_db))
 
 

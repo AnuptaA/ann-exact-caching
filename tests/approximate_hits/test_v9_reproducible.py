@@ -1,4 +1,4 @@
-"""The default options reproduce v9: the current code on small worlds equals the result recorded from origin/jd (6004cbf),
+"""The default options reproduce v9: the current code on small worlds equals the result recorded from the v9 reference commit 6004cbf,
 and --preset v9 is the same configuration as the explicit options."""
 import json
 import sys

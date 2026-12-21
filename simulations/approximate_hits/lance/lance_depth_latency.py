@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """LanceDB single-client latency of the normal query and of deep queries at several limits R (backend timings for prep, Step 5c):
 the tuned setting of results/backends/<w>-lance/lance.json (nprobes P, refine_factor F); the normal query is limit 10 refine F,
-a deep query limit R refine max(1, ceil(10 F / R)) (lance_backend.deep_refine, jd's rule). Timed: every 50th request of the stream
+a deep query limit R refine max(1, ceil(10 F / R)) (lance_backend.deep_refine, the reference design's rule). Timed: every 50th request of the stream
 after the warm-up (as lance_backend.py latency), 10 ms gap, the index cache warmed on the warm-up's requests first. Per query also
 the object-store reads: LanceDB's I/O counters (io_stats_incremental of the table's dataset: read_iops / read_bytes) and, as a
 cross-check, the bytes the process read (/proc/self/io rchar, sockets included).

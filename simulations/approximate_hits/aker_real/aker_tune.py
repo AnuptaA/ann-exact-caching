@@ -9,7 +9,7 @@ Two modes, kept apart in the results (the reported point is the better one at re
          the authors' code hard-codes g = 1/4), alpha_T in {0.1, 0.25, 0.5} (alpha_L = 1.1, the paper's default), reserve 0
 For each series (prox; init x alpha_T) the knob (f or g) is run on a log grid, then two rounds of bisection (3 points each)
 between the largest value that meets the target and the next larger one that does not.
-Staged (AKER_PREFIX_REQ > 0, as jd's QVCache tuning): the grids, bisection and the stage-2 variants (alpha_L, filter ef) run on
+Staged (AKER_PREFIX_REQ > 0, as the reference QVCache tuning): the grids, bisection and the stage-2 variants (alpha_L, filter ef) run on
 a prefix of the stream (results in trace_b<b>_pre); the 3 best settings per mode (by prefix hit rate at retention >= target,
 none: the 2 highest retention) then run on the full stream (trace_b<b>).
 

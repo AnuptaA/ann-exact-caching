@@ -1,9 +1,9 @@
 """p10-ablations (Phase 4), all on the final preset, DiskANN labels, full streams, seed 0 (seed 1 too when RECAL_ABL_SEED1=1):
   ablations   six decision cells: mini cache on, damage budget off, no free-memory admission, no shell sample, entries of 20,
-              no recalibration (jd's ablate_v8 switches, analyze_ablations.py)
+              no recalibration (the reference design's ablate_v8 switches, analyze_ablations.py)
   constants   five constants at 1/2x and 2x on SPACEV 0.6, LAION and MedRAG (30 runs): batch, calibration window, centers probed,
               score balls, free-memory ball size
-  shell codes the cache's own n-bit shell codes (4, 8, 16 bits, f 0.85) against the PQ arm of p02-headline (jd's Table 8)
+  shell codes the cache's own n-bit shell codes (4, 8, 16 bits, f 0.85) against the PQ arm of p02-headline (the reference design's Table 8)
 The overhead table needs no runs: it reads the stage split and exchange times of the timed runs (r11/r12-style steps in Phase 1)
 and the update runs (Phase 5)."""
 import importlib.util

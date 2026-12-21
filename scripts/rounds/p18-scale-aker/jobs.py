@@ -1,5 +1,5 @@
 """p18-scale-aker: Aker and Proximity+ on the scaling prefixes (Phase 8): tuned per prefix and cache size at T = 0.9 with the same
-tuner and selection rule as p03-aker (exact top-500 labels, as jd's Fig. 23); no timed runs. Needs the preps of p16-scale-prep and
+tuner and selection rule as p03-aker (exact top-500 labels, as the reference design's Fig. 23); no timed runs. Needs the preps of p16-scale-prep and
 the Aker build of p03-aker (rebuilt here when missing). Tuned settings: baseline_settings.tuned_path("aker", cell, budget)."""
 import sys
 from pathlib import Path

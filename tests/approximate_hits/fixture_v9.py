@@ -1,6 +1,6 @@
 """Small synthetic worlds and a runner of the v9 configuration, for reproducibility tests.
 
-golden/v9_small.json holds the result of the code at origin/jd (6004cbf) on these worlds
+golden/v9_small.json holds the result of the code at the v9 reference commit 6004cbf on these worlds
 (python tests/approximate_hits/fixture_v9.py --write PATH, run in a checkout of that commit). The tests
 compare the current code at default options against it exactly."""
 import json
@@ -11,7 +11,7 @@ sys.path.append(str(Path(__file__).parent.parent.parent))
 
 import numpy as np
 
-# the v9 preset as explicit options (the same values as presets.V9; origin/jd has no --preset)
+# the v9 preset as explicit options (the same values as presets.V9; the reference commit has no --preset)
 V9_CLI = [
     "--method", "ogreedy", "--cache-impl", "core", "--k", "10", "--target", "0.9", "--delta", "0.05", "--label", "served",
     "--bits", "4", "--f", "0.85", "--batch", "500", "--cal-span", "2000", "--cal-labels", "serve", "--start", "fit",

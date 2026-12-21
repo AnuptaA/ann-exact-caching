@@ -1,5 +1,5 @@
 """p19-scale-qvcache: QVCache on the scaling prefixes (Phase 8): the p04-qvcache pipeline (tuning grid on a prefix of the stream,
-refinement, full stream) per prefix and cache size at T = 0.9; no timed runs and no untuned arm. Exact top-500 labels as jd's Fig. 23.
+refinement, full stream) per prefix and cache size at T = 0.9; no timed runs and no untuned arm. Exact top-500 labels as the reference design's Fig. 23.
 Needs Docker, the preps of p16-scale-prep and the QVCache build of p04-qvcache (rebuilt here when missing).
 Tuned settings: baseline_settings.tuned_path("qvcache", cell, budget)."""
 import importlib.util

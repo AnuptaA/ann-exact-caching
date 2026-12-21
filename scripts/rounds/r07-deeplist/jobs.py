@@ -1,6 +1,6 @@
 """r07-deeplist: hit rate against the length R of the deep list asked of the backend on every miss, final preset (logistic model),
 full streams, seed 0, DiskANN labels. R runs over 50, 100, 128, 200, 500 up to the cell's stored list depth. K'max follows
-jd's rule: 50 below R = 128, 100 from 128, 500 from 500. Replaces r04-deeplist and r04b-controls, which ran with the linear model."""
+the reference design's rule: 50 below R = 128, 100 from 128, 500 from 500. Replaces r04-deeplist and r04b-controls, which ran with the linear model."""
 import importlib.util
 import sys
 from pathlib import Path

@@ -1,7 +1,7 @@
 """r03-knobs: one option at a time against the r01/r02 choice (bytes accounting, native pool, data-graph M 16, intruder count over
 all shells; the reference runs are r02-shells' "all" runs). Full streams, seeds 0 and 1, the search list tuned in r01a.
 Static cells: model, min-neff, refit, calibration labels, exchange read cost. Update streams (spacev and triviaqa, shell
-inserts and deletes, gradual and burst; exact backend): delete rules and the insert check, with the oracle path as jd's reference."""
+inserts and deletes, gradual and burst; exact backend): delete rules and the insert check, with the oracle path as the reference."""
 import importlib.util
 import sys
 from pathlib import Path

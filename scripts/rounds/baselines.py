@@ -52,7 +52,7 @@ def aker_env(mode, frac, series=None):
 
 
 def eval_aker_command(mode, setting, prep, budget, delta, out, extra=()):
-    """The authors' library on its own (eval_aker_real.py), as jd's update runs: inserts and deletes reach it as they happen."""
+    """The authors' library on its own (eval_aker_real.py), as in the reference update runs: inserts and deletes reach it as they happen."""
     args = ["--prep", prep, "--budget", str(budget), "--delta", str(delta), "--out", out, *extra]
     series = setting.get("series", "prox" if mode == "prox" else "init_at0.25")
     sp = bs.aker_series.parse(series)

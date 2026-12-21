@@ -1,6 +1,6 @@
-"""p11-updates: data updates on the exact backend (as jd; an exception to the DiskANN labels, recorded in design_signoff.md).
+"""p11-updates: data updates on the exact backend (as the reference design; an exception to the DiskANN labels).
 SPACEV Zipf 0.6 and TriviaQA Zipf 0.6 at 1%, shell inserts and deletes (11% of the database), gradual and burst (burst at request
-40,000), seeds 0 and 1, full streams. Ours: the final rules (refill deletes, center-hnsw inserts, damage budget) and jd's variants
+40,000), seeds 0 and 1, full streams. Ours: the final rules (refill deletes, center-hnsw inserts, damage budget) and the reference design's variants
 frozen (lambda frozen at the change), none (recalibration only), hold (known change, zero risk), hold_debt. Baselines (post, one
 run each, the tuned setting): Aker, Aker with reserve 10, Proximity+ through the authors' library; QVCache has no update path.
 Hold applies to the burst only (a gradual change has no large batch to react to)."""

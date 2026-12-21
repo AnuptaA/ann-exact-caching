@@ -1,4 +1,4 @@
-"""r09-diskannpq: DiskANN's in-memory PQ codes as shell samples (a 4-byte id per sample, f 0.99, jd's PQ setting) on the final
+"""r09-diskannpq: DiskANN's in-memory PQ codes as shell samples (a 4-byte id per sample, f 0.99, the reference design's PQ setting) on the final
 preset at R = 100, K'max 50, DiskANN labels, full streams, seeds 0 and 1, six cells. The own-code arm at R = 100 is r07/r07b."""
 import importlib.util
 import sys

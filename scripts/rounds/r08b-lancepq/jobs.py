@@ -1,6 +1,6 @@
 """r08b-lancepq: shell sample codes on the LanceDB configuration: the cache's own 4-bit codes (f 0.85) against the PQ trained with
 LanceDB's IVF_PQ settings (r08a; a 4-byte id per sample, f 0.99, as for DiskANN's PQ). Final preset, R = 50 and 100 with
-K'max 50 (jd's rule for R < 128; the choice of R is open after r07), LanceDB's answers as labels, full streams, seed 0, six cells."""
+K'max 50 (the reference design's rule for R < 128; the choice of R is open after r07), LanceDB's answers as labels, full streams, seed 0, six cells."""
 import importlib.util
 import sys
 from pathlib import Path
