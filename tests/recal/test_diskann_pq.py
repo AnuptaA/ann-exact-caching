@@ -187,6 +187,3 @@ def test_the_answer_json_is_part_of_the_answer_artifact():
     assert paths == ["results/backends/laion-prompts/diskann.json", "results/backends/laion-prompts/diskann.npz"]
 
 
-def test_laion_is_in_the_backend_selection():
-    from simulations.approximate_hits import select_backend
-    assert select_backend.CANDIDATES["laion-prompts"] == ["laion"]

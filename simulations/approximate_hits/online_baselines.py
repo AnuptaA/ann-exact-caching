@@ -71,24 +71,6 @@ class Base:
         self.n_c = 0            # distinct cached vectors
         self.ev = D.get("events")
         self.ev_i = 0
-        self.live = D.get("live")       # live backend of a data-change run (misses and events go through it)
-        self.records = None
-        if getattr(args, "records", False):
-            from recal.records import Records
-            self.records = Records({"method": getattr(args, "method", "baseline"), "K": self.k,
-                                    "history_len": args.warmup})
-
-    def _record_batch(self, start, served, ret_x, answer, truth_x, keep) -> None:
-        """Per-request records of the scored requests; a miss admits k fetched vectors."""
-        from recal.records import MAIN, MISS
-        exact = answer if truth_x is None else truth_x
-        for j in np.flatnonzero(keep):
-            if served[j]:
-                self.records.add(start + j, self.k, MAIN, float(ret_x[j]))
-            else:
-                recall = float(np.isin(exact[j], answer[j]).mean())
-                self.records.add(start + j, self.k, MISS, recall, backend_kind=1,
-                                 backend_depth=self.k, rereads=self.k)
 
     def _acquire(self, ids):
         new = int((self.ref[ids] == 0).sum())
@@ -119,11 +101,6 @@ class Base:
         pres = self.D["present"]
         pres[ids[ins]] = True
         pres[ids[~ins]] = False
-        if self.live is not None:
-            if ins.any():
-                self.live.insert(ids[ins], np.asarray(self.D["db"][ids[ins]], dtype=np.float32))
-            if (~ins).any():
-                self.live.delete(ids[~ins])
         self.on_delete(ids[~ins])
         self.on_insert(ids[ins])
         n = j - self.ev_i
@@ -143,11 +120,7 @@ class Base:
             qb = self.stream[s:s + a.batch]
             # labels = the backend's answer; with an approximate backend the
             # exact top-k is also passed, to log retention against exact truth
-            if self.live is not None:
-                found, _ = self.live.search(np.asarray(self.D["q"][qb], dtype=np.float32), self.k, kind="miss")
-                truth = np.asarray(found, dtype=np.int64)
-            else:
-                truth = topk_present(self.D, qb, self.k, key="answer")
+            truth = topk_present(self.D, qb, self.k, key="answer")
             truth_x = None if self.D["truth"] is self.D["answer"] else \
                 topk_present(self.D, qb, self.k, key="truth")
             # oracle reference: share of each query's top-k cached
@@ -156,8 +129,6 @@ class Base:
             self.cost["topk"] += int((~served).sum())
             if s + len(qb) > a.warmup:
                 keep = np.arange(len(qb)) + s >= a.warmup
-                if self.records is not None:
-                    self._record_batch(s, served, ret_x, truth, truth_x, keep)
                 self.log.append({"t": s + len(qb), "n": int(keep.sum()),
                                  "served": int(served[keep].sum()),
                                  "served_retention_sum": float(ret[served & keep].sum()),
@@ -165,9 +136,14 @@ class Base:
                                      float(ret_x[served & keep].sum()),
                                  "ret_hist": np.bincount(counts[keep],
                                                          minlength=self.k + 1).tolist(),
-                                 "audited_served": 0, "lambda": None, "fetched": self.fetched,
+                                 "audited_served": 0, "lambda": None,
                                  "memory": self.n_cached(), "cached": self.n_cached(),
                                  "entries": self.n_entries(), "events": n_ev})
+                core = getattr(self, "core", None)
+                if core is not None and hasattr(core, "n_fetched"):
+                    # doc 9au: QVCache fetches each miss's answer vectors not cached yet from the backend (its paper,
+                    # 3.2); cumulative, for the throughput replay's re-reads
+                    self.log[-1].update(fetched=int(core.n_fetched()), samp_fetched=0, samp_new=0)
                 if "initial" in self.D:
                     aff = (~self.D["initial"][truth]).any(axis=1) & keep
                     self.log[-1].update(aff_n=int(aff.sum()), aff_served=int((aff & served).sum()),
@@ -442,16 +418,6 @@ class QVCache(Base):
         self.last_used[self.fill] = t
 
     def batch(self, qb, s, truth, truth_x=None):
-        """One rule set with QVCacheCore: lookup and insertion per request (a repeat inside a batch can hit).
-        `--qv-batch-insert` restores the old behaviour (lookups against the batch-start cache, the batch's
-        misses inserted at its end)."""
-        if getattr(self.a, "qv_batch_insert", False) or len(qb) <= 1:
-            return self._batch(qb, s, truth, truth_x)
-        parts = [self._batch(qb[i:i + 1], s + i, truth[i:i + 1], None if truth_x is None else truth_x[i:i + 1])
-                 for i in range(len(qb))]
-        return tuple(np.concatenate([p[j] for p in parts]) for j in range(3))
-
-    def _batch(self, qb, s, truth, truth_x=None):
         k, Q, a = self.k, self.D["q"], self.a
         n = len(qb)
         served = np.zeros(n, dtype=bool)
@@ -579,7 +545,8 @@ class AkerRealSim(Base):
             thr = args.aker_real_prox * float(np.median(((np.asarray(q[rows], np.float32) - nn) ** 2).sum(axis=1)))
             os.environ["AKER_GLOBAL_THRESH"] = repr(thr)
         self.delta = args.aker_real_delta
-        self.ak = _Aker(self.D["q"].shape[1], int(args.budget * len(self.D["db"])), self.k, self.delta, 0.35,
+        pool_frac = args.aker_real_pool_frac if args.aker_real_pool_frac is not None else args.budget
+        self.ak = _Aker(self.D["q"].shape[1], int(pool_frac * len(self.D["db"])), self.k, self.delta, 0.35,
                         args.aker_real_at, args.aker_real_al)
         self.timing = None
         if getattr(args, "timing_compose", None):

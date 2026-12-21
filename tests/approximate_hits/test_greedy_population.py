@@ -193,3 +193,14 @@ def test_clone_for_target_matches_fresh_instance():
     assert template.cache_size == 0
     assert not template.cached.any()
     assert np.array_equal(template.new_vectors, np.array([len(c) for c in cands]))
+
+
+def test_repeated_ids_in_a_candidate_are_cached_once():
+    k = 3
+    score_topk = np.array([[0, 1, 2], [2, 3, 4]])
+    cands = [np.array([0, 1, 1, 2, 2, 2]), np.array([2, 3, 4, 4])]
+    pop = GreedyPopulator(cands, score_topk, n_db=6, k=k, target=0.5)
+    while pop.step(max_size=6) is not None:
+        pass
+    assert pop.score.counts.max() <= k
+    assert pop.cache_size == int(pop.cached.sum())

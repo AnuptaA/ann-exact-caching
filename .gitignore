@@ -262,3 +262,26 @@ datasets/medrag/*
 # Virtual environments (from main)
 .venv*/
 datasets/laion/
+
+# recal
+.venv-pg
+# SIFT
+datasets/sift/*.fvecs
+datasets/sift/*.ivecs
+datasets/sift/*.bvecs
+datasets/sift/benchmark/
+datasets/sift/sift*
+# SIFT raw downloads (TEXMEX corpus)
+datasets/sift/raw_sift1m/
+datasets/sift/raw_siftsmall/
+simulations/radius_estimation/results_sift/
+simulations/radius_estimation/results_sift1m/
+simulations/sift/raw/
+simulations/sift/processed/
+# Aker (Oh et al., PVLDB 2026) workloads and SPACEV1B query files
+datasets/aker/
+simulations/approximate_hits/aker_real/aker_filter_ef.built
+simulations/approximate_hits/cachecore/_cachecore.srchash
+simulations/approximate_hits/aker_real/aker_filter_ef.*.built
+# Private notes and local state
+local/

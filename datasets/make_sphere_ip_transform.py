@@ -23,6 +23,7 @@ Writes (float32, 769-d):
 
 import os
 import json
+import argparse
 import logging
 from pathlib import Path
 
@@ -36,6 +37,9 @@ BLOCK = 500_000
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--zipf", nargs="+", default=["0.3", "0.6", "0.99"])
+    args = ap.parse_args()
     src = np.load(AKER / "sphere-10m-f32.npy", mmap_mode="r")
     n, d = src.shape
     sq = np.empty(n, dtype=np.float64)
@@ -60,7 +64,7 @@ def main():
     if not link.exists():
         link.symlink_to("sphere-ip-10m.npy")
     (AKER / "sphere-ip-10m.json").write_text(json.dumps(stats, indent=1))
-    for z in ("0.3", "0.6", "0.99"):
+    for z in args.zipf:
         q = np.load(AKER / f"triviaqa-dpr-sim-100k-{z}.npy")
         np.save(AKER / f"triviaqa-ip-sim-100k-{z}.npy",
                 np.concatenate([q, np.zeros((len(q), 1), dtype=np.float32)], axis=1))

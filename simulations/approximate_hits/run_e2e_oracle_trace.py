@@ -31,9 +31,9 @@ sys.path.append(str(Path(__file__).parent.parent.parent))
 
 import numpy as np
 
-from simulations.approximate_hits import run_e2e_oracle as base
+from simulations.approximate_hits import run_e2e_oracle_sift as base
 from simulations.approximate_hits.greedy_population import GreedyPopulator
-from simulations.approximate_hits.run_e2e_oracle import (
+from simulations.approximate_hits.run_e2e_oracle_sift import (
     DEFAULT_K_VALUES, DEFAULT_TARGETS, exact_topk_blocked, plot_results, _print_target,
 )
 
@@ -69,21 +69,23 @@ WORKLOADS = {
        for s in ("0.3", "0.6", "0.99")},
     "spacev-real": {"base": "spacev-10m.npy",
                     "trace": ["spacev1b/query_log.bin", "spacev1b/query.bin"]},
-    # TripClick health search log (100k consecutive searches from 2018-01-01) over its 1.52M
-    # MEDLINE documents, MedCPT encoders, inner product -> Euclidean (769-d); built by
-    # datasets/tripclick/build_workload.py (context doc 9x; data must not be shared)
+    # TripClick health search log over its MEDLINE documents, MedCPT encoders, inner product -> Euclidean; built by
+    # datasets/tripclick/build_workload.py (data must not be shared)
     "tripclick-ip": {"base": "tripclick-ip-docs.npy",
                      "trace": ["tripclick-ip-requests-2018-01-01.npy"]},
-    # MedRAG-Zipf (Proximity): 100K Zipf-0.8 draws of the 500 PubMedQA questions, every occurrence
-    # reworded by Claude Haiku 5.5, over MedRAG's PubMed (NCBI MedCPT embeddings), inner product ->
-    # Euclidean (769-d); datasets/medrag/build_workload.py
-    "medrag-ip": {"base": "medrag-ip-docs.npy", "trace": ["medrag-ip_100k-requests.npy"]},
-    # LAION-prompts: 100k DiffusionDB prompt submissions (CLIP ViT-B/32 text, shuffled once) over the 9.6M-image
-    # LAION-10M corpus (CLIP image embeddings, unit norm, 512-d, inner product = cosine = Euclidean ranking);
-    # scripts/laion_data.py builds the float32 corpus and links the request file here
-    "laion-prompts": {"base": "laion-ip-docs.npy", "trace": ["laion-requests.npy"]},
-    # the 10K stream (rewordings by another model) is kept under its own name and is not in the experiment matrix
-    "medrag-10k-ip": {"base": "medrag-ip-docs.npy", "trace": ["medrag-10k-ip-requests.npy"]},
+    # MedRAG-Zipf (Proximity): 10k Zipf-0.8 draws of the 500 PubMedQA questions, every occurrence
+    # reworded by a local LLM, over MedRAG's PubMed (NCBI MedCPT embeddings), inner product ->
+    # Euclidean (769-d); datasets/medrag/build_workload.py (context doc 9y)
+    "medrag-ip": {"base": "medrag-ip-docs.npy", "trace": ["medrag-ip-requests.npy"]},
+    # 11-23: the same documents, 100,000 requests (datasets/medrag with MEDRAG_TAG=_100k)
+    "medrag-ip-100k": {"base": "medrag-ip-docs.npy", "trace": ["medrag-ip_100k-requests.npy"]},
+    # candidate replacements for TripClick: real query sets, shuffled once, no Zipf / rewording;
+    # datasets/realcand/build_candidates.py
+    "rc-diffusiondb": {"base": "rc-laion-10m.npy", "trace": ["rc-diffusiondb-requests.npy"]},
+    "rc-wildchat": {"base": "sphere-ip-10m.npy", "trace": ["rc-wildchat-requests.npy"]},
+    "rc-nq": {"base": "sphere-ip-10m.npy", "trace": ["rc-nq-requests.npy"]},
+    "rc-t2i": {"base": "rc-t2i-ip-10m.npy", "trace": ["rc-t2i-requests.npy"]},
+    "rc-msmarco": {"base": "rc-msmarco-ip-9m.npy", "trace": ["rc-msmarco-requests.npy"]},
 }
 
 #-------------------------------------------------------------------------------
@@ -103,13 +105,10 @@ def load_base(name: str) -> np.ndarray:
     """Database vectors: int8 kept as is; floating data as float32. For
     floating data a float32 copy next to the file (<stem>-f32.npy, e.g.
     SPHERE: float64 on disk) is memory-mapped instead, so parallel processes
-    share one copy. A float32 file is memory-mapped directly for the same
-    reason (sphere-ip-10m.npy)."""
+    share one copy."""
     path = AKER / WORKLOADS[name]["base"]
     f32 = path.with_name(path.stem + "-f32.npy")
     arr = np.load(path, mmap_mode="r")
-    if arr.dtype == np.float32:
-        return arr
     if not np.issubdtype(arr.dtype, np.integer) and f32.exists():
         return np.load(f32, mmap_mode="r")
     if np.issubdtype(arr.dtype, np.integer):

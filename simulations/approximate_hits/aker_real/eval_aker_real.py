@@ -5,7 +5,7 @@ Run the REAL Aker (github.com/sjoon-oh/aker, libaker.so built unmodified, via
 aker_shim.cc) on our workloads. Run with .venv-ann and the LD_LIBRARY_PATH
 printed by build.sh.
 
-Request loop, as in the Aker authors' driver: for each request of the trace,
+Request loop, as in the authors' integration: for each request of the trace,
 look the query up in Aker; on an exact or approximate hit the answer is the
 first k cached neighbors (an approximate hit also links the query to its
 representative); on a miss the backend answers, and the answer is inserted.
@@ -30,12 +30,12 @@ Budget: pool_size = budget x database size vector slots (Aker counts raw
 neighbor vectors; reserve neighbors (top_delta) occupy slots too).
 """
 
+import os
 import sys
 import json
 import time
 import ctypes
 import argparse
-import os
 import logging
 from pathlib import Path
 
@@ -49,17 +49,7 @@ logger = logging.getLogger(__name__)
 HERE = Path(__file__).parent
 RES = Path("simulations/approximate_hits/results")
 AKER = Path("datasets/aker")
-# the vendored source the bootstrap builds from; AKER_CONFIG_PATH (Aker's own variable) overrides it
-CONFIG = Path(os.environ.get("AKER_CONFIG_PATH", HERE.parents[2] / "third_party/aker/bootstrap/aker-standard.ini"))
-
-
-def config_record(path: Path = CONFIG) -> dict:
-    """The INI the shim imports, for every result. The shim overrides every value but dropout."""
-    import configparser
-    parser = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
-    found = parser.read(path)
-    dropout = parser.getfloat("tuning", "dropout", fallback=None) if found else None
-    return {"path": str(Path(path).resolve()), "dropout": dropout}
+CONFIG = Path(os.environ.get("TP", Path.home() / "third_party")) / "aker" / "bootstrap" / "aker-standard.ini"
 
 #-------------------------------------------------------------------------------
 
@@ -69,15 +59,17 @@ class Aker:
 
     def __init__(self, dim, pool, topk, delta, risk, a_tighten, a_loosen):
         import os
-        self.config = config_record()
         # Proximity mode: a separate build (libakershim_prox.so, see build.sh); its library dir must
         # come first in LD_LIBRARY_PATH, checked here because the other one would load silently
-        name = "libakershim_prox.so" if os.environ.get("AKER_GLOBAL_THRESH") else "libakershim.so"
+        name = "libakershim_prox.so" if os.environ.get("AKER_GLOBAL_THRESH") else os.environ.get("AKER_SHIM", "libakershim.so")
+        if name == "libakershim_init.so":            # audit build (build_init.sh): initial threshold min_distance * AKER_INIT_FRAC
+            first = os.environ.get("LD_LIBRARY_PATH", "").split(":")[0]
+            if not first.endswith("aker_init/build/lib"):
+                raise SystemExit("init-fraction build: put ~/third_party/aker_init/build/lib first in LD_LIBRARY_PATH")
         if name == "libakershim_prox.so":
             first = os.environ.get("LD_LIBRARY_PATH", "").split(":")[0]
-            if not first.endswith("_prox/build/lib"):
-                raise SystemExit("Proximity mode: put the Proximity build's lib directory "
-                                 "(<third_party>/aker_vendored_prox/build/lib) first in LD_LIBRARY_PATH")
+            if not first.endswith("aker_prox/build/lib"):
+                raise SystemExit("Proximity mode: put ~/third_party/aker_prox/build/lib first in LD_LIBRARY_PATH")
         lib = ctypes.CDLL(str(HERE / name))
         P = ctypes.c_void_p
         lib.shim_create.restype = P
@@ -98,24 +90,8 @@ class Aker:
         lib.shim_status.argtypes = [P]
         lib.shim_destroy.argtypes = [P]
         self.lib, self.dim, self.topk, self.delta = lib, dim, topk, delta
-        try:
-            from recal.measure import aker_check
-        except ImportError:
-            aker_check = None
-        if aker_check is not None:
-            with aker_check.CaptureStderr() as cap:
-                self.h = lib.shim_create(dim, pool, topk, delta, risk, a_tighten, a_loosen,
-                                         str(CONFIG).encode())
-            allow = os.environ.get("AKER_ALLOW_UNVERIFIED_FILTER") == "1"
-            held = aker_check.verify_filter(cap.text, {"faiss_M": int(os.environ.get("AKER_FILTER_M", 4)),
-                                                       "efConstruction": int(os.environ.get("AKER_FILTER_EFC", 8)),
-                                                       "efSearch": int(os.environ.get("AKER_FILTER_EFS", 16))}, allow)
-            if held is None:
-                logger.warning("filter parameters not verified (--allow-unverified-filter)")
-            else:
-                logger.info(f"Aker query filter: {held}")
-        else:
-            self.h = lib.shim_create(dim, pool, topk, delta, risk, a_tighten, a_loosen, str(CONFIG).encode())
+        self.h = lib.shim_create(dim, pool, topk, delta, risk, a_tighten, a_loosen,
+                                 str(CONFIG).encode())
         if not self.h:
             raise SystemExit("shim_create failed")
         self.ids = np.zeros(topk, dtype=np.int64)
@@ -178,7 +154,6 @@ class World:
     def __init__(self, args, prep, top):
         from simulations.approximate_hits.online_sim import approximate_rows, measured_recall
         self.present, self.ev = None, None
-        self.live, self.q = None, None      # live backend (data-change runs) and the request vectors
         kind = args.data_change
         if kind != "none":
             topU = np.load(prep / "topU1000.npy")
@@ -211,11 +186,6 @@ class World:
             if kind != "none":
                 raise SystemExit("real-index backends support a fixed database only")
             z = np.load(args.backend_file)
-            try:
-                from recal.measure.jobs_util import register_backend_file
-                register_backend_file(args.backend_file, args.backend_target)
-            except ImportError:
-                pass
             self.answer_rows = z[f"answer_{args.backend_target}"]
             if self.answer_rows.shape[1] < args.k + args.delta:
                 raise SystemExit("answer rows shallower than k + delta")
@@ -244,10 +214,6 @@ class World:
         return self._first(self.truth_rows, qi, n)
 
     def answer(self, qi, n):
-        """The backend's answer: a live search when the run has a live backend, else the precomputed rows."""
-        if self.live is not None:
-            ids, _ = self.live.search(np.asarray(self.q[qi], dtype=np.float32), n, kind="miss")
-            return np.asarray(ids, dtype=np.int64)
         return self._first(self.answer_rows, qi, n)
 
     def events(self, i):
@@ -265,69 +231,11 @@ class World:
         return ids[ins], ids[~ins]
 
 
-def require_live_or_flag(args) -> None:
-    if not args.pg_dsn and not args.precomputed_answers:
-        raise SystemExit("a data-change run needs --pg-dsn (the live backend of this job) or, for tests only, "
-                         "--precomputed-answers")
-
-
-def make_live(args, db, world):
-    """The live pgvector backend of this job (its own database clone); only miss answers and data-change
-    events go through it."""
-    from pathlib import Path as P
-    dsn = P(args.pg_dsn[1:]).read_text().strip() if args.pg_dsn.startswith("@") else args.pg_dsn
-    import psycopg
-    from harness.backend.pgvector import with_keepalives
-    from harness.backend.pgvector_live import LivePgvectorBackend
-    return LivePgvectorBackend(psycopg.connect(with_keepalives(dsn)), db.shape[1], int(world.present.sum()))
-
-
-def pool_size(args, db) -> int:
-    """Pool slots without calibration: --pool-capacity, --budget x N, or with --equal-bytes the worst case
-    (k distinct vectors per entry); the calibrated rule is choose_pool."""
-    if args.pool_capacity:
-        return int(args.pool_capacity)
-    if not args.equal_bytes:
-        return int(args.budget * len(db))
-    from recal import accounting
-    M = accounting.budget_bytes(len(db), db.shape[1], args.budget, args.coord_bytes)
-    pool = accounting.aker_pool_for_budget(M, db.shape[1], args.k + args.delta, args.coord_bytes)
-    return max(1, int(pool * args.pool_scale))
-
-
-def choose_pool(args, db, q, world, stream) -> tuple[int, dict]:
-    """The pool capacity (neighbor objects). With --equal-bytes it is calibrated on the history: the pooled
-    objects per entry the library ends with set the capacity at which a full cache costs M."""
-    if args.pool_capacity or not args.equal_bytes:
-        return pool_size(args, db), {"source": "given" if args.pool_capacity else "budget_fraction"}
-    from recal import accounting
-    d, k, delta = db.shape[1], args.k, args.delta
-    M = accounting.budget_bytes(len(db), d, args.budget, args.coord_bytes)
-
-    def measure_ratio(capacity):
-        ak = Aker(q.shape[1], capacity, k, delta, args.risk, args.alpha_tighten, args.alpha_loosen)
-        for i in range(args.warmup):
-            qi = int(stream[i])
-            kind, _, _, _ = ak.lookup(qi + 1, q[qi])
-            if kind in (0, 3):
-                nid = world.answer(qi, k + delta)
-                ak.insert(qi + 1, q[qi], nid + 1, np.ascontiguousarray(db[nid], dtype=np.float32))
-        used = accounting.aker_bytes_from_status(ak.status(), d, args.coord_bytes)
-        parsed = accounting.parse_aker_status(ak.status())
-        ak.close()
-        return used["pool_vectors"] / max(parsed["physical_entries"], 1)
-
-    start = accounting.aker_pool_for_budget(M, d, k + delta, args.coord_bytes)
-    capacity, info = accounting.calibrate_capacity(M, d, args.coord_bytes, measure_ratio, start)
-    info["source"] = "calibrated_on_history"
-    return max(1, int(capacity * args.pool_scale)), info
-
-
-def run_quality(args, db, q, world, stream, records=None):
+def run_quality(args, db, q, world, stream):
     """Replay the stream against World (truth, backend answers, data changes)."""
     k, delta = args.k, args.delta
     n_neigh = k + delta
-    pool, calibration = choose_pool(args, db, q, world, stream)
+    pool = int((args.pool_frac if args.pool_frac is not None else args.budget) * len(db))
     ak = Aker(q.shape[1], pool, k, delta, args.risk, args.alpha_tighten, args.alpha_loosen)
     changing = world.ev is not None
     KIND = {1: "exact", 2: "approx", 4: "linked"}
@@ -339,18 +247,7 @@ def run_quality(args, db, q, world, stream, records=None):
             c[name], c["ret_" + name] = 0, 0.0
         return c
 
-    def measure_bytes():
-        if args.equal_bytes:
-            from recal import accounting
-            used = accounting.aker_bytes_from_status(ak.status(), db.shape[1], args.coord_bytes)
-            last.clear()
-            last.update(used)
-            if used["total"] >= peak["total"]:
-                peak.clear()
-                peak.update(used)
-
     def flush(t):
-        measure_bytes()
         log.append({"t": t, "n": cur["n"], "served": cur["served"],
                     "served_retention_sum": cur["ret"],
                     "served_retention_backend_sum": cur["ret_b"],
@@ -359,7 +256,6 @@ def run_quality(args, db, q, world, stream, records=None):
                     **{f"retention_sum_{nm}": cur["ret_" + nm] for nm in KIND.values()}})
 
     log, cur = [], fresh()
-    peak, last = {"total": 0.0}, {"total": 0.0}
     lat = {"lookup_hit": [], "lookup_miss": [], "link": [], "insert": [], "write": [],
            "delete": [], "process": []}
     stats = {"miss": 0, "hit_exact": 0, "hit_approx": 0, "hit_linked": 0, "invalid": 0,
@@ -373,11 +269,6 @@ def run_quality(args, db, q, world, stream, records=None):
         qv = q[qi]
         measure = i >= args.warmup
         ins, dels = world.events(i)
-        if world.live is not None and ins is not None:
-            if len(ins):
-                world.live.insert(ins, np.asarray(db[ins], dtype=np.float32))
-            if len(dels):
-                world.live.delete(dels)
         if ins is not None:
             # database changes reach Aker as they happen: inserts through its
             # write log (fast path), deletes through markVectorDeleted
@@ -396,12 +287,9 @@ def run_quality(args, db, q, world, stream, records=None):
             if measure:
                 got = ids - 1
                 r = np.isin(got, world.truth(qi, k)).mean()
-                if records is not None:
-                    records.add(i, k, 1, float(r), cache_ms=t_look * 1e3)
                 cur["served"] += 1
                 cur["ret"] += r
-                if world.live is None:
-                    cur["ret_b"] += np.isin(got, world.answer(qi, k)).mean()
+                cur["ret_b"] += np.isin(got, world.answer(qi, k)).mean()
                 if changing:
                     cur["deleted_returned"] += int((~world.present[got]).sum())
                 cur[KIND[kind]] += 1
@@ -419,12 +307,8 @@ def run_quality(args, db, q, world, stream, records=None):
             if measure:
                 lat["lookup_miss"].append(t_look)
                 lat["insert"].append(t_ins)
-                if records is not None:
-                    served = np.isin(world.truth(qi, k), nid[:k]).mean()
-                    records.add(i, k, 2, float(served), backend_kind=1, backend_depth=n_neigh,
-                                rereads=n_neigh if ok else 0, cache_ms=t_look * 1e3)
         if changing:
-            # write-log slow path, called after each request as in the Aker authors' driver
+            # write-log slow path, called after each request as in the authors' integration
             tp = ak.process()
             if measure:
                 lat["process"].append(tp)
@@ -435,15 +319,13 @@ def run_quality(args, db, q, world, stream, records=None):
                 cur = fresh()
     if cur["n"]:
         flush(n_req)
-    measure_bytes()
     status = ak.status()
     ak.close()
     n = sum(b["n"] for b in log)
     s = sum(b["served"] for b in log)
     summ = {"hit_rate": s / max(n, 1),
             "retention": sum(b["served_retention_sum"] for b in log) / max(s, 1),
-            "retention_vs_backend": None if world.live is not None else
-            sum(b["served_retention_backend_sum"] for b in log) / max(s, 1),
+            "retention_vs_backend": sum(b["served_retention_backend_sum"] for b in log) / max(s, 1),
             "exact_hit_share": sum(b["hits_exact"] for b in log) / max(n, 1),
             "approx_hit_share": sum(b["hits_approx"] for b in log) / max(n, 1),
             "linked_hit_share": sum(b["hits_linked"] for b in log) / max(n, 1),
@@ -455,20 +337,7 @@ def run_quality(args, db, q, world, stream, records=None):
             "queries": n, "seconds": time.time() - t_start,
             "mean_ms": {k_: float(np.mean(v) * 1e3) if v else None for k_, v in lat.items()},
             "stats": stats}
-    out = {"args": vars(args), "log": log, "summary": summ, "status": status, "pool_slots": pool}
-    if changing:
-        out["backend"] = "pgvector" if world.live is not None else "precomputed"
-        out["backend_adapter"] = ("live pgvector adapter in eval_aker_real (World.answer, World.events and the "
-                                  "run_quality event loop); the Aker library is unchanged"
-                                  if world.live is not None else "precomputed answers filtered by liveness (tests only)")
-    if args.equal_bytes:
-        from recal import accounting
-        M = accounting.budget_bytes(len(db), db.shape[1], args.budget, args.coord_bytes)
-        out.update({"bytes": {k_: float(v) for k_, v in peak.items()}, "M": M,
-                    "within_M": bool(peak["total"] <= M), "configured_capacity": pool,
-                    "bytes_used_end": float(last["total"]), "calibration": calibration,
-                    "bytes_at_full_capacity": calibration.get("bytes_at_full_capacity")})
-    return out
+    return {"args": vars(args), "log": log, "summary": summ, "status": status}
 
 
 def run_timing(args, db, q, top, stream):
@@ -484,7 +353,7 @@ def run_timing(args, db, q, top, stream):
     guard.start()
     k, delta = args.k, args.delta
     n_neigh = k + delta
-    pool = pool_size(args, db)
+    pool = int((args.pool_frac if args.pool_frac is not None else args.budget) * len(db))
     ak = Aker(q.shape[1], pool, k, delta, args.risk, args.alpha_tighten, args.alpha_loosen)
     for i in range(args.warmup):
         qi = int(stream[i])
@@ -549,69 +418,28 @@ def run_timing(args, db, q, top, stream):
     return res
 
 
-def write_result(out, res, **dump_kwargs):
-    res.setdefault("aker_config", config_record())
-    try:
-        from recal.measure.aker_check import library_fingerprint
-        res.setdefault("aker_library", library_fingerprint())
-    except ImportError:
-        pass
-    try:
-        from recal.measure.jobs_util import atomic_write_json, stamp_result
-    except ImportError:
-        Path(out).parent.mkdir(parents=True, exist_ok=True)
-        Path(out).write_text(json.dumps(res, **dump_kwargs))
-        return
-    atomic_write_json(out, stamp_result(res), **dump_kwargs)
-
-
 def main():
     ap = argparse.ArgumentParser(formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     ap.add_argument("--prep", type=str, default=str(RES / "online" / "spacev-aker-0.99"))
     ap.add_argument("--budget", type=float, default=0.01, help="pool size, share of the database")
+    ap.add_argument("--pool-frac", type=float, default=None, help="pool slots as a share of the database, when derived from a byte budget "
+                    "(overrides --budget for the pool; --budget still names the cell)")
     ap.add_argument("--k", type=int, default=10)
-    ap.add_argument("--delta", type=int, default=None, help="Aker top_delta (reserve neighbors); default 0, the paper's")
+    ap.add_argument("--delta", type=int, default=5, help="Aker top_delta (reserve neighbors)")
     ap.add_argument("--risk", type=float, default=0.35)
-    ap.add_argument("--alpha-tighten", type=float, default=None, help="default 0.25, the paper's")
-    ap.add_argument("--legacy-defaults", action="store_true",
-                    help="the authors' bootstrap defaults (alpha_tighten 0.9, delta 5) instead of the paper's")
-    ap.add_argument("--filter-m", type=int, default=4, help="query filter HNSW m (paper: 4; needs the vendored build)")
-    ap.add_argument("--filter-efc", type=int, default=8, help="filter efConstruction (paper: 8)")
-    ap.add_argument("--filter-efs", type=int, default=16, help="filter efSearch (paper: 16)")
-    ap.add_argument("--allow-unverified-filter", action="store_true",
-                    help="run even if the FILTER line is missing or differs from the requested parameters")
-    ap.add_argument("--prox-percentile", type=float, default=None,
-                    help="Proximity mode: threshold = this percentile of the squared distances between the distinct "
-                         "warm-up queries (harness/thresholds.py; the harness uses 0.1 and 1)")
+    ap.add_argument("--alpha-tighten", type=float, default=0.9)
     ap.add_argument("--alpha-loosen", type=float, default=1.1)
     ap.add_argument("--warmup", type=int, default=None,
                     help="warm-up requests (default: min(20000, a fifth of the full stream); 11-13: MedRAG-Zipf has 10k)")
-    ap.add_argument("--equal-bytes", action="store_true",
-                    help="--budget is a share of the dataset's stored bytes (--coord-bytes per coordinate); the "
-                         "pool is sized so Aker's bytes (library counts at stored precision) stay within it")
-    ap.add_argument("--coord-bytes", type=float, default=4.0,
-                    help="bytes per coordinate of the stored vectors (SPACEV: 1)")
-    ap.add_argument("--pg-dsn", default=None,
-                    help="data-change runs: DSN (or @file) of this job's own pgvector clone; misses are live searches "
-                         "and the schedule's inserts and deletes are applied to it in order")
-    ap.add_argument("--precomputed-answers", action="store_true",
-                    help="tests only: answer misses from precomputed rows filtered by liveness")
-    ap.add_argument("--pool-capacity", type=int, default=None,
-                    help="pool capacity in neighbor objects, skipping the calibration (timing runs pass the one "
-                         "calibrated by the quality run)")
-    ap.add_argument("--pool-scale", type=float, default=1.0,
-                    help="multiplier on the --equal-bytes pool (rerun with less when within_M is false)")
-    ap.add_argument("--history-frac", type=float, default=0.3,
-                    help="first fraction of the requests is the warm-up; only the rest is scored (0: tests only)")
     ap.add_argument("--batch", type=int, default=1000)
     ap.add_argument("--max-requests", type=int, default=None)
     ap.add_argument("--progress", type=int, default=5000, help="log every this many requests")
     ap.add_argument("--out", type=str, default=None)
-    ap.add_argument("--print-config-hash", action="store_true", help="print the config hash and exit")
-    ap.add_argument("--stream", choices=["trace", "random", "shift", "multishift", "abrupt", "gradual", "correlated"],
+    ap.add_argument("--stream", choices=["trace", "random", "shift", "multishift"],
                     default="trace", help="request stream of the prep (streams.npz)")
-    ap.add_argument("--data-change", choices=["none", "churn", "drift"], default="none",
-                    help="database inserts / deletes (online_prepare_data.py)")
+    ap.add_argument("--data-change", choices=["none", "churn", "drift", "shell", "targeted", "outside"], default="none",
+                    help="database inserts / deletes (online_prepare_data.py; 11-27: also the shell / targeted / outside changes of "
+                         "the data-change figure, same prep files as online_sim)")
     ap.add_argument("--schedule", choices=["gradual", "burst"], default="gradual")
     ap.add_argument("--backend-recall", type=float, default=1.0,
                     help="simulated approximate backend (online_sim.approximate_rows)")
@@ -632,35 +460,12 @@ def main():
     add_args(ap)
     args = ap.parse_args()
     sys.path.append(str(HERE.parent.parent.parent))
-    if args.delta is None:
-        args.delta = 5 if args.legacy_defaults else 0
-    if args.alpha_tighten is None:
-        args.alpha_tighten = 0.9 if args.legacy_defaults else 0.25
-    try:
-        from recal.measure.jobs_util import register_args
-        register_args(args)
-    except ImportError:
-        pass
-    os.environ.update({"AKER_FILTER_M": str(args.filter_m), "AKER_FILTER_EFC": str(args.filter_efc),
-                       "AKER_FILTER_EFS": str(args.filter_efs),
-                       "AKER_ALLOW_UNVERIFIED_FILTER": "1" if args.allow_unverified_filter else "0"})
     prep = Path(args.prep)
     db, q, top, stream = load(prep, args.stream, native=args.timing)
-    n_stream = len(stream) if args.max_requests is None else min(args.max_requests, len(stream))
-    if args.warmup is None and args.history_frac:
-        from recal import history_mode
-        args.warmup = history_mode.history_length(n_stream, args.history_frac)
     if args.warmup is None:
         args.warmup = min(20000, len(stream) // 5)
-    if args.prox_percentile is not None:
-        from harness.thresholds import pairwise_sq_percentiles
-        history = np.unique(np.asarray(stream[:args.warmup]))
-        thresh = pairwise_sq_percentiles(np.asarray(q[history], dtype=np.float32), (args.prox_percentile,))
-        args.global_thresh = thresh[args.prox_percentile]
-        os.environ["AKER_GLOBAL_THRESH"] = repr(args.global_thresh)
-        logger.info(f"Proximity mode: global threshold {args.global_thresh:.4g} "
-                    f"({args.prox_percentile} percentile of squared distances between {len(history)} distinct queries)")
     if args.prox_frac is not None:
+        import os
         rows = np.random.default_rng(0).choice(len(q), min(5000, len(q)), replace=False)
         nn = np.asarray(db[np.asarray(top[rows, 0], dtype=np.int64)], dtype=np.float32)
         med = float(np.median(((q[rows] - nn) ** 2).sum(axis=1)))
@@ -672,22 +477,10 @@ def main():
     if args.timing:
         res = run_timing(args, db, q, top, stream)
         if args.out:
-            write_result(args.out, res, indent=1)
-        return 0
-    records = None
-    if args.out:
-        from recal.records import Records
-        records = Records({"method": "aker_real", "K": args.k, "history_len": args.warmup})
-    world = World(args, prep, top)
-    world.q = q
-    if args.data_change != "none":
-        require_live_or_flag(args)
-        if args.pg_dsn:
-            world.live = make_live(args, db, world)
-    res = run_quality(args, db, q, world, stream, records)
-    if args.history_frac and args.warmup == int(args.history_frac * n_stream):
-        from recal import history_mode
-        history_mode.stamp(res, n_stream, args.warmup)
+            Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.out).write_text(json.dumps(res, indent=1))
+        return
+    res = run_quality(args, db, q, World(args, prep, top), stream)
     phase_key = f"phase_{args.stream}" if args.stream != "trace" else None
     streams = np.load(prep / "streams.npz")
     if phase_key in streams.files or (args.stream == "shift" and "phase" in streams.files):
@@ -702,11 +495,9 @@ def main():
                 f"vs backend {s['retention_vs_backend']:.4f}; mean ms {s['mean_ms']}; "
                 f"{s['seconds']:.0f} s")
     if args.out:
-        write_result(args.out, res)
-        if records is not None:
-            records.save(Path(args.out).with_name(f"{Path(args.out).stem}_records.npz"))
-    return 0
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(json.dumps(res))
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

@@ -10,7 +10,6 @@ extra node cache (its ratio from a separate replay; it does not depend on any ca
 import json
 from pathlib import Path
 
-import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -20,7 +19,7 @@ T = RES / "throughput"
 PANELS = [("SPACEV, Zipf 0.6", "spacev-aker-0.6"), ("SPACEV, Zipf 0.99", "spacev-aker-0.99"),
           ("TriviaQA, Zipf 0.6", "triviaqa-ip-0.6"), ("TriviaQA, Zipf 0.99", "triviaqa-ip-0.99"),
           ("MedRAG-Zipf (Proximity)", "medrag-ip"), ("TripClick real health-search log", "tripclick-ip"),
-          ("ESCI (no repeated queries)", "esci1m")]
+          ("LAION-Prompts (DiffusionDB prompts, LAION-10M)", "rc-diffusiondb")]    # 11-24: replaces ESCI
 
 
 def arms(path):

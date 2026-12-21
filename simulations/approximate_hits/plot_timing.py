@@ -31,7 +31,7 @@ TRACES = [("Zipf 0.3", "spacev-aker-0.3"), ("Zipf 0.6", "spacev-aker-0.6"), ("Zi
           ("TriviaQA, Zipf 0.99", "triviaqa-ip-0.99"), ("SPACEV real query log", "spacev-real"),
           ("TripClick real health-search log", "tripclick-ip"), ("MedRAG-Zipf (Proximity)", "medrag-ip")]
 if (RES / os.environ.get("TIMING_VERSION", "timing_v4") / "spacev-real95" / "backend_s50.json").exists():
-    # decided with Jialin 11-17: SPACEV real's main numbers at DiskANN recall 0.95 (the 0.9 runs stay on disk)
+    # (11-17): SPACEV real's main numbers at DiskANN recall 0.95 (the 0.9 runs stay on disk)
     TRACES = [("SPACEV real query log (DiskANN recall 0.95)", "spacev-real95") if p_ == "spacev-real" else (t_, p_)
               for t_, p_ in TRACES]
 for _t, _p in (("ESCI, DiskANN recall 0.97", "esci1m-r97"), ("Zipf 0.6, DiskANN recall 0.97", "spacev-aker-0.6-r97")):
@@ -43,16 +43,16 @@ if os.environ.get("TIMING_VERSION") == "timing_v6":        # v6 (doc 9ah): the r
     import sys as _sys
     _sys.path.insert(0, str(Path(__file__).parent.parent.parent))
     from simulations.approximate_hits.workloads import WORKLOADS as _WL
-    # 11-20 (Jialin): SPACEV real query log dropped; recall-0.97 sensitivity panels left out of the main plot
+    # 11-20: SPACEV real query log dropped; recall-0.97 sensitivity panels left out of the main plot
     # (TIMING_SENSITIVITY=1 adds them); the chosen workloads first in the last row
     _ORDER = ["spacev-aker-0.3", "spacev-aker-0.6", "spacev-aker-0.99", "triviaqa-ip-0.3", "triviaqa-ip-0.6",
-              "triviaqa-ip-0.99", "medrag-ip", "tripclick-ip", "esci1m"]
+              "triviaqa-ip-0.99", "medrag-ip", "tripclick-ip", "rc-diffusiondb"]   # 11-24: DiffusionDB replaces ESCI
     TRACES = [(_WL[n].title, n) for n in _ORDER]
     if os.environ.get("TIMING_SENSITIVITY"):
         TRACES += [(w.title, w.name) for w in _WL.values() if w.group == "sensitivity"]
     SIZES = {w.name: list(w.budgets) for w in _WL.values() if len(w.budgets) == 4 and w.budgets != tuple(BUDGETS)}   # 0.3% already holds MedRAG-Zipf's working set
 # LRU's cache update (DiskANN top-500 search for the new entry, insert, evictions) is charged as
-# background work (decided with Jialin, 11-11); the sync runs stay in the table only
+# background work; the sync runs stay in the table only
 TECHS = [("ours_final", "Ours, final config", "C0", lambda n: False),     # doc 9at (results/final, see final_timing)
          ("ours", "Ours", "C0", lambda n: n.startswith("ours_")),
          ("ours_online", "Ours (continuous greedy)", "C0", lambda n: n.startswith("oursonline_")),
@@ -262,7 +262,7 @@ def main():
             eb = sorted(set(b for b, _ in eq_pts))
             ax.plot(eb, [np.mean([v for b2, v in eq_pts if b2 == b]) for b in eb], color="grey", ls="--",
                     lw=1.2, marker="x", ms=5, label="DiskANN, cache's memory as node cache" if j == 0 else None)
-        # best case of our hit rule (doc 9ag): the same timed requests and hits, misses charged exactly their
+        # best case of our hit rule: the same timed requests and hits, misses charged exactly their
         # DiskANN time; (a) hit decision free, hits cost their measured stage-2 serve; (b) hits cost nothing.
         # Best over ours / drift / continuous / LRU (our rule) runs that meet the target.
         comp_f = RES / VERSION / prep / f"backend_s{EVERY}_lat.npy"

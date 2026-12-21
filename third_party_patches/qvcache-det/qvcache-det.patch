@@ -1,0 +1,120 @@
+diff --git a/include/qvcache/insert_thread_pool.h b/include/qvcache/insert_thread_pool.h
+index 9dcb68d..384c827 100644
+--- a/include/qvcache/insert_thread_pool.h
++++ b/include/qvcache/insert_thread_pool.h
+@@ -25,6 +25,9 @@ public:
+     InsertThreadPool(const InsertThreadPool&) = delete;
+     InsertThreadPool& operator=(const InsertThreadPool&) = delete;
+ 
++    // Blocks until every submitted task (insert and theta update) has finished.
++    void wait_idle();
++
+     void submit(std::unique_ptr<diskann::AbstractIndex>& index,
+                 std::vector<TagT> to_be_inserted,
+                 const std::string& data_path,
+@@ -38,6 +41,8 @@ private:
+     std::queue<std::function<void()>> tasks;
+     std::mutex mtx;
+     std::condition_variable cv;
++    std::condition_variable idle_cv;
++    size_t running = 0;
+     std::atomic<bool> stop;
+     TaskFn task_function;
+     ThetaUpdateFn theta_update_function;
+diff --git a/include/qvcache/qvcache.h b/include/qvcache/qvcache.h
+index e6e90e5..06941c7 100644
+--- a/include/qvcache/qvcache.h
++++ b/include/qvcache/qvcache.h
+@@ -23,6 +23,7 @@
+ #include <deque>
+ #include <limits>
+ #include <chrono>
++#include <cstdlib>
+ 
+ namespace qvcache {
+ 
+@@ -827,6 +828,15 @@ namespace qvcache {
+             }
+ 
+             void load_sampled_data(const std::string& data_path, T*& sampled_data, size_t& sampled_num_points, size_t aligned_dim, size_t total_num_points, size_t sample_rate = 1000) {
++                // QV_PCA_SAMPLE_RATE overrides the sampling rate (1 point in N).
++                if (const char* env_rate = std::getenv("QV_PCA_SAMPLE_RATE")) {
++                    long rate = std::atol(env_rate);
++                    if (rate > 0) sample_rate = static_cast<size_t>(rate);
++                }
++                // QV_PCA_SEED fixes the sample (default 0) so that repeated runs fit the same PCA.
++                unsigned long pca_seed = 0;
++                if (const char* env_seed = std::getenv("QV_PCA_SEED")) pca_seed = std::strtoul(env_seed, nullptr, 10);
++
+                 // Calculate the number of sampled points
+                 sampled_num_points = total_num_points / sample_rate;
+                 sampled_data = nullptr;
+@@ -844,7 +854,7 @@ namespace qvcache {
+                 reader.seekg(2 * sizeof(uint32_t), std::ios::beg);
+ 
+                 // Randomly sample points
+-                std::default_random_engine generator(std::random_device{}());
++                std::default_random_engine generator(pca_seed);
+                 std::uniform_int_distribution<size_t> distribution(0, total_num_points - 1);
+ 
+                 std::unordered_set<size_t> sampled_indices;
+@@ -1097,6 +1107,13 @@ namespace qvcache {
+                 return memory_index_max_points_per_index * number_of_mini_indexes; // Total capacity across all indices
+             }
+ 
++            // Waits for the queued inserts and theta updates and for a running LRU eviction.
++            void wait_for_background() {
++                insert_pool->wait_idle();
++                std::lock_guard<std::mutex> lock(eviction_mutex);
++                if (eviction_future.valid()) eviction_future.wait();
++            }
++
+             // New methods for LRU eviction status
+             bool is_eviction_in_progress() const {
+                 return eviction_in_progress.load();
+diff --git a/python/qvcache_python.cpp b/python/qvcache_python.cpp
+index 6a8fc9a..a22b2c7 100644
+--- a/python/qvcache_python.cpp
++++ b/python/qvcache_python.cpp
+@@ -158,6 +158,9 @@ PYBIND11_MODULE(qvcache, m) {
+                 dists_array
+             );
+         }, "Search for K nearest neighbors")
++        .def("wait_for_background", &QVCache<float>::wait_for_background,
++             py::call_guard<py::gil_scoped_release>(),
++             "Wait for queued inserts, theta updates and a running eviction")
+         .def("set_search_strategy", &QVCache<float>::set_search_strategy)
+         .def("get_search_strategy", &QVCache<float>::get_search_strategy)
+         .def("enable_adaptive_strategy", &QVCache<float>::enable_adaptive_strategy)
+diff --git a/src/insert_thread_pool.cpp b/src/insert_thread_pool.cpp
+index df3523c..71ddfca 100644
+--- a/src/insert_thread_pool.cpp
++++ b/src/insert_thread_pool.cpp
+@@ -17,8 +17,14 @@ InsertThreadPool<T, TagT>::InsertThreadPool(size_t thread_count, TaskFn task_fn,
+                     if (stop && tasks.empty()) return;
+                     task = std::move(tasks.front());
+                     tasks.pop();
++                    ++running;
+                 }
+                 task();
++                {
++                    std::unique_lock<std::mutex> lock(mtx);
++                    --running;
++                    if (tasks.empty() && running == 0) idle_cv.notify_all();
++                }
+             }
+         });
+     }
+@@ -54,6 +60,12 @@ void InsertThreadPool<T, TagT>::submit(std::unique_ptr<diskann::AbstractIndex>&
+     cv.notify_one();
+ }
+ 
++template <typename T, typename TagT>
++void InsertThreadPool<T, TagT>::wait_idle() {
++    std::unique_lock<std::mutex> lock(mtx);
++    idle_cv.wait(lock, [this] { return tasks.empty() && running == 0; });
++}
++
+ template <typename T, typename TagT>
+ InsertThreadPool<T, TagT>::~InsertThreadPool() {
+     {

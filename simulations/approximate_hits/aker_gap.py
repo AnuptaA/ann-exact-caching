@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Why ours loses to Aker (doc 9ag): per technique, hit rate, mean latency split into the every-request
+"""Why ours loses to Aker: per technique, hit rate, mean latency split into the every-request
 lookup (kNN + balls + shell + model, per request) and the rest, the speedup if that lookup were free,
 and 1 / (1 - hit rate) (the bound for a free lookup and free hits).
 

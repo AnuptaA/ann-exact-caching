@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-DiskANN node-cache size per workload, chosen where the gain saturates (doc 9ae, decided with Jialin 11-16).
+DiskANN node-cache size per workload, chosen where the gain saturates (doc 9ae).
 
 DiskANN's node cache holds the graph nodes most visited by its sample queries (the hub nodes every
 search starts from), so it helps every request, hit or miss, whatever repeats. This job measures mean
@@ -39,7 +39,7 @@ def main():
     ap.add_argument("--gap-ms", type=float, default=10.0)
     ap.add_argument("--full", action="store_true",
                     help="measure every size up to --max-frac (no early stop); also report the smallest size within "
-                         "--tol of the best measured latency (doc 9ag: the first-flat-step rule stops too early on "
+                         "--tol of the best measured latency (the first-flat-step rule stops too early on "
                          "ESCI / SPACEV real)")
     ap.add_argument("--out", required=True)
     from simulations.approximate_hits.timing_env import add_args, make_guard

@@ -1,5 +1,10 @@
 # Approximate Cache Hits via Radius Estimation: Problem Context
 
+> **Final design.** The final evaluation uses `--preset final` (`simulations/approximate_hits/presets.py`): bytes memory
+> accounting, native-precision pool, graph M 16, 30 shell balls, logistic model, `min_neff` 100, PQ shells (f 0.99), R = 100,
+> K'max 50 and the miss-fetch rule. Rounds, publishing and the list of final rounds: `scripts/rounds/README.md` and
+> `scripts/rounds/INDEX.md`. Text below that names v9 or `final_v9` describes the earlier v9 design and is kept as history.
+
 Working notes that capture the current problem framing, what has been learned
 so far, and what is still open. Read this before continuing the radius
 estimation / approximate-hit work.
@@ -52,15 +57,15 @@ that region contains a large share of the data. Caveats raised in discussion:
 Let r_t be the distance from q to its k-th nearest data vector, T_q its true
 top-k, and C the cached vectors considered for q. Assuming no distance ties:
 
-- T_q = {x in data : D(q, x) <= r_t}.
+- T_q = {x in data: D(q, x) <= r_t}.
 - If the cache answer A is the k nearest vectors to q within C (and |C| >= k),
   then A intersect T_q = C intersect T_q. Every cached vector within r_t ranks
   ahead of every cached vector outside r_t, and there are at most k of them.
-- Therefore recall(A) = |{c in C : D(q, c) <= r_t}| / k exactly.
+- Therefore recall(A) = |{c in C: D(q, c) <= r_t}| / k exactly.
 
 So with r_t known, retention follows exactly from distances to cached vectors
 (no full search). We do not know r_t, so we estimate it (r_hat) and compute
-estimated retention = min(1, |{c in C : D(q, c) <= r_hat}| / k).
+estimated retention = min(1, |{c in C: D(q, c) <= r_hat}| / k).
 
 ## 4. Key risks for this approach
 
@@ -134,7 +139,7 @@ top-k vectors per new cached vector.
 ## 5c. End-to-end oracle results on SIFT (first run)
 
 Code: `simulations/approximate_hits/` (`greedy_population.py`,
-`run_e2e_oracle.py`); tests in `tests/approximate_hits/`.
+`run_e2e_oracle_sift.py`); tests in `tests/approximate_hits/`.
 Setup: 50k SIFT1M base subsample, 5k candidate-generating + 5k scoring learn
 queries, 10k official test queries, k = 10, candidate K in
 {10, 20, 50, 100, 200, 500}, true radius (oracle), best-case admission.
@@ -172,7 +177,7 @@ Results in `simulations/approximate_hits/results/<run>/`; print tables with
   Only 0.14% of test queries have an identical-embedding train query, so the
   gain is semantic locality, not repeats. Untested hypothesis: hub products
   appearing in many queries' top-k contribute.
-- ESCI embeddings were rebuilt locally (not Anupta's files):
+- ESCI embeddings were rebuilt locally (not the provided files):
   `datasets/esci/build_embedding_subsample.py`, 50k random products, all
   130,652 queries, paraphrase-multilingual-MiniLM-L12-v2, run with the repo
   `.venv` (torch + sentence-transformers, isolated from system python).
@@ -1307,7 +1312,7 @@ cache is worth it. For data changes the query stream is fixed, so scores
 move only a little (inserts inside balls / shells); the audit-based
 retention test is expected to be the main detector.
 
-Setup (decided with the user): random query order; churn (random 10% of
+Setup: random query order; churn (random 10% of
 the database held out, inserted gradually from the end of warm-up, as many
 random deletes) and drift (6 whole clusters, 10.3%, same schedule); each
 gradual and burst (all at query 40000); our method only; seeds 0, 1.
@@ -1482,7 +1487,7 @@ skipped: no gain on ESCI at 5x cost) and LRU, seeds 0, 1; the same baseline
 grids, seed 0. Plus (online_round2_jobs.py --best-baselines 1 2, 44 runs)
 the best seed-0 Aker / QVCache setting per workload-shift workload re-run on
 seeds 1 and 2 (best = highest hit rate with retention >= T; if none meets
-T, the highest retention, reported as not meeting T). Orchestration
+T, the highest retention, reported as not meeting T). The script
 /tmp/run_round_dc2.sh: ESCI + re-runs (40 parallel), then SPACEV (30
 parallel, ~8-9 GB each) after its prep; flags DC2_A_DONE, DC2_B_DONE in
 results/online.
@@ -1543,7 +1548,7 @@ test + rebuild, one seed; ~12,000 hits each):
 - The promise holds against the backend's answer at every recall (>= .907
   vs .90), and hits fall only 0.7 points at recall 0.9.
 - Retention against exact truth is slightly HIGHER than against the
-  backend's answer, the opposite of what I guessed beforehand. Likely
+  backend's answer, the opposite of what was expected beforehand. Likely
   reason (unverified): with independent misses, a vector one query's search
   missed is usually returned for nearby queries and so gets cached, while
   the substitutes from deeper ranks that the backend returns instead are
@@ -1990,14 +1995,14 @@ Real SIFT (SIFT1M 50k base subsample, queries from the learn set, k = 10):
     skewed workloads it measures query popularity, not data density.
   - Off-by-one bug: train features exclude self, test features do not, so
     test features run one neighbor further out.
-- Comparing against Anupta's stages: Stage 1 (uniform DB, SIFT queries) is
+- Comparing against the staged benchmark: Stage 1 (uniform DB, SIFT queries) is
   reproduced as symmetric regression to the mean. Stage 3 (SIFT DB, SIFT
   queries) shows the starvation mechanism. The fully one-sided curve (low
   radii accurate, high radii underestimated) was not fully reproduced.
 
 ## 7. Candidate next steps
 
-Priorities set by the user (after the current data-change runs finish):
+Priorities (after the current data-change runs finish):
 1. Approximate backend: stop assuming exact answers. Both steps: a
    backend with controlled recall in the simulator, then a real ANN index.
    Report retention both against what the backend returns and against
@@ -2019,7 +2024,7 @@ Priorities set by the user (after the current data-change runs finish):
    Cache budgets: start with 1% and 10% of the vectors (user decision; the
    full 0.1%-10% sweep later). Aker's own settings were 1% / 5% (hit
    ratios) and 1% / 2% / 5% (latency), counted as raw cached vectors.
-Other open items (ranked list in the conversation of this session): the
+Other open items: the
 rebuild-on-return flaw (5u), the score's dependence on the sampling rate p,
 mixed k, gradual shifts, model refit, TriviaQA and smaller budgets, a
 data-volume-triggered shadow rebuild, and the items below.
@@ -2030,7 +2035,7 @@ data-volume-triggered shadow rebuild, and the items below.
   quantizer) with one stored radius each. Sweep C and report skill vs
   footprint as a fraction of the budget B.
 - Fix the density-feature off-by-one and test it under queries that do not
-  follow the data (e.g. Anupta's locality-constructed stages).
+  follow the data (e.g. locality-constructed stages).
 - TODO (user, parked): a feature for the overlap between the top-n balls
   (with many overlapping balls their union covers more than the best 3
   show, so the model is too pessimistic there). Remind when asked for
@@ -2150,7 +2155,7 @@ answer; best grid setting, '!' = no setting reaches .9):
 
 ### 9b. TriviaQA embeddings (Aker's queries are in the wrong space) and campaign repairs
 
-TriviaQA / SPHERE embeddings (checked 2026-11-10; raised by Anupta):
+TriviaQA / SPHERE embeddings (checked 2026-11-10):
 - Aker's released request vectors (triviaqa-sim-100k-<z>.npy) are
   BAAI/bge-base-en-v1.5 raw CLS outputs: re-encoding lines of triviaqa.txt
   reproduces them (L2 ~0.02). The paper says BGE-large, which is 1024-d;
@@ -2165,7 +2170,7 @@ TriviaQA / SPHERE embeddings (checked 2026-11-10; raised by Anupta):
   DPR_web passages and the queries should be DPR_web questions.
 - With the released queries every query sees a flat neighbor profile (top-1
   and 1000th neighbors almost equally far): near-arbitrary ground truth.
-- Fix (decided with Jialin): keep Aker's database vectors and request
+- Fix: keep Aker's database vectors and request
   sequences, re-embed each request's question with the DPR_web question
   encoder (`datasets/reembed_triviaqa_queries.py`: identifies each released
   vector's line by its bge-base embedding, writes
@@ -2226,7 +2231,7 @@ State 11-10 09:18: heavy 92 / 384, light 1% 1594 / 2852, light 10% 1706 /
 2208, real Aker (SPACEV) done; TriviaQA Zipf 0.6 prep in its last stage,
 then 0.99 and 0.3, then their runs.
 
-### 9c. TriviaQA with the inner-product transform (second variant; decided with Jialin)
+### 9c. TriviaQA with the inner-product transform (second variant)
 
 DPR_web is an inner-product model, Aker searches by Euclidean distance. On a
 2M-vector sample: the top-10 by plain Euclidean and by inner product share only
@@ -2331,7 +2336,7 @@ What limits the warm-up cache (code: online_sim.warmup / greedy_entries):
   differ only in which new queries appear.
 Probes (probe_jobs.py, probe_summary.py; 10% budget, seed 0; compared on requests
 60,000-100,000): more candidates (--warm-split), small balls only (--max-ball-k), a
-longer warm-up, and LRU with the same warm-ups. Results: see 9h.
+longer warm-up, and LRU with the same warm-ups.
 
 ### 9g. Does real Aker reproduce the paper? (11-10)
 
@@ -2377,7 +2382,7 @@ were stopped; `mx_requeue.sh` now re-queues every job that started (log exists) 
 result and no traceback, from every queue list (cap 2 per job); the watchdog's emergency
 threshold is 15 GB.
 
-Decisions (11-10, Jialin): DiskANN for the real-backend (timing) plot is tuned to recall@10
+Decisions (11-10): DiskANN for the real-backend (timing) plot is tuned to recall@10
 0.95 per dataset, the same index and search list for every technique (SPACEV: answers at 0.95
 exist; the real query log reaches only .886, so .95 is unreachable there; TriviaQA indexes queued:
 `run_diskann_triviaqa.sh`, one index per database variant, built under the prep lock). The
@@ -2391,7 +2396,7 @@ queue (/tmp/mx/sweep.sh, 60 slots, global admission).
 
 ### 9j. Scope cut to the two paper plots; Aker tuned to reach 0.9 (11-10 night)
 
-Decision (Jialin): only the headline hit-rate plot (exact backend) and the timing plot (real
+Decision: only the headline hit-rate plot (exact backend) and the timing plot (real
 DiskANN at recall@10 0.95) are run now. Everything else is dropped from the queue:
 `/tmp/mx/skip.txt` lists 2,142 jobs (448 of the detector factorial on TriviaQA, 1,694 for other
 figures: data changes, inexact simulated backends, shifts). `mx_run_job.sh` exits for a listed
@@ -2410,7 +2415,7 @@ cannot, at low hit rates (SPACEV 1%: Zipf 0.3 0.8% at prox .05, Zipf 0.6 3.8% at
 
 ### 9k. Timing harness: every technique in front of the same DiskANN (eval_timing_online.py)
 
-Design (agreed with Jialin): DiskANN on SPACEV 10M, search list 160 (recall@10 .954, tuned to
+Design: DiskANN on SPACEV 10M, search list 160 (recall@10 .954, tuned to
 0.95), the same index and settings for all techniques; one request at a time, one thread,
 quiet-machine guard. Per request, timed together: the cache lookup; on a hit the cached answer
 (ours / LRU: with probability 0.1 DiskANN is also asked, to label the hit for calibration); on a
@@ -2466,7 +2471,7 @@ jobs one at a time under the guard, then releases. Results:
 - Caveat: the timed window is the 2,000 requests right after warm-up, so its hit rates differ
   from the headline (whole-run) ones; e.g. at 10% LRU and ours are both ~57% (Zipf .99), while
   the headline has LRU 67.0 vs ours 59.7 (LRU's advantage builds up later).
-- Decision (Jialin): LRU's cache update is charged as background work (plot: LRU = lru_bg;
+- Decision: LRU's cache update is charged as background work (plot: LRU = lru_bg;
   sync runs in the table only). Sync costs: top-500 search ~190 ms per miss + insert.
 - TriviaQA primary variant: ip (inner-product transform), since DPR_web is trained and meant to
   be searched by inner product; plain Euclidean shares only 20% of the top-10 and favors
@@ -2480,7 +2485,7 @@ jobs one at a time under the guard, then releases. Results:
 
 ### 9m. Timing v3: whole stream, sampled timing; LRU fidelity fixes (11-12 night)
 
-Decisions (Jialin, 11-11): time the same requests as the headline (the whole stream after
+Decisions: time the same requests as the headline (the whole stream after
 warm-up); all cache updates are background work; stationary workloads, so ours runs static (no
 recalibration, audits or drift tests: in the headline runs no test ever fired, and the static
 cache meets the target with the same hit rates); LRU keeps recalibrating (its cache changes on
@@ -2550,7 +2555,7 @@ vs exact is reported alongside). Found: the label "share of the backend's top-k 
 is not what is served when the in-cache search is approximate. Timing runs (HNSW over the cached
 vectors, search list 32) at 10%: cached share .91-.92 but served overlap with DiskANN's top-10
 .86-.88 (in-cache 10-NN recall at search list 32: .83-.89; 128: .95-.97; 256: .975-.985; 512:
-~.989, ~1 ms). Decisions (Jialin): both fixes.
+~.989, ~1 ms). Decisions: both fixes.
 - Label = served retention (online_sim --label served, the new default): share of the backend's
   top-k in the answer the cache would serve (its k nearest cached vectors). With the exact backend
   it equals the old label except for distance ties (SPACEV is 8-bit: one batch .9209 vs .9215 in a
@@ -2578,7 +2583,7 @@ a few low labels there fail it and no cutoff survives. Seen: timing state Zipf .
 labels): mean retention .95-.99 in every score band, cutoff None, ours 0 hits; LRU's intermittent
 collapses; and in the headline, 44 runs had batches with no cutoff (SPACEV Zipf .3 1% LRU 43-48 of
 80 batches, ours 5-7; SPACEV real log ours 19-23 of 104, LRU up to 42).
-Fix (decided with Jialin): `threshold_selection.start_from_fit`: on the FIT split (independent of
+Fix: `threshold_selection.start_from_fit`: on the FIT split (independent of
 the calibration labels), the grid threshold with the highest fit-set lower bound; the calibration
 walk starts there (stricter thresholds untested). Validity unchanged: the starting point does not
 depend on the calibration labels. Rejected: a fixed minimum count (100 works on these states by
@@ -2597,7 +2602,7 @@ hit rates). Where nothing is certifiable (few good hits, modest margin) the meth
 
 ### 9q. Self-adjusting queue; papers' own baseline settings in both plots (11-13)
 
-Queue (Jialin: make the fixes self-adaptive, not ad hoc):
+Queue:
 - mx_run_job.sh v4: peak private memory of every run recorded per class (prep, budget, method) in
   /tmp/mx/peaks.tsv (sampled every 20 s); admission estimate = max(prior table, 1.3 x largest
   finished peak, 1.6 x largest killed peak). Measured: SPACEV LRU at 10% 12-29 GB (prior was 10).
@@ -2653,7 +2658,7 @@ the paper settings miss .9 almost everywhere (recall .13-.87). Timing "final" se
 
 ### 9s. Disk = EBS by design; beam width; quiet latency probe (11-13)
 
-- Jialin: EBS counts as the disk (any slower layer below the cache); not an issue to discuss.
+- EBS counts as the disk (any slower layer below the cache); not an issue to discuss.
 - The 3.3 s TriviaQA figure was an ad-hoc check run outside the harness while the queue was busy
   (no quiet guard); every timing run uses the guard (other processes <= 1 core and <= 50 MB/s,
   verdict recorded) and the batch suspends our other jobs; the SPACEV numbers are quiet.
@@ -2670,7 +2675,7 @@ the paper settings miss .9 almost everywhere (recall .13-.87). Timing "final" se
 
 ### 9t. Queue v5: registry, machine-state admission, priorities, adaptive reservation (11-13)
 
-Problem (Jialin asked whether the fixes were ad hoc; they partly were): admission and suspension
+Problem: admission and suspension
 only saw processes they knew by name; work outside the queue (index builds, tuning, hand-run checks)
 was invisible, and the watchdog killed queued plot jobs while the exploratory builds that caused
 the pressure kept running.
@@ -2709,7 +2714,7 @@ list 100 and 1.1 GB in-memory PQ on SPACEV (~110 bytes per vector; ours 32), deg
 list 100 and 5.1 GB PQ on SPHERE / TriviaQA (~512 bytes; ours 256); search parameters tuned to
 recall@10 0.9 without the cache; no beam width reported; 3.7 ms (SPACEV) and 21.1 ms (TriviaQA)
 per query on a local NVMe SSD.
-Redo (Jialin: go ahead), run_backend_redo.sh:
+Redo, run_backend_redo.sh:
 - builds with the paper's settings (index_study variants spacev_pq110, aker_tqa; plot priority),
   besides the TriviaQA study variants (pq768, r128, mem; ad hoc);
 - quiet probe of every candidate index: search list x beam width 2-32, recall on 5,000 queries
@@ -2724,16 +2729,6 @@ Redo (Jialin: go ahead), run_backend_redo.sh:
 
 ### 9v. Other workloads with repetition; per-workload backend tuning (11-13)
 
-- Real or near-repeated query workloads in related work:
-  - Proximity (EPFL; arXiv 2503.05530) MedRAG-Zipf: PubMed 23.9M snippets (MedCPT, 768-d),
-    PubMedQA's 500 questions drawn 10,000 times with Zipf 0.8, each repeat reworded by an LLM
-    (synthetic repetition, near-duplicates in space); also MMLU over wiki_dpr (21M passages), each
-    question 4 times with small textual prefixes.
-  - TripClick (arXiv 2103.07901): real click logs of the Trip Database health search engine,
-    ~5.2M interactions 2013-2020 over ~1.5M MEDLINE articles; head / torso / tail test sets by real
-    query frequency; text only (we would embed documents and queries).
-  - Not verified here: ORCAS (MS MARCO clicks with query counts), LMSYS-Chat-1M (LLM prompts).
-  Not added yet (asked Jialin).
 - DiskANN selection was per dataset (recall from one trace's queries applied to all three Zipf
   traces). Now per workload: workload_recall.py measures recall@10 over each workload's own
   REQUESTS (5,000 sampled from the stream after warm-up, repeats included) for every probed
@@ -2742,61 +2737,13 @@ Redo (Jialin: go ahead), run_backend_redo.sh:
 - SPACEV with the Aker paper's 110-byte PQ (spacev_pq110): recall .9506 at search list 128, .9589
   at 160 (32-byte PQ: .943 / .953).
 
-### 9w. New workloads: MedRAG-Zipf and TripClick (11-13, started)
-
-- Authors: Proximity (arXiv 2503.05530, EuroMLSys '25) is EPFL SaCS (Kermarrec; Randl, de Vos,
-  Pires, Petrescu) with Huawei Zurich (Zhang Ji); QVCache (arXiv 2602.02057, Feb 2026) is EPFL DIAS
-  (Ailamaki; Goecer, Tsakalidou, Nicholson, Kim). Different groups; QVCache does not cite Proximity.
-  Proximity: one global similarity threshold tau, hand-set ("a hyperparameter to be optimized during
-  deployment"), flat or LSH lookup, in-memory FAISS backends (HNSW for wiki_dpr, Flat for PubMed).
-- MedRAG-Zipf (Proximity): PubMed corpus with MedCPT (768-d); PubMedQA questions drawn with Zipf 0.8,
-  each repeat reworded by an LLM. Corpus vectors exist: NCBI hosts MedCPT article embeddings of all
-  PubMed (ftp.ncbi.nlm.nih.gov/pub/lu/MedCPT/pubmed_embeddings/, 38 chunks x ~1M, float32, plus PMIDs);
-  MedRAG's own precomputed archive (UVA SharePoint) now returns 403. Downloading the NCBI chunks
-  (datasets/medrag/download_medcpt.sh, rate-limited to 15 MB/s for the quiet timing guard).
-  Queries: PubMedQA questions embedded with the MedCPT query encoder (cheap). Proximity did not
-  release its reworded queries (the repository holds only the cache code).
-- TripClick: text only (no vectors), access by a signed request form (non-commercial; data and
-  derived models may not be shared publicly).
-
-### 9x. TripClick workload: data, log profile, encoding (11-13)
-
-- Access: Hugging Face dataset `TripClick/tripclick` (gated; token in ~/.cache/huggingface/token,
-  mode 600). The TripClick-trained encoder (Navid/tripclick-bert-base-dot) is not found, so documents
-  and queries use MedCPT (ncbi/MedCPT-Article-Encoder, [title, abstract], 512 tokens;
-  ncbi/MedCPT-Query-Encoder, 64 tokens; CLS; inner product), the encoder family of the PubMed
-  embeddings used for MedRAG. Downloaded by datasets/tripclick/download.py into datasets/tripclick/raw.
-- Not shareable: everything under datasets/tripclick/ except the .py scripts is git-ignored, as are
-  datasets/aker/ (vectors) and results/ except summary plots. Never commit TripClick-derived files.
-- Log: 5,317,350 clicks -> 2,457,146 searches (one per run of consecutive same-query clicks in a
-  session; query lowercased, whitespace-normalized), 1,671,169 distinct; 32% of all searches repeat
-  an earlier query; top 1000 queries cover 7.3%; 2013-2020 at ~290-360k searches / year.
-  Exact-repeat share of a window grows with its length (2018-01-01: 50k 13.2%, 100k 16.6%, 200k 19.9%,
-  400k 22.1%; similar for 2016 and 2019 starts).
-- Window used: 100k consecutive searches from 2018-01-01 (2018-01-01 to 2018-04-12, 83,367 distinct,
-  16.6% exact repeats), matching the 100k requests of the other traces. Approximate hits can exceed
-  the exact-repeat share (near-duplicate queries); workload name `tripclick-ip` in
-  run_e2e_oracle_trace.WORKLOADS (base tripclick-ip-docs.npy, 1,523,878 x 769).
-- Inner product -> Euclidean as for TriviaQA ip: documents get sqrt(M^2 - |x|^2) appended, queries 0.
-- Encoding speed (CPU): fp32 48 threads 6.9 docs/s (61 h for 1.52M). bf16 autocast at 8 threads per
-  process ~12.7 docs/s per process on a quiet machine (8.4 under load ~56), cosine to fp32 >= 0.99995
-  (checked on 96 documents; inner-product relative error <= 1.3e-3). Mean 340 tokens, 11% truncated
-  at 512. build_workload.py: bf16 autocast, length-sorted batches (order restored), 20k-document shards
-  written atomically, `--part i/N` workers. Run as 6 parts x 8 threads through the queue
-  (/tmp/mx/tripclick.sh: TC_ENC -> assemble + queries -> online_prepare -> TC_PREP.DONE), ~7 h.
-- Encoder memory (11-13): the first 6 workers grew to ~36 GB each (216 GB). A 640-document test
-  stays at 3.7 GB, so the growth is in the number of distinct batch shapes (length-sorted batches:
-  hundreds), most likely per-shape state of the CPU bf16 kernels (e.g. a repacked weight copy).
-  Fix: pad every batch to a multiple of 64 tokens (`pad_multiple=64`, at most 8 shapes; speed
-  unchanged in the test). Restarted workers hold at ~7 GB. Shards of the first run (0-5) were kept.
-
 ### 9y. MedRAG-Zipf workload (11-13)
 
 - Proximity's recipe (arXiv 2503.05530, 4.2): MIRAGE's 500 PubMedQA questions (`benchmark.json`,
   MIRAGE GitHub), 10,000 independent draws with Zipf 0.8 (no temporal locality), every occurrence
   reworded by GPT-4o, each version unique across the dataset (they checked the RAG answer is the same
   for all rewordings); corpus MedRAG PubMed, 23.9M snippets, MedCPT, FAISS-Flat (exact).
-- Ours (decided with Jialin 11-13: local-LLM rewording): Qwen2.5-7B-Instruct, Q8_0 GGUF, served by
+- Ours: Qwen2.5-7B-Instruct, Q8_0 GGUF, served by
   llama.cpp (built in ~/third_party/llama.cpp, CPU, `-DLLAMA_UI_GZIP=OFF` since the web-UI asset
   step fails offline) on 127.0.0.1:18080, 64 parallel slots (`/tmp/mx/llama_server.sh`). Hugging Face
   transformers bf16 generation on this CPU was ~0.11 rewordings/s (bf16 matmuls not faster than
@@ -2827,12 +2774,10 @@ Redo (Jialin: go ahead), run_backend_redo.sh:
 - `run_timing_new_workload.sh <prep>`: DiskANN (degree 64, build list 100, 256-byte PQ) -> quiet
   probe (after TIMING4) -> workload recall -> select_backend -> answers -> warm-up states (warm-up
   min(20000, n/5), state run stops 1000 later) -> timing_jobs `--set new` -> plot_timing.
-- plot_headline: TripClick in the third row, MedRAG-Zipf in a fourth row (legend beside it);
-  plot_timing: two more panels.
 - Quiet timing batches now also suspend our `llama-server` and `curl` processes (run_timing_batch2.sh),
   not only python: both would disturb latency (CPU; EBS / network).
 
-### 9aa. Quiet-window budget (11-14, Jialin away ~24 h)
+### 9aa. Quiet-window budget (11-14)
 
 - The quiet latency probe's batched 5,000-query recall per (search list, beam width) dominated the
   quiet window (~2.5 min per cell on SPACEV, far more at TriviaQA's search lists; projected 16-25 h
@@ -2846,7 +2791,7 @@ Redo (Jialin: go ahead), run_backend_redo.sh:
   checked by run_timing_batch2.sh; `/tmp/mx/timing_gate.sh`) until both new workloads' headline runs
   and DiskANN builds are done, or 14:00 UTC 11-14. The final set is reordered (same 112 jobs):
   every workload's 1% / 10% main cells first, then the papers' settings, then 0.3% / 3%.
-- Open question for Jialin: whether CPU-only background jobs pinned away from the timing core
+- Open question: whether CPU-only background jobs pinned away from the timing core
   disturb EBS-bound DiskANN latency measurably; if not, the quiet window need not suspend them.
 - AIO contexts (11-14): DiskANN's reader calls io_setup(1024) per search thread at index open
   (measured: +2048 in /proc/sys/fs/aio-nr for 2 threads); aio-max-nr is 65536 and cannot be raised
@@ -2871,16 +2816,6 @@ Redo (Jialin: go ahead), run_backend_redo.sh:
   1024-token context (HTTP 400, retried pointlessly): lists capped at ~1800 characters, 400s are
   failed candidates. MedCPT cosine between rewordings of the same question 0.951 on average,
   between different questions 0.443.
-- TripClick: assembled 11-14 05:14 (1,523,878 docs, M 10.203), prep 05:31, headline runs done 06:21
-  (292 simulator + 68 real-Aker jobs; 1.5M base, so fast).
-- TripClick headline finding (11-14, for discussion): at 1%, ours (greedy_none) hits 4.6% at
-  retention 0.932, LRU (our hit policy, K 10) 7.0% at 0.930, real Aker tuned ~11% (Aker paper default:
-  19% at retention 0.70; its exact-repeat hits alone are 6.2%). The ceiling of the cached contents
-  ("oracle" in online_summary: best hit rate the contents allow at the target) is 7.2% for greedy vs
-  8.8% for LRU: the gap is population (greedy fills the cache once from the warm-up; a 3-month real
-  log drifts; recency follows it), not the hit policy; calibration is also conservative here (0.93
-  realized vs 0.9 target). Same pattern on the SPACEV real log at 10%. Not acted on: a cache
-  population question (the project's next phase), Jialin's call.
 - MedRAG-Zipf headline (11-14): with 500 questions, 0.3% of the 23.9M corpus (~143 top-500
   entries) already holds the working set, so the standard sizes are flat. Smaller sizes run with
   the 0.3% job set (budget substituted, `/tmp/mx/medrag_small.sh`); the panel shows 0.01 / 0.03 /
@@ -2901,26 +2836,6 @@ Redo (Jialin: go ahead), run_backend_redo.sh:
   Beam width 32 everywhere: v1 used beam 2 (TriviaQA 0.95 needed L 2000, ~740 ms).
 - AIO lock (11-14): the first diskann_aio held the lock while waiting; a waiter suspended by a quiet
   batch would have blocked every timing run on the lock. Now the lock is held only to check and open.
-- Reboot (11-14 ~19:56): /tmp (RAM) was wiped, with all of /tmp/mx (queue registry, learned peaks,
-  growth factor, completion flags, job lists, ad-hoc chain scripts); no results were lost (all on
-  disk). Recovery 20:19: /tmp/mx is now a symlink to ~/mx-state (on disk; after a reboot only the
-  symlink must be recreated: `ln -sfn /home/jialind/mx-state /tmp/mx`, and the registry cleared);
-  flags of finished steps restored by hand (INDEX_AKER, TIMING_PROBE_V2, REQ, HE, TSTATES_ESCI,
-  TIMING3C, HEADLINE_tripclick-ip, HEADLINE_medrag-ip); chain scripts that only lived in /tmp/mx are
-  now in the repository (run_medrag_small_states.sh). Relaunched: mx_watchdog4.sh, run_backend_redo.sh
-  (probe and workload recall skip as done; selection unchanged; answers restarted from scratch:
-  in progress at the reboot), run_timing_new_workload.sh for both new workloads,
-  run_medrag_small_states.sh. Learned memory peaks start again from the priors.
-- Plot locations (11-14): plot_headline.py / plot_timing.py now write only the latest versions to
-  `simulations/approximate_hits/results/latest/` (headline.png, timing.png, timing_table.md; not in
-  git, as everything under results/ except summary/: the plots include TripClick-derived results).
-  Old drafts moved to results/summary/old_drafts/; results/summary/ keeps the earlier curated figures.
-- Drift diagnostics (11-14, Jialin's questions): the headline's "ours" is already the drift-handling
-  form (greedy_score_rebuild: score-drift detection + rebuild); on TripClick 1% it rebuilt 8 times and
-  still reached 4.2%. Queued (/tmp/mx/diag_drift.txt, ad-hoc priority, 80 runs, 1% and 10%, seeds 0
-  and 1, TripClick and SPACEV real log): (a) the other detection / response forms on the natural
-  order (greedy_all_rebuild, greedy_all_recal, greedy_retention_rebuild, greedy_hitrate_rebuild,
-  greedy_score_recal); (b) ours and LRU on a random reordering of the same requests (stream random).
 
 ### 9ab. Why LRU beats ours (11-14 evening; decided: real logs always use the drift-handling form)
 
@@ -2930,94 +2845,21 @@ Redo (Jialin: go ahead), run_backend_redo.sh:
   POPULATION under the same guarantee.
 - Not only real logs: LRU also wins at 10% on the stationary Zipf traces (SPACEV 0.6: 36.7 vs 24.1;
   TriviaQA 0.6: 71 vs 51); ours wins at small caches.
-- Cause 1, candidate cap: the greedy cache picks entries only from the candidate share of the
-  warm-up (20% of 20,000 requests = 4,000) and never admits new queries; at 10% it holds ~3,000
-  entries of ~280 vectors (top-K + shell), LRU ~50,000 entries of K 20. On the SPACEV Zipf traces
-  only 2-7% of post-warm-up requests repeat any earlier request, so LRU's lead there comes from
-  approximate hits of its many entries. Rebuilds draw candidates from 20% of a window: even fewer
-  entries (TripClick 10%: 764 after rebuilds vs 1,705 at warm-up), so rebuild HURTS at 10%
-  (TripClick 13.8% vs 20.4% without detection).
-- Cause 2, temporal locality on real logs: TripClick in random order, 1%: ours 10.1% vs LRU 4.4%
-  (seeds 0 and 1 agree); natural order: ours 4.6% vs LRU 7.0%. No detection / response form fixes
-  the natural order (score / retention / hitrate / all, recal / rebuild: 3.5-6.2%); the drift is
-  gradual, the KS-type alarms fire, rebuilds have small candidate pools. SPACEV real log: ours wins
-  at 1% (4.5 vs 3.2-3.7), LRU at 10% (10.2 vs 7.7: cause 1).
-- Test of cause 1 running: --warm-split 0.6 0.2 0.1 0.1 and 0.4 0.3 0.15 0.15 (12k / 8k candidates),
-  SPACEV 0.6, TriviaQA 0.6, TripClick, 1% and 10% (/tmp/mx/warm_split.txt). TripClick 1% unchanged
-  (4.5-5.0%: cap not binding at 1%, 826 entries).
 - Timing harness: ours is static or `--ours-recal` (recalibration + audits); detection and cache
   rebuilds are NOT implemented there. Main timing batch held (/tmp/mx/TIMING_GATE) until decided.
 
-### 9ac. Decisions and plan (11-14 night, Jialin away ~24 h)
+### 9ac. Decisions and plan (11-14 night)
 
-- Variants kept side by side; which one is called "ours" is decided later from multiple scenarios:
-  ours-static, ours-drift (detection + shadow rebuild), LRU (our warm-up cache + calibrated hit test,
-  every miss admitted at fixed K, least-recently-used eviction), and a new continuous variant
-  (below). Real logs (TripClick, SPACEV real log) always use the drift-handling forms.
 - Timing: drift handling must run its own logic live in the timing harness (no replay of
   simulator installs). Time both ours-static and ours-drift (plus LRU, Aker, QVCache).
-- Periodic re-selection was tried before (5p-5q) and dropped; its problem was partly labeled rebuild
-  data (hits labeled only when audited, up-weighted 1/a: unbiased but noisy exactly on the hot
-  queries; and only labeled queries can be candidate centers). New continuous variant to prototype:
-  every miss (fully labeled by the backend) becomes a candidate entry; entry size chosen by
-  estimated utility (hits per vector); eviction by lowest estimated utility AND by LRU (Jialin
-  expects these to be similar; test both).
 - Plan: (1) drift handling in eval_timing_online; (2) release TIMING_GATE after checking it;
   (3) prototype the continuous variant in online_sim; (4) analyze capped-K (/tmp/mx/maxk.txt) and
   warm-up-length (/tmp/mx/warmup_len.txt) tests; check every 30 min.
-- Entry size (11-14, `--max-ball-k 20`: the same greedy selection limited to top-20 entries, LRU's
-  size; seed 0, hit % / retention): ESCI 10% 30.3 -> 16.4 (LRU 25.6), ESCI 1% 10.1 -> 7.2 (LRU 0.4),
-  SPACEV Zipf 0.6 1% 13.2 -> 10.6 (LRU 11.6), Zipf 0.99 1% 50.6 -> 46.4 (LRU 47.3), TripClick 1%
-  4.6 -> 4.3 (LRU 5.2). Larger entries are genuinely better when chosen by utility; on ESCI (no
-  repeats) capped greedy falls below LRU at 10%. Greedy's average entry grows with the budget
-  (SPACEV Zipf 0.6: ~30 / 76 / 134 / 275 distinct vectors per entry at 0.3 / 1 / 3 / 10%).
-- Simulator fixes for the timing harness (11-14): `make_parser()` (parser shared with the harness),
-  `Sim.cache_state()` (hit-path state of the current cache), `Sim.last_hold` (held-out calibration
-  requests of an installed rebuild); with --backend-file the exact truth falls back to the prep's
-  top500.npy when topU1000.npy is missing (TriviaQA / TripClick / MedRAG warm-up states would
-  otherwise have crashed).
-- Timing harness `--method ours_drift` (class OursDrift): the simulator's controller (Sim: label
-  window, detect, alarm reset, post-alarm shadow-rebuild checks, calibrate) runs live on the run's
-  own scores (harness hit path) and labels (backend answers); installs build a new hit path
-  (background work), held-out calibration requests re-scored on it. Validation: tc-test (TripClick
-  alias, exact answers as "backend"), harness vs simulator on the same 40k requests
-  (results/timing_test/tc-test).
 - ours_drift validation (tc-test, 1%, 40k requests after the 20k warm-up): simulator events
   alarm 21k, 24k, rebuild 29k, then alarms / rebuilds at 31k-60k; harness: identical through the
   29k rebuild, then a few thousand requests apart (the harness scores through its HNSW hit path,
   the simulator exactly), 4 rebuilds installed, 22.5 s background. Hit rate 2.8% vs 3.6%, retention
   0.927 vs 0.917. The harness needs scikit-learn in .venv-ann (installed 1.6.1, numpy 1.25.0 kept).
-- Timing sets (11-14): final = 134 jobs: ours (static) and ours_drift on every stationary workload,
-  ours_drift only on the SPACEV real log; "new" set: TripClick ours_drift only, MedRAG both.
-  plot_timing shows ours_drift as its own line. TIMING_GATE removed (22:30): the batch starts when
-  the backend answers and warm-up states are done.
-- Continuous variant `online_sim --method ogreedy [--og-evict utility|lru] [--og-span N]` (11-14):
-  after each batch, greedy (the offline rule: marginal hits per new vector, from the current
-  cache) over candidates = this batch's misses at every K plus current entries grown to larger K;
-  scoring = misses of the previous --og-span requests (default cal-span 20k; fully labeled);
-  victims by credit per vector (served answer vectors supplied / k over the span) only while below
-  the candidate's gain per vector, or LRU whenever room is needed; both windows seeded from the
-  warm-up requests; memory trimmed to M. Bugs found in smoke tests and fixed: scoring candidates on
-  their own misses (every miss served itself: ~90% of entries replaced per batch); unseeded credit
-  window (582 of 826 warm-up entries evicted in batch one). TripClick 1%, requests 20k-30k:
-  ogreedy-utility 8.0% / 0.907 vs ours 7.0% / 0.902, LRU K10 7.1% / 0.894. Full runs queued:
-  /tmp/mx/ogreedy.txt (6 workloads x 1%, 10% x 2 eviction rules, seed 0).
-- ogreedy fixes (11-14 23:24-23:38), after the first full results (now *_v1.json, void): (1) the
-  exchange compared ORACLE gains of candidates with SERVED credits of incumbents: gains now scaled
-  by rho = served / oracle hits over the span (warm-up in-sample rates as a prior); (2) main cause
-  of collapse: an eviction was assumed to free all its members, but shared vectors stay cached, so
-  greedy overspent and the final memory trim removed old entries with no value test (TripClick 10%:
-  1,763 -> 483 entries, retention 0.81 in a window); now freed = vectors held by no other remaining
-  entry, and victims are valued per such vector. Check, requests 20k-45k, 10%: TripClick 27.3% /
-  0.913 (ours 22.5 / 0.907, LRU K20 23.5 / 0.918, v1 22.3 / 0.858); ESCI 32.4% / 0.906 (ours 30.2 /
-  0.910, LRU K20 26.1 / 0.906, v1 26.6 / 0.874). Full set rerun with the fixed code.
-- ogreedy (fixed) results, seed 0, hit % / retention / 5k windows below T (of 16), vs ours
-  (greedy_none), ours-drift, LRU best: ESCI 1% 10.8/0.920/0 (ours 10.1, LRU 0.4); ESCI 10%
-  32.8/0.914/0 (30.3, 25.6); SPACEV Zipf 0.6 1% 17.0/0.919/1 (13.2, 11.6); Zipf 0.99 1%
-  53.3/0.918/0 (50.6, 47.3); SPACEV real 1% 5.7/0.935/1 (4.5, 3.2); TripClick 1% 7.4/0.927/5 (4.6,
-  7.0); TripClick 10% 28.4/0.909/5 (20.4, 24.3); TriviaQA Zipf 0.6 1% 25.1/0.914/1 (19.8, 17.5).
-  Utility eviction >> LRU eviction (og-lru: Zipf 0.99 1% 33.0, Zipf 0.6 1% 6.2). Caveat: windows
-  below T on TripClick (5 of 16; LRU 1-4): the cache changes every batch, calibration lags.
 - Warm-up length (11-15, /tmp/mx/warmup_len.txt; seed 0; hit % / retention on requests after 60k
   for every run): SPACEV Zipf 0.6 10%: ours 24.2 / 33.7 / 40.5 at warm-up 20k / 40k / 60k, LRU K20
   39.1 / 39.4 / 40.0; Zipf 0.6 3%: ours 18.0 / 23.9 / 30.1, LRU 19.4 / 24.0 / 27.5; Zipf 0.99 3%:
@@ -3030,43 +2872,13 @@ Redo (Jialin: go ahead), run_backend_redo.sh:
   ~12,900 of ~49: ogreedy admits a new query only with support from earlier misses (exact repeats
   are 6.6% there), so new queries lose to growing entries; LRU bets on recency. Residual gap =
   evidence-driven vs recency-driven admission.
-- Windows below T on TripClick are shared with LRU (both dip to ~0.88 at windows 10-12, requests
-  ~70k-80k, then recover): a property of that log period. --og-split with maintained labels (fresh
-  calibration against the current cache, build / calibration halves) did not reduce them (1%: 7 of
-  16 windows below, 9.5% / 0.907); kept as an option, not the default.
 
-- Headline values, continuous greedy (og, ogreedy_utility, seeds 0 and 1) vs ours vs LRU (hit %, retention), 11-15 03:00:
-  spacev-aker-0.3 0.3%: og (3.4, 0.938) ours (3.0, 0.92) lru (1.6, 0.931) | 1%: og (6.1, 0.926) ours (4.4, 0.932) lru (4.6, 0.926) | 3%: og (10.1, 0.918) ours (8.0, 0.921) lru (10.6, 0.917) | 10%: og (19.7, 0.914) ours (14.3, 0.92) lru (27.3, 0.917)
-  spacev-aker-0.6 0.3%: og (12.7, 0.92) ours (10.3, 0.922) lru (5.9, 0.925) | 1%: og (17.0, 0.919) ours (13.3, 0.92) lru (11.6, 0.919) | 3%: og (21.3, 0.92) ours (17.3, 0.919) lru (18.7, 0.917) | 10%: og (31.3, 0.919) ours (24.1, 0.917) lru (36.7, 0.914)
-  spacev-aker-0.99 0.3%: og (49.6, 0.915) ours (47.4, 0.913) lru (42.6, 0.911) | 1%: og (53.7, 0.914) ours (50.5, 0.913) lru (47.3, 0.914) | 3%: og (58.2, 0.911) ours (54.7, 0.913) lru (53.9, 0.916) | 10%: og (66.1, 0.911) ours (59.6, 0.912) lru (67.0, 0.915)
-  triviaqa-ip-0.3 0.3%: og (2.5, 0.922) ours (2.9, 0.916) lru (1.0, 0.931) | 1%: og (12.5, 0.917) ours (8.7, 0.916) lru (6.1, 0.908) | 3%: og (26.3, 0.918) ours (19.4, 0.914) lru (19.0, 0.916) | 10%: og (60.1, 0.909) ours (38.2, 0.909) lru (62.9, 0.908)
-  triviaqa-ip-0.6 0.3%: og (10.7, 0.918) ours (11.7, 0.912) lru (6.2, 0.91) | 1%: og (25.5, 0.913) ours (19.9, 0.912) lru (17.7, 0.91) | 3%: og (38.7, 0.915) ours (31.9, 0.913) lru (29.9, 0.917) | 10%: og (68.4, 0.91) ours (50.8, 0.909) lru (71.3, 0.907)
-  triviaqa-ip-0.99 0.3%: og (58.7, 0.913) ours (57.0, 0.912) lru (53.2, 0.912) | 1%: og (66.5, 0.912) ours (64.0, 0.914) lru (62.4, 0.911) | 3%: og (75.0, 0.91) ours (71.8, 0.909) lru (71.1, 0.911) | 10%: og (91.4, 0.913) ours (81.3, 0.908) lru (91.3, 0.913)
-  esci1m 0.3%: og (6.8, 0.926) ours (6.1, 0.924) lru (0.1, 0.885) | 1%: og (10.9, 0.919) ours (9.8, 0.917) lru (0.1, 0.851) | 3%: og (17.4, 0.916) ours (15.4, 0.914) lru (10.0, 0.919) | 10%: og (33.0, 0.913) ours (29.8, 0.912) lru (25.0, 0.91)
-  spacev-real 0.3%: og (4.5, 0.947) ours None lru None | 1%: og (5.7, 0.936) ours (4.6, 0.939) lru (3.5, 0.95) | 3%: og (7.4, 0.924) ours None lru None | 10%: og (10.5, 0.907) ours (7.6, 0.918) lru (10.1, 0.925)
-  tripclick-ip 0.3%: og (5.4, 0.934) ours (2.2, 0.937) lru (2.4, 0.931) | 1%: og (7.9, 0.927) ours (4.4, 0.921) lru (7.0, 0.929) | 3%: og (13.8, 0.919) ours (7.3, 0.92) lru (12.4, 0.919) | 10%: og (28.1, 0.913) ours (14.1, 0.911) lru (25.0, 0.916)
-  medrag-ip 0.01%: og (50.4, 0.918) ours (44.3, 0.921) lru (23.7, 0.918) | 0.03%: og (67.3, 0.913) ours (57.2, 0.919) lru (40.9, 0.904) | 0.1%: og (73.8, 0.912) ours (59.7, 0.923) lru (70.5, 0.909) | 0.3%: og (88.9, 0.919) ours (66.4, 0.919) lru (91.8, 0.91)
-  og >= ours at every cell except TriviaQA 0.3% (0.3 / 0.6 Zipf: 2.5 vs 2.9, 10.7 vs 11.7); og >= LRU except the 10% cells of SPACEV 0.3 / 0.6 (19.7 vs 27.3, 31.3 vs 36.7), TriviaQA 0.3 / 0.6 10% (60.1 vs 62.9, 68.4 vs 71.3), SPACEV 0.99 10% (66.1 vs 67.0), SPACEV 0.3 3% (10.1 vs 10.6), MedRAG 0.3% (88.9 vs 91.8). Every og cell meets T.
 - `--og-fresh` (11-15): fresh misses (no evidence of their own) admitted at the K whose hindsight
   value on this run is best (earlier half of the miss window, as if admitted at each K, scored on
   the later half; mean gain over the current cache per new vector, x rho, scaled to the credit
   span), while it beats the victims' credit per vector. Aim: the large-cache cells where LRU's
   recency bet wins (SPACEV / TriviaQA Zipf 0.3-0.6, 10%) without hurting ESCI. Test queued
   (/tmp/mx/og_fresh.txt, 12 cells, seed 0).
-- `--og-fresh` result (seed 0): +1 point at 10% (SPACEV 0.3 20.9 vs 19.8, 0.6 32.1 vs 31.1, 0.99
-  66.2 vs 66.2; LRU 26.7 / 36.9 / 67.1), but -6 at SPACEV 0.6 1% (10.9 vs 17.0) and -1 at SPACEV
-  0.3 3%; neutral on ESCI / TripClick / MedRAG. Not adopted (kept as an option). The remaining
-  large-cache gap on SPACEV / TriviaQA Zipf 0.3-0.6 is open.
-- --og-span (window of misses and credits): 40k >= 20k (default) > 10k slightly (SPACEV 0.6 1%:
-  17.4 / 17.0 / 14.3; TripClick 1%: 8.8 / 7.4 / 6.4; ESCI 10%: 33.0 / 32.8 / 33.2): not sensitive.
-- Honesty fix (11-15 04:30): rho used every request's retention (log ret_hist), including
-  unaudited hits, which a real cache cannot know. Now: served hits (known) / oracle hit rate
-  estimated from the labeled requests of the span (misses weight 1, audited hits 1 / rate) x
-  requests. Other ogreedy inputs checked (credits: served answers; scoring: misses' backend
-  answers; candidates: backend top-R, counted; seed: warm-up, all labeled). TripClick 10% check:
-  27.3% / 0.912 (rho 0.84-0.86) vs 27.3% / 0.913 before. All ogreedy headline runs (80) and the
-  LRU-eviction runs (12) rerun with the fixed code; previous outputs archived as *_v3.json. The
-  og-span / og-fresh / og-split diagnostics above used the previous rho (difference ~0).
 - Timing harness `--method ours_online` (class OursOnline, on LRU's incremental cache): the
   simulator's ogreedy controller runs live on the run's scores, labels and served answers; after
   each batch the harness cache is changed to the controller's entry set (balls / shells from the
@@ -3074,19 +2886,6 @@ Redo (Jialin: go ahead), run_backend_redo.sh:
   Check (tc-test, 1%, 40k requests): harness 6.9% / 0.943 vs simulator 8.5% / 0.923 (the same
   harness-vs-simulator gap as ours_drift: approximate in-cache search, slightly lower scores);
   13,874 entry changes; 189 s background (~4.7 s per 1,000-request batch).
-- Timing final set now 158 jobs (+24 ours_online, every main cell incl. the SPACEV real log);
-  TripClick / MedRAG "new" set likewise. At ~26 min per job: ~68 h of quiet machine.
-- Headline values after the honesty fix (rho from labeled requests only; 11-15 06:00), og vs ours vs LRU (hit %, retention); every cell moved <= 0.6 points:
-  spacev-aker-0.3 0.3%: og (3.3, 0.94) ours (3.0, 0.92) lru (1.6, 0.931) | 1%: og (6.0, 0.926) ours (4.4, 0.932) lru (4.6, 0.926) | 3%: og (10.0, 0.92) ours (8.0, 0.921) lru (10.6, 0.917) | 10%: og (19.7, 0.913) ours (14.3, 0.92) lru (27.3, 0.917)
-  spacev-aker-0.6 0.3%: og (12.7, 0.921) ours (10.3, 0.922) lru (5.9, 0.925) | 1%: og (17.1, 0.918) ours (13.3, 0.92) lru (11.6, 0.919) | 3%: og (21.2, 0.922) ours (17.3, 0.919) lru (18.7, 0.917) | 10%: og (31.5, 0.917) ours (24.1, 0.917) lru (36.7, 0.914)
-  spacev-aker-0.99 0.3%: og (49.5, 0.916) ours (47.4, 0.913) lru (42.6, 0.911) | 1%: og (53.7, 0.913) ours (50.5, 0.913) lru (47.3, 0.914) | 3%: og (58.2, 0.91) ours (54.7, 0.913) lru (53.9, 0.916) | 10%: og (66.1, 0.911) ours (59.6, 0.912) lru (67.0, 0.915)
-  triviaqa-ip-0.3 0.3%: og (2.6, 0.921) ours (2.9, 0.916) lru (1.0, 0.931) | 1%: og (12.4, 0.917) ours (8.7, 0.916) lru (6.1, 0.908) | 3%: og (26.5, 0.917) ours (19.4, 0.914) lru (19.0, 0.916) | 10%: og (59.9, 0.91) ours (38.2, 0.909) lru (62.9, 0.908)
-  triviaqa-ip-0.6 0.3%: og (10.8, 0.918) ours (11.7, 0.912) lru (6.2, 0.91) | 1%: og (25.4, 0.914) ours (19.9, 0.912) lru (17.7, 0.91) | 3%: og (38.8, 0.915) ours (31.9, 0.913) lru (29.9, 0.917) | 10%: og (68.4, 0.91) ours (50.8, 0.909) lru (71.3, 0.907)
-  triviaqa-ip-0.99 0.3%: og (58.8, 0.913) ours (57.0, 0.912) lru (53.2, 0.912) | 1%: og (66.6, 0.911) ours (64.0, 0.914) lru (62.4, 0.911) | 3%: og (75.0, 0.91) ours (71.8, 0.909) lru (71.1, 0.911) | 10%: og (91.4, 0.913) ours (81.3, 0.908) lru (91.3, 0.913)
-  esci1m 0.3%: og (6.8, 0.926) ours (6.1, 0.924) lru (0.1, 0.885) | 1%: og (10.8, 0.919) ours (9.8, 0.917) lru (0.1, 0.851) | 3%: og (17.5, 0.916) ours (15.4, 0.914) lru (10.0, 0.919) | 10%: og (33.1, 0.914) ours (29.8, 0.912) lru (25.0, 0.91)
-  spacev-real 0.3%: og (4.5, 0.946) ours None lru None | 1%: og (5.7, 0.937) ours (4.6, 0.939) lru (3.5, 0.95) | 3%: og (7.4, 0.922) ours None lru None | 10%: og (10.5, 0.909) ours (7.6, 0.918) lru (10.1, 0.925)
-  tripclick-ip 0.3%: og (5.2, 0.937) ours (2.2, 0.937) lru (2.4, 0.931) | 1%: og (8.5, 0.925) ours (4.4, 0.921) lru (7.0, 0.929) | 3%: og (13.2, 0.918) ours (7.3, 0.92) lru (12.4, 0.919) | 10%: og (28.4, 0.911) ours (14.1, 0.911) lru (25.0, 0.916)
-  medrag-ip 0.01%: og (50.3, 0.918) ours (44.3, 0.921) lru (23.7, 0.918) | 0.03%: og (67.3, 0.913) ours (57.2, 0.919) lru (40.9, 0.904) | 0.1%: og (73.9, 0.912) ours (59.7, 0.923) lru (70.5, 0.909) | 0.3%: og (88.9, 0.919) ours (66.4, 0.919) lru (91.8, 0.91)
 - Entry-size cap on ogreedy at 10% (seed 0; --max-ball-k): SPACEV 0.3 19.8 (3,509 entries) ->
   K<=100 34.6 (12,781) / K<=50 27.9 (14,075), LRU K20 26.7; SPACEV 0.6 31.2 (3,558) -> 42.2
   (12,422) / 36.0 (11,718), LRU 36.9. At large budgets greedy over-chooses top-200 / 500 entries
@@ -3101,19 +2900,14 @@ Redo (Jialin: go ahead), run_backend_redo.sh:
   batch's candidates scored against each half over the current cache; per K, among the top fifth
   by earlier-half gain per vector, phi_K = later gain / earlier gain), every 5 batches. v1 outputs
   archived (*_kcal_v1.json); v2 rerun on the same 12 cells.
-- --og-kcal v2 results (seed 0): phi falls with SMALLER K (TripClick 1%: K10 0.19 ... K500 0.48;
-  SPACEV 0.99 1%: 0.24 ... 0.51): small entries' predicted gains hold up worse on later requests,
-  so it does not steer toward small entries. Hits: TripClick 1% 9.8 (vs 7.3), 10% 29.0 (28.5);
-  SPACEV 0.3 / 0.6 10% 20.2 / 31.2 (19.8 / 31.2; cap K<=100: 34.6 / 42.2); TriviaQA 0.6 10%
-  69.3 (68.9; cap 69.0); others within 0.3. Not adopted as default.
-- Open question (for Jialin): at 10% on SPACEV Zipf 0.3 / 0.6, capping ogreedy's entries at K 100
+- Open question: at 10% on SPACEV Zipf 0.3 / 0.6, capping ogreedy's entries at K 100
   gives 34.6 / 42.2 vs LRU 26.7 / 36.9 (uncapped 19.8 / 31.2), but the cap is a hand setting and
   does not help TriviaQA 0.6. The per-size cross-check says big entries generalize at least as
   well candidate by candidate, so the cap's gain is likely a dynamic (myopia) effect: growing an
   existing entry wins each batch's comparison but uses memory that many later-arriving queries
   would use better. Not resolved.
 
-### 9ad. Timing cost cuts (11-15, approved by Jialin)
+### 9ad. Timing cost cuts (11-15)
 
 - Breakdown of the v3 timing jobs: ~half of each job re-timed DiskANN alone and DiskANN with equal
   memory (~8 min per job at 62 ms), identical for every technique of a workload. Re-estimate of the
@@ -3126,18 +2920,18 @@ Redo (Jialin: go ahead), run_backend_redo.sh:
   from timing_v4/<prep>/backend_s<every>.json.
 - Cut 2: 1 request in 50 timed (was 20); hit rates still over the whole stream. Check cells in the
   same batch: SPACEV 0.6 and TriviaQA 0.6, 1%, ours and LRU, also at 1 in 20 (with their own arms).
-- Estimated batch: ~8-10 h. Proposed, not done (Jialin to decide): compose per-request latency from
+- Estimated batch: ~8-10 h. Proposed, not done: compose per-request latency from
   cache-only time + the request's DiskANN time measured once (technique runs would no longer hit the
   disk while timed); build the shared warm-up cache once instead of per technique; static ours'
   untimed decisions outside the quiet window.
 - Batch status 11-15 21:30 (TIMING4, 172 jobs, started 16:38): the 10 DiskANN-arm jobs took ~3.4 h
   (~21 min each: the equal-memory arm opens DiskANN with 4 node-cache sizes); per-technique jobs
   (SPACEV): ours ~2-3 min, drift 2-6, continuous 5-14 (controller work 3-9 min is wall time, counted
-  as background), LRU 6-11, Aker / QVCache 1-2. One cell ran "contended" (my own commands during the
+  as background), LRU 6-11, Aker / QVCache 1-2. One cell ran "contended" (other commands during the
   batch): oursdrift SPACEV 0.6 1%, moved to timing_v4/contended_old and rerun. Batch loop stopped
   at 21:30 after job ~29 (done jobs kept; the rest skip on restart) to edit the harness and run the
   composed-timing check on a quiet machine.
-- Cost items (Jialin 11-15): (2) warm-up product shared: Sim.warm_product / restore_warm, the first
+- Cost items: (2) warm-up product shared: Sim.warm_product / restore_warm, the first
   drift / continuous run of a cell stores timing_v4/<prep>/warm_b<b>.pkl, later ones load it (the
   simulator's warm-up before replay took ~4 min per drift / online run; ~1.6 h over the batch).
   (3) static ours untimed pass outside the quiet window: dropped as small (ours jobs are 2-3 min;
@@ -3166,12 +2960,6 @@ Redo (Jialin: go ahead), run_backend_redo.sh:
   QVCache 6.23 / 6.40 (<= 3.7%); six at once = one at a time within 2%; p99 within 7%. TriviaQA 0.6
   (no gap needed): LRU 66.5 / 66.8 (par / live), continuous 61.9 / 62.4. The TriviaQA live runs are
   the real results of those cells.
-- Estimate for the rest of the final set (138 technique jobs): live ~12 h sequential vs composed ~2-3 h
-  at 12 at once; baselines (~3.4 h) needed either way. Launched 01:33: run_timing_final.sh = the 7
-  remaining DiskANN-only arms (quiet, sequential) then run_timing_composed.py (12 workers x 4 cores).
-  Final timing results mix 29 live runs (SPACEV 0.99, 0.6 partly, TriviaQA 0.6 1%) and composed
-  runs; the JSON args record --compose-backend. Then: TripClick / MedRAG chains (their waiting
-  scripts need TIMING4.DONE, which the killed live batch never set).
 - In-cache search list found too small on TriviaQA at 10% (11-16 06:30): the partial timing plot showed
   static ours at TriviaQA Zipf 0.99 10% with hit rate 0.052 (simulator 0.81; 1%: 0.598 vs 0.64),
   speedup 1.02. Cause: the harness's hit path searches the cached vectors with HNSW (search list 256, fixed
@@ -3201,7 +2989,7 @@ Redo (Jialin: go ahead), run_backend_redo.sh:
   with the cache's memory as a node cache (grey dashed) is 1.4-1.5x there, above every technique;
   (c) SPACEV Zipf 0.99: 1.5-1.8x; TriviaQA 0.99 1%: 2.0-2.4x.
 
-### 9ae. Plan after the first full timing plot (11-16 evening, decided with Jialin)
+### 9ae. Plan after the first full timing plot (11-16 evening)
 
 Findings that drive it: (1) speedup = baseline / mean latency: ours' hit path (HNSW kNN over cached
 vectors) costs every request 1-24 ms (kNN 0.5-23.4 ms; balls 0.1-0.2; intruder count 0.1-0.75; model
@@ -3211,7 +2999,7 @@ decision depends only on the kNN radius (and the intruder count measured against
 neighbor identities; the served answer (the 10 points) matters for retention. SPACEV 0.6 10%, 1,500
 requests: search list 64 (neighbor recall 0.908) gives median radius ratio 1.0000 (p95 1.015), 99.8%
 equal decisions, retention of exact-hit queries 0.911 vs 0.924; list 128 (0.949): 100%, 0.922.
-The 0.975 neighbor-recall target was my choice from an earlier SPACEV check, not derived.
+The 0.975 neighbor-recall target was chosen from an earlier SPACEV check, not derived.
 (3) DiskANN with a node cache: SPACEV 9.6 -> 6.8 ms with 54k nodes (0.5%), 6.5 at 1.6M; ESCI 8.5 ->
 6.5 (3.2k nodes) ... 5.4 (100k); TriviaQA 74.0 -> 73.6 / 72.7 (100k / 884k): hub nodes at the search
 start, independent of repetition (same at every Zipf); latency-bound (few sequential reads) vs
@@ -3235,7 +3023,7 @@ e. No heuristic pre-check with new parameters. Exact bound (skip the kNN when th
 
 ### 9af. Phase 2 results and the v5 timing harness (11-16 night)
 
-Goal reminder (Jialin): every caching technique was losing to "DiskANN + node cache" in some cells,
+Goal reminder: every caching technique was losing to "DiskANN + node cache" in some cells,
 which looks bad. v5 therefore gives every arm (baseline, every technique's misses) a base node cache
 outside the cache budget; speedups shrink, and can later be raised again by tuning the backend to a
 higher recall (dearer misses). The two-stage hit path removes ours' main handicap: the every-request
@@ -3249,12 +3037,11 @@ x4 per step, stop at the first step that gains < 3%; backends/<prep>/node_cache.
 | SPACEV real log | 64.98 | 2,999 | 61.35 |
 | ESCI | 8.67 | 300 | 6.82 |
 | TriviaQA 0.6 | 75.42 | 2,999 (10 MB) | 73.79 |
-| TripClick | 11.39 | 1,828 | 9.42 |
 | MedRAG | 13.24 | 7,166 (24 MB) | 11.48 |
 SPACEV Zipf 0.99 uses 0.6's choice, TriviaQA 0.3 / 0.99 use 0.6's (same index; eval_timing.base_node_cache).
 OPEN: the stop rule ends at the first flat step. SPACEV real gains little from 3k to 12k nodes but a
 lot further out (57.7 ms at 54k, 45.6 ms at 10% of points, doc 9ae), so its base cache is probably
-too small: the equal-memory arm can still beat the techniques there. Needs Jialin's call (a large
+too small: the equal-memory arm can still beat the techniques there. Open (a large
 base node cache outside the budget is a design choice).
 
 Stage-1 / stage-2 tuning (stage1_tune.py; 11-16 fixes: index builds were single-threaded, ~2 h per
@@ -3267,8 +3054,6 @@ TriviaQA 10% build -> --threads; the stage-2 reference was brute force, which SP
   noise of 6 concurrent runs); the full set is tuned fp32-only.
 - Stage 1 (hit decision): search list 16 passes nearly everywhere (agreement >= 0.99, |dhit| <= 0.005),
   0.1-0.5 ms per request; TriviaQA 0.6 needs 64 (1%) / 128 (10%), SPACEV real 10% 256.
-- Stage 2 (served points on hits): 32-128 on ESCI / TripClick / MedRAG / SPACEV Zipf, 256-512 at
-  SPACEV 0.6 3-10% and SPACEV real, 512 TriviaQA 1%, 2048 TriviaQA 10% (1024 loses 0.006).
 - (Tables in timing_v4/<prep>/stage1_b<b>.json; the 600-request versions in stage1_first_version/.)
 
 v5 harness (eval_timing_online.py / eval_timing.py / eval_timing_backend.py):
@@ -3286,16 +3071,7 @@ v5 harness (eval_timing_online.py / eval_timing.py / eval_timing_backend.py):
   per request, hit rate 0.111, retention 0.932. LRU / drift / continuous run (0.087 / 0.114 / 0.116 hit
   rate, retention 0.91-0.94). Audit accounting checked with audit rate 0.5 (12 audits, 9.7 ms each,
   excluded; hits 0.52 ms).
-- timing_jobs.py --set v5 (results/timing_v5/<prep>/, states from timing_v4): the final set's workloads
-  and techniques plus TripClick (real log: no static ours) and MedRAG (0.01-0.3%); 10 arm jobs + 202
-  technique runs. run_timing_v5.sh: tuning (run_stage1_all.sh) -> quiet arms one at a time -> composed
-  runs 12 at once (run_timing_composed.py --set v5 --version timing_v5). Flag /tmp/mx/TIMING_V5.DONE.
 - Not yet: plot_timing.py still reads timing_v4; backend-recall sensitivity test (9ae d) after v5.
-- Tuning, final (22:15): >= 200 exact hits in every cell (n 600-4,800 requests). Stage 1 = 16 everywhere
-  except TriviaQA 10% (128 / 128 / 64 at Zipf 0.3 / 0.6 / 0.99), SPACEV real (64 at 1%, 512 at 10%).
-  Stage 2 = 32-128 (ESCI, TripClick, MedRAG, SPACEV Zipf), 256 (SPACEV 0.6 3-10%), 512 (TriviaQA 1%,
-  SPACEV real 1%), 1024 (SPACEV real 10%), 2048 (TriviaQA 10%). With 600 requests TriviaQA 0.6 1% had
-  picked 64 for stage 1; with 1,200 (304 hits) 16 passes.
 - SPACEV Zipf 0.3 1% / 3%: the state has no cutoff (no feasible one at the end of the warm-up: static
   ours serves nothing there; v4 hit rate 0.000), so no request is an exact hit at any n. The
   recalibrating controllers pick cutoffs later (v4 traces, median: 1%: drift 2.04, LRU 2.40, continuous
@@ -3305,7 +3081,7 @@ v5 harness (eval_timing_online.py / eval_timing.py / eval_timing_backend.py):
   environment verdict; rerun it if contended.
 - plot_timing.py: TIMING_VERSION=timing_v5 selects the v5 results.
 
-#### 9af (cont.). v5 first results and two harness bugs (11-17 early morning, Jialin away)
+#### 9af (cont.). v5 first results and two harness bugs (11-17 early morning)
 
 Bugs found and fixed while the batch ran:
 - AIO limit: with a node cache, open_diskann warms the cache with 32 threads = 32 AIO contexts per
@@ -3336,10 +3112,6 @@ First v5 results (05:40; * = corrected pre-fix run). Speedup over DiskANN + base
   node$ wins: hit rates 9-24% bound any cache at ~1.25x; the extra node cache gains 26% at 10%.
 - SPACEV real log (DiskANN recall 0.9): 1%: Aker 1.04, cont.* 1.03, node$ 1.05; 10%: Aker 1.09, drift*
   0.99, node$ 1.33. Aker / node$ win.
-- TripClick: 1%: Aker 1.10, cont.* 1.00; 10%: Aker 1.20, cont.* 1.11 (hit rate 0.246 vs Aker 0.183,
-  but its lookup costs ~1 ms per request: balls 0.31 + shell 0.43 + kNN 0.25 + serve, vs 9.4 ms
-  DiskANN; Aker's lookup ~0.04 ms). node$ < 1. Aker wins. In the simulator (headline) Aker also beats
-  ours at TripClick 1% (11.1% vs ogreedy 8.5%).
 
 Why SPACEV real is weak (not a two-stage effect; v4 had the same 3.7%): the headline plot uses an
 exact backend, the timing states a DiskANN backend at recall 0.9 (0.95 = 132 ms was over the old 100 ms
@@ -3348,14 +3120,7 @@ than a 0.9-recall DiskANN, so labels drop, the warm-up cutoff rises (state 1.71 
 exact-backend simulator run at 10%) and is lost 29% of the time: drift ours serves 3-6% in the
 stationary part vs ~10% in the simulator. Same mechanism, weaker, at recall 0.95 elsewhere. A SPACEV
 real run at 0.95 (search list 2000, beam 16, 0.953) would cut it and make misses dearer, but its answers
-take ~10 h (the 0.9 ones took 9.5 h, O_DIRECT reads at ~15k/s): not started, Jialin to decide.
-
-Where the remaining lookup cost is (two-stage made kNN small): balls (distance to every entry center)
-and shell (intruder count over 10 balls' samples) now dominate on many-entry caches (TripClick 10%:
-0.31 + 0.43 ms; LRU's many small entries: balls 1.24 ms). An index over entry centers with an exact
-bound (fit = (r_nn + d)/r >= (r_nn + d)/r_max per radius group) would cut balls without a new
-tolerance: idea, not implemented. Also: with no cutoff (cal.lam None) no request can hit, so the score
-is only needed for labels and could be background work (static SPACEV 0.3 1%: 0.97 -> ~1.0): not done.
+take ~10 h (the 0.9 ones took 9.5 h, O_DIRECT reads at ~15k/s): not started.
 
 #### 9af (cont.). v5 complete (11-17 09:20): 202 runs, all audited runs rerun after the fix
 
@@ -3373,15 +3138,6 @@ extra node cache ("node$"), speedup over DiskANN + base node cache:
 | SPACEV Zipf 0.3 | 0.98 / 1.00 / 1.07 | 1.11 / 1.07 / 1.11 | node$ wins (ties at 10%) |
 | ESCI (no repeats) | 1.04 / 0.99 / 1.09 | 1.16 / 0.99 / 1.26 | node$ wins; ours beats Aker / QVCache |
 | SPACEV real log (DiskANN 0.9) | 1.03 / Aker 1.04 / 1.05 | 1.00 / 1.09 / 1.33 | Aker / node$ win |
-| TripClick log | 1.00 / Aker 1.10 / 0.99 | 1.11 / 1.20 / 0.93 | Aker wins |
-Ours (some variant) beats every other technique AND node$ on 6 of 10 workloads (all with repetition
-skew: SPACEV 0.99 / 0.6, TriviaQA x3, MedRAG); continuous greedy is the best ours almost everywhere.
-Loses: low-reuse SPACEV 0.3 and ESCI to node$ (a cache cannot reach 1.26x at 9-24% hits), and the two
-real logs to Aker (SPACEV real: label vs a 0.9-recall backend, above; TripClick: ~1 ms lookup vs 9.4 ms
-DiskANN, and fewer hits than Aker at 0.3-3%).
-In flight: SPACEV real at DiskANN recall 0.95 (search list 2000, beam 16): answers started 05:31
-(backends/spacev-real95/, --share-deep: one search per query; check 200/200 identical), ~10 h. Then
-it needs states, tuning, a quiet arm and composed runs as workload alias spacev-real95.
 
 #### 9af (cont.). SPACEV real log at DiskANN recall 0.95 (alias spacev-real95, 11-17 12:00)
 
@@ -3411,67 +3167,7 @@ list: 1.26 -> 1.13 at 10%; SPACEV real 0.9 -> 0.95: 1.33 -> 1.05). Aker never hi
 Next: SPACEV Zipf 0.6 at 0.97 (search list 256, beam 16, spacev10m index; alias spacev-aker-0.6-r97),
 started 14:25. 0.98 / 0.99 not started (settings not probed for ESCI beyond 0.9775 at search list 200).
 
-### 9ag. Why ours loses to Aker on TripClick (11-17 afternoon, with Jialin)
-
-Decided: SPACEV real's main numbers use DiskANN recall 0.95 (spacev-real95; the plot's SPACEV real panel
-now shows it). Sensitivity so far: only ESCI and SPACEV Zipf 0.6 at 0.97, 1% and 10%, every main
-technique (ours x3, LRU, Aker / QVCache with the settings picked for 0.95, not retuned); no more queued.
-SPACEV Zipf 0.6 at 0.97 (search list 256, beam 16, DiskANN 18.2 ms): 1%: cont. 1.13, static / drift
-1.09, LRU 1.07, Aker 1.03 (ret 0.89), node$ 1.02; 10%: LRU 1.28, cont. 1.27, static 1.19, Aker 1.13,
-node$ 1.09.
-
-Cost side (aker_gap.py): DiskANN is fast on TripClick (9.4 ms) because 0.95 needs only search list 128
-(beam 32), like ESCI / SPACEV Zipf (100), not because of the node cache (1,828 nodes; 11.4 ms without).
-Our lookup costs twice as much there (1.01 ms per request at 10%: kNN 0.26, balls 0.32, shell 0.43) as on
-SPACEV (0.47) since vectors are 769-d float32 (SPACEV 100-d int8, ESCI 384-d), and Aker gets many hits
-(18.3% vs ours 25.2% at 10%: ratio 1.4, vs 2.2 on SPACEV 0.6 and ~inf on ESCI). LRU (our rule) gets
-1.5-1.8x Aker's hits at every size but paid ~1.2-1.5 ms per request outside the stage timers. Diagnosis
-(TripClick 10%, LRU, run alone): batch run hits 4.82 / misses 13.48 ms (0.87x) -> alone 2.71 / 11.45
-(1.08x) -> alone, gc disabled 1.99 / 10.89 (1.16x; Aker 1.20). Python cyclic GC ~0.6 ms per request;
-12 concurrent composed runs with heavy background HNSW inserts ~2 ms per miss (memory bandwidth; the
-11-15 composed-vs-alone check covered static runs only). NO_GC=1 env switch added (diagnostic).
-
-Hit side. TripClick timed requests: 68% new, 14% near-duplicates, 18% exact repeats (6.6% of requests
-repeat within 2,000 requests, 2.8% within 10). Hit rate per class at 1%: Aker recent repeats 88%, near-
-dups 29%; ours drift 11% / 4%; cont. 36% / 11%; LRU (our rule) 80% / 61% (all: 16.8% vs Aker 10.1%).
-Offline / windowed population (greedy + rebuild, continuous greedy) misses short-term repetition; LRU
-admission catches it. Why the headline (simulator) disagrees (LRU 7.0% vs harness 16.6%): the simulator
-updates LRU / ogreedy once per 1,000-request batch, so a repeat within the batch can never hit; 5.5% of
-TripClick requests repeat a query from the same batch (other workloads <= 0.7%). Simulator LRU 1%:
-batch 1000 7.0%, batch 100 9.9% (retention 0.92-0.93). Drift detection on LRU: 15 alarms in 80 batches
-(each discards all labels -> next batch no cutoff, then a strict cutoff from one batch of labels); LRU's
-own churn moves the score / hit-rate distributions, so the tests mostly false-alarm (headline runs have
-detection off for LRU / ogreedy).
-Fix 1 (in progress): online_sim --update-every U (admission / eviction every U requests; calibration and
-drift per batch). Continuous greedy scores a candidate on earlier misses only, so a first occurrence is
-not admitted even per request (admitted after its 2nd, hits from its 3rd).
-
-Plot: dotted lines "Ours, best case": the best (target-meeting) ours / drift / continuous / LRU run's
-same timed requests and hits, misses charged exactly their DiskANN time, (a) hits at their measured
-stage-2 serve time, (b) hits free. Reading (v5): TripClick best case 1.15-1.43x > Aker 1.09-1.20x at every
-size (current LRU hits suffice); SPACEV real 0.95 best case = Aker (1.04 / 1.09): hit rate, not cost;
-ESCI 0.95 best case ~= node$ (ties), at 0.97 above it; SPACEV Zipf 0.3 1-3% best case <= node$ (low reuse).
-
-### 9ah. Refactor: one cache implementation, request path in C++ (11-17 evening, decided with Jialin)
-
-Why: the simulator (online_sim.Cache, batch-vectorized, cache updated once per 1,000-request batch with
-full rebuilds) and the timing harness (eval_timing_online: own Ours / LRU / OursDrift / OursOnline,
-incremental, per request) were two implementations of the same cache; their differences caused the
-recent mismatches (TripClick LRU 7.0% vs 16.6%, labels, drift alarms, two-stage only in timing) and the
-Python request path costs ~1 ms per request on fast backends (interpreter work, cyclic GC).
-Decided: (1) the request path (cached-vector index, stage 1 / 2 search, ball fit, intruder count,
-score, serve; incremental add / evict; LRU bookkeeping) in C++ (pybind11), used by both headline and
-timing; calibration, drift detection, greedy / continuous greedy / LRU population, drivers stay in
-Python (background work, still changing); (2) graph library hnswlib 0.8.0 (vendored headers,
-Apache-2.0: markDelete / unmarkDelete for evictions; FAISS vs hnswlib benchmark only as a background
-sanity check); (3) headline runs keep exact (brute-force) search over the cached vectors, timing the
-two-stage graph path; headline backend stays exact; (4) QVCache's request path also to C++ (fairness);
-(5) a workload registry replaces the symlink aliases and per-workload special cases; (6) one replay
-driver, per-request admission, calibration / drift on the batch schedule; old code kept as the
-reference until parity tests pass, then deleted.
-Environment: Python 3.9 has no headers installed (no sudo), so the new code runs in .venv-core
-(Python 3.11; numpy 1.25.0, scipy 1.13.1, scikit-learn 1.6.1, faiss-cpu 1.8.0, diskannpy 0.7.0,
-pybind11 3.1.0, hnswlib, matplotlib, pytest).
+### 9ah. Refactor: one cache implementation, request path in C++ (11-17 evening)
 
 Milestone 1 (done): simulations/approximate_hits/cachecore/ (cachecore.cpp, build.sh, __init__.py).
 State: cached vectors refcounted by id (dense store + hnswlib graph; evicted -> markDelete, revived ->
@@ -3493,130 +3189,12 @@ Not yet: database changes (inserts / deletes, the data-change experiments) are n
 core; those stay on the old simulator. Quantization range is fixed per run (from the warm-up sample)
 instead of recomputed at every rebuild as online_sim.prepare does.
 
-#### 9ah (cont.). Node-cache full curves; decision (11-17 19:10)
-
-node_cache_curve.py --full (to 10% of the points, quiet): ESCI 0 / 300 / 1,200 / 4,800 / 19,200 /
-76,800 nodes = 8.69 / 6.80 / 6.58 / 6.47 / 6.15 / 5.62 ms: no saturation below the cache budget (within 3%
-of the best only at 76,800 nodes = 7.7% of the points, ~140 MB). SPACEV real at recall 0.95 (search list
-2000): 129.7 ms without, 127-130 ms at every size up to 1.9%: the node cache does not matter there.
-Decided (Jialin): keep the small base node caches (ESCI 300 nodes); the equal-memory line shows what the
-rest of the memory would buy DiskANN.
-Milestones 2-5 code (committed): core_cache.CoreCache (online_sim --cache-impl core), per-request
-admission (--update-every 1), timed per-request mode (--timing-compose / --timing-every, --core-ef1 /
---core-ef2), QVCacheCore (simulator QVCache on cachecore.QVCore, per-request inserts; timed mode with
-hnswlib mini-indexes, search list 64), workloads.py registry. Parity / validation runs queued:
-run_core_parity.sh (TripClick 1%, python vs core: greedy, LRU, continuous greedy; LRU per request),
-run_core_timing_check.sh (timed mode vs v5 harness: SPACEV 0.6 1% static / LRU; TripClick 10% LRU /
-continuous / drift).
-
-#### 9ah (cont.). Parity, validation and the v6 batch (11-17 evening)
-
-Parity (online_sim --cache-impl python vs core, TripClick 1%, 20 batches): greedy + rebuild identical
-(20 / 20 batches); LRU / continuous greedy within 0.002 hit rate, 0.006 retention: with --bits 32 (no
-quantization) LRU is identical (20 / 20, same memory and entries), so the only difference is the fixed
-quantization range (by design). Per-request LRU (core, --update-every 1), TripClick 1%, full stream:
-15.1% hits, retention 0.912 (per-batch headline LRU 7.0%; Aker 11.1%).
-hnswlib vs FAISS (bench_hnsw_libs.py, 10% caches of SPACEV / TripClick / TriviaQA): within ~10% in
-time and recall at every search list; hnswlib slightly faster at the small stage-1 lists.
-Core per stage, 10% caches (state of the static warm-up cache, one thread): TripClick ef1 16: kNN 0.13,
-balls 0.23, shell 0.29, serve 0.16 ms per request (v5 Python: 0.26 / 0.32 / 0.43, serve 0.71 per hit);
-SPACEV 0.6: 0.08 / 0.13 / 0.004 / 0.06.
-Timed-mode validation vs v5 (same answers, baseline latencies, search lists): SPACEV 0.6 1% static:
-hit 0.108 both, 6.69 vs 6.73 ms (1.064x vs 1.057x); TripClick 10% drift: 1.02x vs 0.94x (hits 1.38 vs
-2.06 ms, misses 10.35 vs 10.97); SPACEV 0.6 1% LRU: 0.98x vs 0.99x; TripClick 10% LRU: 1.045x vs 0.87x
-(with the 36 tuning jobs running), 1.125x alone (hits 2.00, misses 11.27; Aker 1.20x). LRU's remaining cost
-is algorithmic: ~4,000 small entries at 10%, balls 0.75-1.09 ms and shell 0.77-0.89 ms per request
-(entries x 769-d, memory-bandwidth bound, so also sensitive to concurrent jobs).
-Fixes found on the way: lambda -inf now = every request takes the hit path (labels / tuning got
-stage-1 answers before); exact mode keeps no graph (was ~4x slower, 2.8 GB reserved at TriviaQA 10%);
-CoreCache bookkeeping incremental (Cache recomputed refcounts / shell union per call: per-request LRU
-10k requests > 25 min -> ~2 min); incremental graph inserts at efConstruction 40 (as the harness);
-continuous greedy keeps per-batch policy updates (its update re-scores 20,000 requests' misses, ~4 s per
-call; per-request admission for it needs an incremental implementation: open), lookups per request.
-Tuning on the core (tune_core.py, 36 cells): stage-1 lists differ from the FAISS tuning, which re-ranked
-5x candidates exactly (the harness never did): e.g. TripClick 10% 64 (FAISS tuning 16), stage 2 128 (same).
-v6 batch (jobs_v6.py, run_jobs.py, 8 at a time, 4 cores each): 340 timed runs: ours static / drift /
-continuous, LRU (k 20, per request), QVCache (core, hnswlib mini-indexes) and real Aker, Aker / QVCache
-at up to 3 candidate settings (best in the headline among those meeting the target) so the plot picks the
-best meeting the target in the timed run; arms from v5. First Aker runs failed (library path) and are
-rerun by run_v6_after.sh, which then times the two heaviest LRU cells alone, runs the headline per-request
-reruns (LRU k10 / k20 x 2 seeds, QVCache 16x8 grid, on TripClick, SPACEV real, SPACEV 0.99, TriviaQA 0.99:
-same-batch repeats 5.5% / 0.7% / 4.1% / 10.8% of requests; others <= 0.12%) and the plots.
-
 ### 9ai. Cheaper ball fit / intruder count; which "ours" wins (11-18 early morning)
 
-Variants of our hit rule: static (greedy at warm-up, fixed), drift handling (greedy + score drift test +
-shadow rebuild; headline greedy_score_rebuild), continuous greedy (ogreedy, utility eviction, per-batch
-updates), LRU with our rule. Best variant meeting the target, v6 timing / headline (headline: per-request
-reruns where done): continuous greedy wins 27 / 36 timing cells and 22 / 32 headline cells; static ties
-it within 0.01x in 4 timing cells; LRU wins TripClick 0.3-3% in both (short-term repetition: 14.7-23.9%
-hits vs 5-13%) and the 10% caches in the headline (SPACEV 0.3 / 0.6 / 0.99, TriviaQA 0.3 / 0.6, MedRAG
-0.3%), in timing only TriviaQA 0.3 10% and MedRAG 0.3%. Drift handling never wins. Open: per-request
-admission for continuous greedy (the TripClick small-cache gap).
-
-Untimed checks (ballfit_experiments.py, 10% warm-up caches, 5,000 test requests):
-- A: score from the 3 NEAREST balls (and intruders over the 10 nearest), model refit + recalibrated:
-  hit rate vs best-fit balls: SPACEV 0.6 21.5 vs 21.9%, TripClick 27.5 vs 27.4, TriviaQA 0.6 41.1 vs 42.7.
-- B: best fit among the m nearest centers, state model / cutoff: decision agreement >= 0.99 down to m 64
-  (SPACEV, TripClick), 128 (TriviaQA); smaller m serves more at lower retention (missed best balls ->
-  fewer intruders), so m must be tuned or the path recalibrated.
-- C: 1-bit RaBitQ intruder counts (state model): decisions agree 0.995 / 0.93 / 0.87; D: with the model
-  refit and cutoff recalibrated on RaBitQ counts: SPACEV 22.0 vs 21.9%, TripClick 26.7% (ret 0.902) vs
-  27.4% (0.894): the model tolerates the count error. Decided: packed 4-bit codes now, RaBitQ later as a
-  separate step (it also changes the sample's memory charge).
 Core changes (cachecore.cpp): packed 4-bit shell codes (two per byte, per-dimension lo / step; distance
 ||x||^2 + ||v||^2 - 2 x.lo - 2 sum x_i step_i c_i with ||v||^2 stored: identical counts; parity with the
-Python simulator 20 / 20 batches), center index (hnswlib over entry centers) with ball modes fit-m / near,
-near-scan (nearest by full scan), near scans caches of <= 1,000 entries (speed only). Interleaved
-microbenchmark (TripClick static warm-up caches, loaded machine, ratios fair): 10%: ball finding 0.88 ->
-0.35 ms (near, center index), intruder count 0.66 -> 0.38 (packed); 1%: balls 0.23 -> 0.21, count 0.16 ->
-0.095. A first end-to-end TripClick run (timing_v6b) ran beside heavy headline jobs and is not usable for
-timing (hit rates / retention unchanged).
-Pool statistics (online_sim --pool-stats; jobs_v6 --set pool, 60 runs): per hit, entries holding served
-vectors, greedy cover size, best single entry's share of the served top-k, best single-entry retention vs
-the backend's top-k. Test (TripClick 1%, 5 batches, greedy): 3.1 entries hold served vectors, cover 1.42,
-best entry 94% of the served top-k, single-entry retention 0.846 vs pool 0.882.
-Scheduling (03:00): headline per-request reruns ~12 / h (exact scans per request, 8 threads each), 65 / 264
-done; paused with SIGSTOP (run_quiet_now.sh, /tmp/mx/paused_pids.txt) for the quiet checks (solo LRU cells,
-then TripClick near / fit-packed runs, 4 at a time, timing_v6c), resumed automatically afterwards.
-
-#### 9ai (cont.). Quiet TripClick checks (timing_v6c, 11-18 03:32-04:38)
-18 timed runs, 4 at a time on an otherwise idle machine. `fitpacked_` = default ball fit + packed 4-bit
-shell codes, `near_` = nearest-center ball (center index) + packed codes. Same composed timing as v6
-(each miss charged that request's measured DiskANN latency). Speedup over DiskANN alone (mean latency;
-v6 = float codes, best fit, 8 runs at once):
-
-| budget | variant | v6 | fit + packed | near + packed | best Aker meeting the target |
-|---|---|---|---|---|---|
-| 0.3% | LRU, our rule | 1.127 (hit 0.146) | - | 1.126 (0.142) | 1.084 |
-| 1% | LRU, our rule | 1.119 (0.174) | 1.142 (0.174) | 1.138 (0.174) | 1.101 |
-| 1% | continuous greedy | 1.032 | 1.038 | 1.038 | |
-| 10% | LRU, our rule | 1.012 (0.326) | 1.037 (0.326) | 1.165 (0.335) | 1.201 (hit 0.183, ret 0.937) |
-| 10% | continuous greedy | 1.119 (0.251) | 1.138 (0.248) | 1.125 (0.245) | |
-| 10% | drift handling | 0.988 | 1.016 | 0.988 | |
-
-- Sanity: fit + packed hit rates match v6 within 0.001 for LRU and within 0.004 for continuous greedy
-  (packed codes move a few intruder counts; drift handling moves more, 0.134 -> 0.124 at 10%, because
-  its drift test and rebuilds amplify small differences). Retention stays at 0.909-0.934 everywhere.
-- Mean stage costs per request, TripClick 10% LRU: ball finding 1.29 ms (v6) -> 1.16 (fit, quiet)
-  -> 0.27 (near); intruder count 0.84 -> 0.76 -> 0.73; first-stage kNN 0.43. With `near`, the intruder
-  count is now the largest term. The packed codes alone save ~0.1 ms here; most of the v6 -> quiet gain
-  at 1% comes from the quiet machine.
-- Result: `near` lifts TripClick 10% LRU from 1.04x to 1.17x but it is still below Aker's 1.20x: we
-  serve 33.5% of requests vs Aker's 18.3%, yet our hit path costs ~1.6 ms per request on average vs
-  Aker's ~0.04 ms lookup. Below 10% we beat Aker at every size (0.3%: 1.13 vs 1.08, 1%: 1.14 vs 1.10).
-  `near` does not help continuous greedy (its balls are already few; near picks balls with larger
-  shells, intruder count 0.20 -> 0.30 ms).
-- Next lever for the 10% cells: the intruder count (fewer shell samples per ball, or 1-bit RaBitQ codes,
-  9ai D), not the ball search.
-- Bug found: QVCacheCore with --qv-graph and no --timing-compose tried to load the timing file (TypeError
-  at start); fixed (load only in timed mode). Only the 4 QVCache graph twins (below) hit it; rerun.
 
 #### 9ai (cont.). Cost of the graph path in the headline (graph vs exact twins, 11-18 05:30)
-The headline per-request reruns now search the cache with the two-stage graph path (hnswlib; QVCache:
-mini-index graphs, --qv-graph) instead of exact scans. To measure what that costs, 8 TripClick cells
-already finished with exact scans were rerun with the graph path (results/online_v6_graphcheck). The
-backend answers are exact in both. Hit rate (retention of hits):
 
 | budget | method | exact scans | graph path | change in hit rate |
 |---|---|---|---|---|
@@ -3633,61 +3211,17 @@ backend answers are exact in both. Hit rate (retention of hits):
   sees the same graph path it is served with. Graph misses mean some useful entries are not found.
 - QVCache with a tight threshold (D 0) loses ~17% of its hits and ~0.035 retention. No QVCache setting
   here meets the 0.9 target in either mode, so its headline point (best below target) moves little.
-- Aker (real library) uses its own index in both modes, so the graph path costs only ours and QVCache:
-  the headline comparison against Aker is conservative by about 2-5% of our hit rate on TripClick.
-- Only TripClick was checked. The loss may differ on other workloads (e.g., larger caches, other
-  dimensions); add twins elsewhere if a headline cell is close.
 
-### 9aj. Status check, plot agreement, wins and losses (11-18 12:40, Jialin back)
+### 9aj. Status check, plot agreement, wins and losses (11-18 12:40)
 
 State: headline per-request reruns done except 1 run; pool statistics 57 / 60; plots redrawn 12:37
 (results/latest/headline.png, timing.png). New queues (all untimed, run beside each other):
-- v6_twins (61 runs): graph-path twins of the 65 exact-search headline runs already done (all TripClick:
-  11 LRU, 54 QVCache), into results/online_v6_graphcheck. Measures what dropping brute force cost.
 - attrib (24 runs, results/attrib): why timing hit rates are below headline hit rates (next section).
 - v6_headline_exact (jobs_v6.py --set headline-exact; 199 runs + 65 copies of exact runs already done,
   results/online_v6_exact): the 264 headline reruns with exact search over the cache, 8 threads each.
   Starts after every other queue (run_exact_last.sh), main sizes first.
 
-Do the two plots agree? Aker: yes, within 0.3 points in every cell (same code, same stream; headline
-Aker uses the exact backend, timing the DiskANN answers, and it does not matter for Aker). TripClick LRU
-and QVCache: within 0.1-1.9 points (both are per-request on the graph path). Ours and LRU on all other
-workloads: no. The timing hit rate is lower than the headline's by 1-4 points on SPACEV, 3-11 on
-TriviaQA, 2-10 on ESCI (timing > headline on MedRAG LRU, +1 to +16, whose headline LRU is still the old
-per-batch run). Differences between the two kinds of runs (args diff, TriviaQA 0.3 10%): timing uses the
-DiskANN recall-0.95 answers as backend (headline: exact answers), shell samples drawn from the 10
-nearest balls only (headline: 3 balls, all intruders), the graph search lists tuned on the core, LRU
-k 20 (headline: best of 10 / 20) and the headline numbers are the mean of 2 seeds. See the attribution
-table below for which of these costs how much.
-
-Wins and losses against the best alternative (best of Aker, QVCache, and for timing also DiskANN with
-the cache's memory as extra node cache), best variant of ours (greedy / continuous / drift / LRU with
-our rule) picked after the fact, as the alternatives are:
-- Headline, per-request reruns (hit rate at recall 0.9): ours >= best alternative in all 40 cells
-  (smallest ratios: TriviaQA 0.99 1%: 1.12x, SPACEV real 10%: 1.27x, SPACEV 0.99 1%: 1.30x, TripClick
-  0.3 / 1 / 3%: LRU 14.7 / 18.0 / 23.9% vs Aker 9.2 / 11.1 / 13.6%, 10%: 34.2 vs 18.3%). Before the
-  per-request LRU rerun, TripClick 0.3-3% were losses (ours 5.2 / 8.5 / 13.2% vs Aker 9.2 / 11.1 / 13.6).
-- Timing (speedup over DiskANN alone): ours wins 27 of 36 cells. The 9: SPACEV Zipf 0.3 at 0.3 / 1 / 3%
-  (node$ 1.02 / 1.07 / 1.08 vs ours 1.00 / 1.00 / 1.04; low reuse), ESCI at all four sizes (node$ 1.05 /
-  1.09 / 1.17 / 1.26 vs ours 1.05 / 1.06 / 1.08 / 1.17), SPACEV real 10% (Aker 1.088 vs 1.057) and
-  TripClick 10% (Aker 1.20 vs 1.12 in v6; 1.165 with the new ball finder, quiet run). Closest wins:
-  TripClick 3% +0.6%, SPACEV real 1% +0.8%, TripClick 1% +1.6%.
-
-### 9ak. Exact-repeat fast path, RaBitQ shell codes, fewer shell samples (11-18 afternoon, approved by Jialin)
-
-Goal: cut our per-hit cost on TripClick 10% (hit path ~1.6 ms per request vs Aker's ~0.04 ms lookup; free
-hit decision would give 1.40x vs Aker 1.20x).
-
-Exact-repeat fast path (`--core-repeat-fast`, core `set_repeat_fast`): the core keeps a hash of every entry's
-center (FNV-style over the vector's bytes; exact compare on a match). A request equal to a cached center is
-served that entry's own k nearest ball members, skipping kNN, ball finding, shell count and model. With an
-exact backend, that is the backend's top-k for that query (retention 1). With the DiskANN backend, it is the
-first k of the backend's deep list for it, close to its top-k answer. The request scores FAST_SCORE (1e9):
-it is served at every cutoff, so calibration counts it as a hit at every cutoff. Its label comes from
-audits, as for any hit. Batch lookups (fit / calibration) still compute its full features; the model is
-fit on the normal features. Not served before a lambda exists. TripClick: 18% of timed requests are exact
-repeats (9ag). Only our cache (ours / LRU with our rule) has it: Aker already serves exact repeats cheaply.
-QVCache could get the same shortcut.
+### 9ak. Exact-repeat fast path, RaBitQ shell codes, fewer shell samples (11-18 afternoon)
 
 RaBitQ shell codes (`--core-shell-code rabitq`, core `set_rabitq`): 1-bit RaBitQ as the untimed check (9ai C/D,
 ballfit_experiments.RaBitQ). The centroid is the first sample's mean, with a dense random orthogonal rotation
@@ -3704,96 +3238,18 @@ estimate is biased up near the boundary (many samples just outside), but tracks 
 Fewer shell samples: no code; `--f 0.95` (shell 5% of memory instead of 15%) and `--shell-balls 3` (count over
 the 3 nearest balls' shells instead of 10).
 
-Runs (timing_v6c/tripclick-ip, quiet window via run_quiet2.sh, 4 at a time, untimed queues paused): LRU and
-continuous greedy x {fast, rabitq, fastrq, fastf95, fastsb3} x 10% / 1% / 3% / 0.3%, against the near_ runs of
-9ai (same quiet conditions). Untimed smoke runs first (results/smoke9ak, TripClick 1% LRU).
-
-Smoke runs (untimed, TripClick 1% LRU k 20, per request, near + timing settings; results/smoke9ak):
-baseline (near_, 9ai) 17.39% / 0.914; fast path 17.49% / 0.914; RaBitQ 18.01% / 0.913; both 17.96% / 0.915.
-The quiet window started 15:37 (13 processes paused).
-
-Graph vs exact twins, all 65 (TripClick, 9aj): LRU with our rule loses 1.5-5.9% of its hits (best setting
-k 20: 1% -1.5 / -3.1% for seeds 0 / 1, 0.3% -2.3 / -2.4%, 3% -4.5 / -5.9%), retention unchanged. QVCache:
-D 0 loses 17-19% of its hits and ~0.035 retention; every other D is within 0.8%. No QVCache setting meets
-0.9 on TripClick in either mode.
-
-#### 9ak (cont.). First quiet results, TripClick 10% and 1% (11-18 17:00)
-Speedup over DiskANN alone (hit rate, retention), all with the nearest-center ball finder and packed codes
-unless RaBitQ. Mean stage costs per request in ms (knn / balls / shell):
-
-| | LRU 10% | cont. greedy 10% | LRU 1% | cont. greedy 1% |
-|---|---|---|---|---|
-| near (9ai) | 1.165 (33.5%, .910) .43/.27/.73 | 1.125 (24.5%) | 1.138 (17.4%) | 1.038 (6.9%) |
-| + fast path | 1.184 (33.6%) .41/.26/.70 | 1.151 (25.2%) | 1.136 (17.4%) | 1.033 (6.6%) |
-| RaBitQ | 1.165 (31.8%, .918) shell .59 | 1.118 (24.0%) | 1.135 (18.0%) shell .18 | 1.056 (9.7%) |
-| fast + RaBitQ | 1.177 (31.9%) | 1.126 (24.0%) | 1.138 (18.0%) | 1.059 (9.7%) |
-| fast + f 0.95 | **1.267** (33.1%, .913) shell .21 | 1.141 (22.6%) | **1.144** (17.3%) shell .03 | 1.030 (5.8%) |
-| fast + 3 shell balls | 1.252 (32.9%, .913) shell .23 | 1.167 (24.0%) | | 1.044 (6.7%) |
-| Aker (best meeting 0.9) | 1.201 (18.3%, .937) | | 1.101 (11.1%) | |
-
-- TripClick 10% now beats Aker: 1.267x (LRU, fast path, shell 5% of memory) vs 1.201x. Fewer shell samples
-  are the lever: the intruder count drops from 0.70 to 0.21 ms per request at a 0.5-point hit-rate cost.
-- The fast path alone saves ~0.13 ms per request at 10% (1.165 -> 1.184), little at 1%.
-- RaBitQ as implemented is not faster: the per-request dense rotation (d^2 = 591k multiply-adds at 769-d)
-  and table build cost ~0.1+ ms, more than the per-sample savings on small shells (1%: 0.107 -> 0.181 ms).
-  A fast structured rotation (random signs + Hadamard, d log d) would remove most of that. Its counts change
-  hit rates: higher at 1% (LRU 17.4 -> 18.0%, continuous greedy 6.9 -> 9.7%), lower at 10% (33.5 -> 31.8%).
-- Caveat: f 0.95 was picked after seeing TripClick. Under the no-per-workload-tuning rule, the shell size
-  must come from one setting or rule for every workload (9ae: the dev-chosen split, eval_shell_budget), and
-  the other workloads must be checked with it before it replaces f 0.85.
-
 #### 9ak (cont.). Corrections and checks (11-18 evening)
-- QVCache / Aker lookup cost IS in the timing: every timed request's latency is the measured lookup plus,
-  on a miss, the composed DiskANN time. Only the per-stage breakdown (stage_ms) is ours-only. Mean latency
-  on hits (v6, 10%): QVCache 0.30-1.95 ms, Aker 0.02-0.05 ms, ours 0.48-0.69 ms (ESCI), 1.54 (TripClick
-  continuous greedy), 6.56 ms (SPACEV real continuous greedy: v6 ball finding scans every entry; the f95
-  rerun uses the nearest-center finder). On a miss, ours adds 0.3-2.8 ms to DiskANN's time; QVCache adds
-  0.0-2.0 ms.
-- SPACEV real: 7.32% of requests after warm-up are exact repeats of earlier queries (TripClick 18.8%,
-  SPACEV Zipf 0.3 2.4%, ESCI 0). Aker's 8.25% hits are almost all of them, and ours (8.4% in timing,
-  10.5% headline) are mostly the same requests: this log has little near-neighbor reuse beyond exact
-  repeats.
 - ESCI node cache (node_cache_curve, 9ah): 8.69 ms with no node cache, 6.80 at 300 nodes, 5.62 at 76,800;
   DiskANN alone in the arms (300 nodes) 6.73, node$ at 10% 5.35 ms. Not yet explained; check DiskANN's
   per-search I/O counts with and without the node cache.
 
-### 9al. Hit-rate ladder on static caches (11-18 evening, decided with Jialin)
+### 9al. Hit-rate ladder on static caches (11-18 evening)
 
 Direction change: instead of changing the implementation and re-timing to find what saves time at the same
 hit rate, measure first what each approximation costs in hit rate, on static warm-up caches, and only time
 the approximations that cost little. Then validate on a few targeted dynamic (per-request) runs.
 
-hit_table.py (one table per workload x budget x cache variant x backend): the simulator's warm-up cache,
-then for every distinct request (warm-up fit / calibration splits, and up to 50,000 post-warm-up requests)
-the raw ingredients of the hit decision: exact kNN over the cached vectors (nr, served answer, retention vs
-the backend's and the exact top-k), the 10 best-fitting and 10 nearest entries, single-entry serving
-(best-fit, nearest, best of 10), intruder counts for scope {3, 10} x order {fit, near} x sampling rate
-{4, 2, 1, 0.5, 0.25, 0.1} x p0 (nested draws: one pass) in float and 4-bit, RaBitQ at p0, the whole sample
-at p0, the vectors examined (cost proxy), and graph variants from the core (stage-1 nr at ef 16 / 64 / 256
-and the tuned ef, fit order, deployed counts, stage-2 served answers). Exact parts are batched matrix
-products. Validated: features equal the simulator's (max difference 0.0002), labels identical.
-Cache variants: default (f 0.85, K 10..500), maxk10 (K = k: past top-k only, like Aker / QVCache), f95,
-f100 (no shell); backends: exact, diskann (balls / shells / labels from DiskANN's lists and answers).
-hit_ladder.py: per variant, on random 30 / 30 / 40% train / calibration / test splits of the post-warm-up
-requests (5 draws): oracle hit rate (given the served answers), model with the best cutoff (ranking
-quality), model + calibrated lambda (online_sim's rule; every request labeled, as --oracle-cal), plus
-training-size and calibration-size sweeps and the as-deployed warm-up splits. --summary: every variant
-relative to the reference (3 best-fit balls + count over the whole 4-bit sample, exact search) across
-cells, and the cross-table comparisons (backend, cache variants, oracle whole cache vs single entry).
-First look (TripClick 1%, test with 1,000 requests only): on a static cache graph search costs nothing
-(median stage-1 nr ratio 1.001, served retention 0.1596 vs 0.1597): the 1.5-5.9% loss of the dynamic
-graph twins (9aj) must come from the online graph (incremental inserts at efConstruction 40, deletions).
-Cache composition there: 55% of cached vectors are in their entry's first k; entries K 10: 484, 20: 250,
-50: 75, 100: 15, 200: 2; shell 15% of memory.
-Queue: 200 jobs (5 cache / backend variants x 40 cells: 10 main workloads x 4 headline sizes), 12 at a
-time, after the f95 timing rerun (run_tables.sh). The exact-search headline rerun is cancelled (not
-started; its job file /tmp/mx/v6_headline_exact.txt is kept).
-Planned dynamic checks after the ladder: per-request LRU / continuous greedy on the online graph vs exact
-(graph degradation), the chosen cuts per request, and the 2 x 2 (past top-k vs expanded balls) x (single
-entry vs whole cache) on dynamic caches.
-
 #### 9al (cont.). Online graph check and first ladder results (11-18 23:30)
-Online graph (TripClick LRU k 20, per request, seed 0; hit rate / retention):
 
 | | 1% | 3% |
 |---|---|---|
@@ -3811,13 +3267,8 @@ continuous greedy, v6 4.8 / 8.9%; 10%: LRU 15.6 -> 9.5%); elsewhere small gains 
 
 Ladder, default cache, exact backend, all 40 cells (5 draws each; hit_tables/summary.md). Calibrated hit
 rate relative to the reference (3 best-fit balls + count over the whole 4-bit sample, exact search):
-- The reference gets 79% of the oracle on average (by workload 0.58 TriviaQA 0.3, 0.62 SPACEV 0.3, 0.71 ESCI /
-  TripClick, 0.78-0.83 TriviaQA 0.6 / SPACEV 0.6 / SPACEV real, 0.95-0.97 Zipf 0.99 and MedRAG).
 - Features: 2 balls lose nothing (mean 1.007, min 0.978); 1 ball 0.996 mean but 0.92 on SPACEV 0.3 (min
   0.69); without the intruder count 0.85 (min 0.41): the shell count matters, the 3rd ball does not.
-- Count precision: float counts beat the 4-bit codes by 5% on average (TriviaQA 0.3 +29%, SPACEV 0.3 / TripClick
-  +6%): the 4-bit scalar quantization with the sample's range is lossy. RaBitQ (1 bit of the raw vectors) is
-  about as good as or better than the 4-bit codes over the same shells (scope 10 balls: 0.974 vs 0.939).
 - Shell scope / size: counting over the shells of the 10 best-fitting balls instead of the whole sample:
   0.939 (TriviaQA 0.3 0.85, SPACEV 0.3 0.87); 3 balls 0.918; a quarter of the samples 0.88; more samples help
   (p x4 over 10 balls: 0.993).
@@ -3839,40 +3290,14 @@ rate relative to the reference (3 best-fit balls + count over the whole 4-bit sa
   New core option `--shell-range robust` (CoreCache), to validate per request.
 - DiskANN backend (all 40 cells), reference variant: 0.93 of exact on average (min 0.31); SPACEV 0.3 0.75,
   SPACEV real 0.87, TriviaQA 0.6 0.90, ESCI 0.93, the rest 0.96-1.0.
-- Past top-k only (maxk10, 27 of 40 cells so far): 0.50 of the default cache on average (SPACEV 0.3 0.04,
-  TriviaQA 0.3 0.23, SPACEV 0.6 / TriviaQA 0.6 ~0.34, ESCI 0.44, SPACEV real 0.54, MedRAG 0.67, Zipf 0.99
-  0.79-0.87, TripClick 0.92). Expanded balls roughly double the hit rate except where hits are repeats.
-- Cache composition at 1%: only 7-16% of cached vectors are in their entry's first k (SPACEV, TriviaQA,
-  SPACEV real), 41% ESCI, 55% TripClick; the shell sample is 15% of memory.
 - Whole cache vs one entry: the oracle of serving the best of the 10 best-fitting entries is 0.83 of the
   whole cache's on average (ESCI 0.63, TriviaQA 0.3 0.71, SPACEV real 0.76); calibrated, one entry gets 0.64.
   So of the two differences to Aker / QVCache, expanded balls matter most (x2), whole-cache serving next
   (x1.2 at the oracle, x1.6 calibrated).
 - The remaining f95 timing runs were cancelled at 00:28 (19 of 72 cells kept): one shell size does not fit
   every workload (ESCI fails at 1%), and the ladder will choose the configuration to time.
-- TripClick upload to Google Drive: README drafted (datasets/tripclick/README_upload.md); not uploaded, pending
-  Jialin's confirmation that the Drive folder is private (TripClick terms forbid public sharing / hosting of
-  any part, derived resources included).
 
 #### 9al (cont.). Headroom, calibration miss, consistent comparisons (11-19 02:00)
-- Upload: TripClick vectors, requests, texts, raw shards, README and LICENSE to gdrive:Datasets/tripclick
-  (Jialin confirmed; private use only).
-- Oracle gap, split (mean over sizes; oracle | model's best cutoff | calibrated): TriviaQA 0.3 26.4 | 19.1
-  (0.72) | 17.2; SPACEV 0.3 10.6 | 8.3 (0.79) | 7.0; ESCI 20.9 | 16.9 (0.81) | 15.4; TripClick 11.7 | 9.9 (0.85)
-  | 8.9; TriviaQA 0.6 36.4 | 30.2 (0.83) | 28.6; Zipf 0.99 / MedRAG 0.97-0.99 | ~0.98. Calibration costs
-  only 1-16% of the best cutoff; the model's ranking is the gap.
-- Model class: gradient boosting (depth 4) = logistic regression on the same features (TriviaQA 0.3 10%:
-  38.4 vs 38.9). Richer features (10 best-fit balls, counts at every sampling rate in float, RaBitQ, all
-  samples) help: TriviaQA 0.3 38.9 -> 42.3, ESCI 30.5 -> 32.0, SPACEV 0.3 14.0 -> 14.6, TripClick 19.9 ->
-  20.5, TriviaQA 0.6 50.8 -> 52.2; the oracle is 57.6 / 37.0 / 20.8 / 24.0 / 66.0. The rest is information the
-  features do not carry; hit_table_aug2.py adds the exact intruder count (from the query's own top-500) to
-  see how much of it is the sample's noise (queued, 40 default tables, with ladder reruns that also add
-  1-nearest / 2-nearest / best-fit-among-m-nearest ball variants and the rich-feature probe).
-- Calibration miss (deployed warm-up splits, later requests): only TripClick, all four sizes (retention
-  0.877-0.888). Random splits of the later requests are fine (0 of 200 draws below T - 0.01). Cause: the
-  warm-up requests are easier than the later ones for a cache built from them (TripClick 1%: mean retention
-  of the cache's answer 0.19 / 0.175 on the fit / cal splits vs 0.099 later; exact repeats of a cached
-  center 2.6-2.8% vs 1.6%). Other workloads: equal. A shift, not the normal approximation.
 - Calibration rule (threshold_selection.py, normal_fixed; weighted for audited hits): per threshold in a grid of
   100 fit-score quantiles, from the fit split's start threshold toward lenient: among calibration requests
   scoring >= lambda (n of them) lower bound = mean - z * sd / sqrt(n), z = 1.645 (delta 0.05); lambda = the last
@@ -3881,18 +3306,6 @@ rate relative to the reference (3 best-fit balls + count over the whole 4-bit sa
   5% hit rate), (2) calibration requests drawn like the future ones. Chosen by us (SUPG / BARGAIN); Hoeffding
   (width sqrt(ln(1/delta) / 2n) = 0.039 at n = 1,000 vs 0.006 for sd 0.12) and empirical Bernstein were
   compared on the detection tests (normal >> kl > hoeffding ~ eb) and eb admits nothing below ~10-20k.
-- Consistent comparisons (ratio of mean hit rates over a workload's sizes; the earlier mix of directions
-  and of oracle vs calibrated numbers was confusing): whole cache vs best-fit entry only, oracle / calibrated:
-  ESCI 0.64 / 0.12, TriviaQA 0.3 0.63 / 0.52, TriviaQA 0.6 0.72 / 0.55, SPACEV real 0.72 / 0.71, TripClick
-  0.81 / 0.59, SPACEV 0.3 0.82 / 0.74, MedRAG 0.96 / 0.61, Zipf 0.99 0.89-0.96 / 0.77-0.92. Past top-k only vs
-  default, calibrated / oracle: SPACEV 0.3 0.02 / 0.20, TriviaQA 0.3 0.23 / 0.45, TriviaQA 0.6 0.33 / 0.54, SPACEV
-  0.6 0.32 / 0.38, ESCI 0.35 / 0.50, SPACEV real 0.46 / 0.46, MedRAG 0.66 / 0.71, Zipf 0.99 0.78-0.87 / 0.79-0.88,
-  TripClick 0.89 / 0.87.
-- DiskANN backend vs exact (ratio of means over sizes), oracle / calibrated: SPACEV real 0.89 / 0.86, SPACEV 0.3
-  1.00 / 0.88, ESCI 0.96 / 0.91, TriviaQA 0.6 0.97 / 0.90, TriviaQA 0.3 0.99 / 0.92, others 0.97-1.00 / 0.96-1.00. The
-  oracle barely moves while the calibrated rate falls: the loss is in the features (balls and shells built
-  from DiskANN's lists, deep-500 recall 0.89 on TripClick), not in what is available to serve. Not yet split
-  into labels-only vs structure-only.
 
 #### 9al (cont.). Ball variants and the exact-count probe (11-19 02:15; 31 of 40 default tables)
 Upload done 01:45 (88 objects, 9.0 GiB, sizes checked). Calibrated hit rate relative to the reference:
@@ -3901,25 +3314,10 @@ Upload done 01:45 (88 objects, 9.0 GiB, sizes checked). Calibrated hit rate rela
   nearest: 1 ball 0.98, 3 balls 1.00 (ESCI 0.87, TriviaQA 0.3 1.16). So ESCI needs the radius-aware search over
   more than 10 centers; a center graph with fit among m = 10-64 is the candidate cut.
 - Rich features (10 balls, counts at every sampling rate, float, RaBitQ): 1.11 mean (TriviaQA 0.3 1.65).
-- Exact intruder count (not deployable, from the query's own top-500): 1.24 mean (TriviaQA 0.3 1.89, SPACEV 0.3 1.35,
-  ESCI 1.28, TripClick 1.28, SPACEV real 1.11, Zipf 0.99 / MedRAG 1.01-1.02); one ball suffices with it. Most of the
-  gap to the oracle is the sampled count's noise: better estimators of the intruder count (more or smarter
-  samples, floats, unions of shells) are the main model-side lever.
 
 #### 9al (cont.). All 200 tables and the dynamic validation done (11-19 12:50)
-(I did not check the queues between 02:15 and 12:50; the machine was idle from the end of the dynamic runs,
+(The queues were not checked between 02:15 and 12:50; the machine was idle from the end of the dynamic runs,
 roughly 06:00-12:50. Monitoring loops must stay inside long-running turns.)
-- Shell share f (static, calibrated hit rate relative to f 0.85, ratio of means over sizes): f 0.95: TripClick
-  0.83, TriviaQA 0.3 0.92, ESCI 0.94, TriviaQA 0.6 0.98, others 1.00-1.01; f 1.0 (no shell): TripClick 0.63,
-  TriviaQA 0.3 0.78, ESCI 0.86, TriviaQA 0.6 0.90. One f does not fit every workload; f 0.95 costs TripClick 17%
-  (the timing win at TripClick 10% came with 0.5 points less hit rate at that size only).
-- Dynamic validation (per request, untimed, DiskANN backend, graph search; hit % / retention), v6 timing
-  config vs V1 (4-bit robust range + inserts at 200) vs V2 (V1 + intruder count over the whole sample instead of
-  the 10 best-fit balls' shells): ESCI 10% LRU 15.6 / 16.8 / 23.1; ESCI 10% continuous 23.7 / 24.7 / 30.5;
-  SPACEV 0.3 1% continuous 2.2 / 3.8 / 5.6; TriviaQA 0.3 10% continuous 49.0 / 48.9 / 54.6; TripClick 10% LRU
-  32.6 / 32.9 / 34.6, continuous 25.1 / 25.3 / 27.9; SPACEV real 10% LRU 8.6 / 8.5 / 9.1; SPACEV 0.99 1% +0.4 / +1.3.
-  So the shell scope costs real hit rate dynamically (ESCI up to 8 points); the robust range and inserts at 200
-  add 0.1-1.6 points. Retention stays 0.905-0.929.
 - Timing batch 9al (timing_9al, 32 runs, 8 at a time, quiet machine, started 12:51): the eight cells above,
   LRU and continuous greedy, with fit-m (best fit among the 64 nearest centers), robust 4-bit range, inserts
   at 200 and the fast path; C1 counts over the whole sample, C2 over the 10 best-fit balls' shells.
@@ -3928,22 +3326,8 @@ roughly 06:00-12:50. Monitoring loops must stay inside long-running turns.)
 - C1 (count over the whole sample) is far too slow: hit path 6.4-13.6 ms per request vs 0.2-0.5 ms at 10 balls
   (SPACEV 0.99 1% LRU 0.41x vs 1.63x), though it gains hit rate. Unstarted C1 runs were skipped (marker only);
   C3 (intruder count over the shells of the 30 best-fit balls) replaces it in the full batch.
-- C2 (10 balls; fit-m 64, robust range, inserts 200, fast path) vs v6, speedup (hit %): ESCI 1% continuous 1.061x
-  (9.6) vs 1.049x (8.9); ESCI 10% continuous 1.228x (27.8) vs 1.172x (23.7); ESCI 10% LRU 1.056x (20.6) vs 0.953x
-  (15.6); SPACEV 0.99 1% continuous 1.891x vs 1.854x; TripClick 1% continuous 1.052x (8.6) vs 1.032x (6.5); SPACEV 0.3 1%
-  continuous 0.999x (3.8) vs 1.003x (2.2). Same speed, higher hit rate; ESCI 10% 1.228x still below node$ 1.258x.
 - Queue: timing_9al.txt (32 runs, 22 done at 14:15), then timing9al_full.txt (128 runs: C2 for every other cell,
   C3 for all cells), quiet, 8 at a time.
-
-#### 9al (cont.). Timing 9al, first batch complete (11-19 15:45)
-Speedup (hit %), v6 vs C2 (fit-m 64, 10-ball count, robust range, inserts 200, fast path): TripClick 10% LRU
-1.012x (32.6) -> 1.163x (33.6), 10% continuous 1.119x -> 1.136x, 1% LRU 1.119x -> 1.129x (18.0), 1% continuous
-1.032x -> 1.052x (8.6); TriviaQA 0.3 10% LRU 1.648x (53.9) -> 1.792x (55.2), continuous 1.600x -> 1.631x; SPACEV real
-10% LRU 1.056x -> 1.059x (9.0), continuous 1.057x -> 1.064x; ESCI 10% continuous 1.172x -> 1.228x, LRU 0.953x ->
-1.056x. Hit path of SPACEV real is still 2.7-3.5 ms per request (not the count; to profile). C3 (30 balls) on SPACEV
-0.6 1%: slower than v6 (0.932x LRU, 1.055x continuous) with +1.4 points of hit rate: the count is not worth
-more than ~10 balls there. Two C1 runs (TriviaQA 0.3 10%, whole sample) stopped after 1.8 h by PID.
-Full batch (timing9al_full.txt, 128 runs; C2 for the other cells, C3 for all) started 15:13, 8 at a time.
 
 ### 9am. Workload characterization (11-19 17:00)
 Per workload (stream, requests after a 20,000-request warm-up; "near" = a first-time query whose exact top-10
@@ -3954,58 +3338,24 @@ shares >= 5 of its 10 ids with an earlier query's top-10; shares are of all requ
 | TriviaQA Zipf 0.3 / 0.6 / 0.99 | 10M (SPHERE) | 769 | ~100k / 89k, 81k, 47k | 13.1 / 22.0 / 56.5% | 28.6k / 21.0k / 3.0k | 50 / 45 / 21% |
 | ESCI | 1M | 384 | 130,652 / 130,652 (random order) | 0% | - | 50% |
 | SPACEV real log | 10M | 100 | 123k / 115k (Bing log, then official queries) | 7.3% | 9.0k | 3% |
-| TripClick | 1.52M | 769 | 100k / 82.9k (2018 log) | 18.8% | 3.7k | 31% |
 | MedRAG-Zipf | 23.9M | 769 | 10k / 10k (500 questions, each draw LLM-reworded) | 0% | - | 94% |
 
 #### 9am (cont.). Why the oracle gap, and workload selection criteria (11-19 18:00)
-- Oracle gap vs retention mix (default cache, mean over sizes; share of requests with retention >= 0.9 / 0.3-0.9 /
-  < 0.3; calibrated / oracle): TriviaQA 0.3 .18 / .31 / .52, 0.58; SPACEV 0.3 .07 / .15 / .78, 0.62; ESCI .14 / .23 / .63,
-  0.71; TripClick .08 / .13 / .80, 0.71; MedRAG .48 / .12 / .40, 0.97; SPACEV 0.99 .44 / .13 / .44, 0.96. The share of
-  borderline requests does not predict the gap (correlation -0.04 over 40 cells; MedRAG has no exact repeats and
-  sits at 0.97). What does: the exact intruder count closes the gap exactly where it is large (x1.77 TriviaQA 0.3,
-  x1.35 SPACEV 0.3, x1.28 ESCI / TripClick, x1.01-1.03 MedRAG / Zipf 0.99): hits there are partial-overlap
-  neighbors that only the count can tell from misses, and the sampled count is noisy.
 - Every ladder variant refits the logistic model on its own features (and, for cache / backend variants, on its own
   cache) and recalibrates lambda on its own scores, per random split. The cache is static; requests are split
   iid at random from the post-warm-up stream and all are labeled.
 - The 10-ball shells in the dynamic / timing runs are found by the core's fit-m mode: the 64 nearest centers (center
   graph), sorted by fit, best 10 (best 3 for the features). The static ladder's 10-ball scope took the best 10 of all
   entries; the combination with m = 64 is measured only in the timing / dynamic runs.
-- Selection criteria for the paper's workloads (Jialin): Zipf settings of one family count as one workload; mix
+- Selection criteria for the paper's workloads: Zipf settings of one family count as one workload; mix
   large wins (hit rate far above every alternative, speedup ~2x or more), moderate wins, and real-query
   workloads; 4 workloads are fine.
 
 ### 9an. Speedup against the best alternative, and cheap serving (11-19 18:10)
-Ours / best alternative (Aker, QVCache or DiskANN with the cache's memory as node cache), best of our runs per cell
-(v6 + 9al), speedup ratio: TriviaQA Zipf 1.09-1.53 (0.3: 1.09 / 1.51 at 1% / 10%; 0.6: 1.16 / 1.41; 0.99: 1.53 / 1.36); SPACEV
-Zipf 0.94-1.29 (0.99: 1.07-1.29; 0.3 below 1 at 0.3-3%); TripClick 0.97-1.04; SPACEV real 0.98-1.01; ESCI 0.93-1.00 (v6;
-1.23x vs node$ 1.26x at 10% with 9al); MedRAG 1.86 / 2.16 / 2.01 / 2.74 (0.01-0.3%). Only MedRAG exceeds 2x.
-Where the time goes (TriviaQA 10%, DiskANN 74 ms): per hit 12-13 ms, of which stage-2 serving ~8-10 ms (graph search
-at the tuned search list, 1024-2048, over a 1M-vector cache); per miss +2.5-4 ms (kNN + balls). SPACEV 0.99 10%:
-per hit 0.84 ms, per miss +0.67 ms. Counterfactual TriviaQA 0.99 10% (86% hits): serving at ~1 ms would give ~5.4x
-vs the best alternative 2.6x (2.1x). SPACEV 0.99 cannot reach 2x vs best alternative: its hit rate caps it near 2.7x
-(Aker 1.8x).
-Cheap serving: serve a hit from the exact k nearest among the members of the m best-fitting entries (at most m x K
-vectors) instead of a search over the whole cache. Ladder column hit_table_aug3.py; TripClick 1% (calibrated hit
-rate, whole cache 4.6%): m = 1 3.7% (27 vectors scanned), m = 3 4.3% (82), m = 10 4.6% (272). Core option
-`set_serve_balls(n, ef1)`, `--core-serve-balls N`, unit test added (17 pass). aug3 runs on all 40 default tables
-after the running timing jobs finish (timing runner held at 18:06, left held; its remaining C2 / C3 runs will be
-replaced by a batch with union serving).
-
-#### 9an (cont.). Union serving, ladder results (11-19 20:00; 34 of 40 tables for m = 30, 100)
-Calibrated hit rate of serving from the union of the m best-fit balls, as a share of whole-cache serving (ratio,
-mean over sizes; ESCI / MedRAG / SPACEV 0.3 / 0.6 / 0.99 / SPACEV real / TripClick / TriviaQA 0.3 / 0.6 / 0.99):
-m = 1 .07 .58 .73 .86 .92 .74 .73 / m = 3 .42 .95 .80 .93 .95 .83 .86 .70-.93; m = 10 .68 1.00 .86 .94 .97 .89 .95 (all
-cells .89); m = 30 .79 1.00 .89 .96 .98 .93 .97 .99-1.01 (.94); m = 100 .92 1.00 .90 .97 .99 .96 .99 .99-1.00 (.97).
-Vectors scanned per request, m = 30 / 100: TripClick 1.7k / 5.4k, TriviaQA ~1.9k / 6k, ESCI 2.4k / 5.7k, MedRAG
-2.7k / 7.8k, SPACEV 8.5k / 26.5k (100-d). At ~1 ms this replaces ~10 ms of stage-2 search on TriviaQA 10%.
-Timing batch 9an (timing9an.txt, 128 runs): C4 = 9al config + serve from the 30 best-fit balls (fit-m 64), C5 = 100
-balls (fit-m 128), LRU and continuous greedy, all 32 non-sensitivity cells, 10% first; starts when the aug4 jobs
-finish; the held 9al full batch (28 of 128 done) is dropped.
 
 #### 9an (cont.). Segfault in the first 9an batch, restart (11-19 23:05)
 The first union-serving batch lost most runs silently: exit status 139 (SIGSEGV) during warm-up on larger caches.
-Cause: my optimization of union_serve shared a stamp array between threads, and lookup_batch (features, warm-up)
+Cause: an optimization of union_serve shared a stamp array between threads, and lookup_batch (features, warm-up)
 runs requests in parallel. Fixed with thread-local stamps (a global atomic counter); tests: serving vs a NumPy
 reference, and batch lookups with 8 threads vs the single path (18 pass). run_jobs prints "done" for any exit,
 so a missing DONE marker is the failure signal. All C4 / C5 results before 23:05 are discarded and rerun.
@@ -4014,55 +3364,8 @@ at 30 balls, 8.9 ms at 100 balls, vs 0.3 ms for the stage-2 graph on that small 
 large caches (graph serve ~9 ms at TriviaQA 10%); rule candidate: use the cheaper serving per cache size.
 TriviaQA 0.99 1% LRU C4: 2.40x vs 2.24x (hit path 1.67 vs 3.26 ms).
 
-#### 9an (cont.). First union-serving timing results (11-20 00:25)
-TriviaQA 0.99 (speedup, hit %): 10% LRU: v6 3.47x (86.7), C2 (graph stage 2) 4.77x, C4 (30 balls) 4.42x (83.0, hit path
-5.3 ms vs 12.1), C5 (100 balls) 2.91x (hit path 14.4 ms); 10% continuous C4 3.59x (82.0); 1% LRU 2.24x -> C4 2.43x,
-C5 2.32x; 1% continuous 2.59x -> C4 2.73x, C5 2.51x. Union serving trades hit rate (86.7 -> 83.0%) for serve time and
-is not a clear win over the C2 stage-2 graph; 100 balls is slower than the graph (14 ms). Best vs best alternative so
-far: TriviaQA 0.99 10% 1.85x (C2 LRU 4.77x vs QVCache 2.59x), TriviaQA 0.6 10% 1.51x (C3 LRU 2.04x vs Aker 1.35x), TriviaQA
-0.3 10% 1.51x, MedRAG 1.86-2.74x (v6), everything else <= 1.5x. Ceiling argument: a cell can only reach 2x vs the best
-alternative if 1 / (1 - hit rate) of ours >= 2 x the alternative's measured speedup with the hit path ~free: TriviaQA 0.99
-10% (91% hits vs 60%), 0.6 10% (71% vs 27%), MedRAG; not SPACEV (hit rate 63% -> 2.7x cap vs Aker 1.8x), TripClick, ESCI.
-
-### 9ao. Why TripClick / ESCI cannot reach 2x, memory accounting, and config names (11-20 01:00)
-- A result cache serves at most a share h of requests, so with free hit decisions and free serving its mean latency is
-  (1 - h) x the backend's: speedup <= 1 / (1 - h), whatever the backend's latency. Versus an alternative with hit rate
-  h_a (also free): ours / alternative <= (1 - h_a) / (1 - h). Caps from the headline hit rates (ours best / best alternative):
-  TripClick 0.3 / 1 / 3 / 10%: 1.17 / 1.22 / 1.31 / 1.52x vs Aker 1.10 / 1.13 / 1.16 / 1.22x (ratio cap 1.06 / 1.08 / 1.13 / 1.24);
-  ESCI: 1.07 / 1.12 / 1.21 / 1.49x vs DiskANN with the cache's memory as node cache 1.05 / 1.09 / 1.17 / 1.26x (ratio cap
-  1.02 / 1.02 / 1.04 / 1.19). Doubling our hit rate over Aker's (34 vs 18% at TripClick 10%) is a 1.24x cap because the
-  speedup is 1 / (1 - h), not h. A slower backend does not change the caps; it only lets the measured speedup approach them.
-- Aker's memory: the paper (Sec. 4) says each neighbor object stores "the raw vector and database-specific metadata"
-  and the cache size is controlled by capping the total number of neighbor objects; evaluated at 1% and 5% of the
-  dataset's vector count. The code (third_party/aker, VectorSlot / VectorSlotPool) allocates a payload of the vector's size
-  per pooled neighbor; the cache logic in src/core never reads the payload, only vector ids and the cached query
-  vectors; the payload is exposed to the host through the C wrapper. So the hit path needs only ids: we charge Aker one
-  full vector per neighbor object (pool = budget x N), which at equal BYTES under-fills it (ids 8 B vs 100 B SPACEV int8,
-  3 KB TriviaQA / TripClick float32). Whether the authors intended the raw payload (host integration) is not stated.
-  Our own accounting charges cached vectors at full size and the shell sample at b bits; entry centers, id lists, the
-  graph and the model are not charged (< ~10%).
-- Config names (plain words; codes are retired from reports): "v6" = first full timing run; "tuned" = v6 + robust 4-bit
-  range, graph inserts at efConstruction 200, exact-repeat fast path, best fit among the 64 nearest centers, intruder
-  count over the 10 best-fit balls (= C2); C3 = tuned with the count over 30 balls; C4 / C5 = tuned with a hit answered
-  from the vectors of the 30 / 100 best-fit balls instead of a search over the whole cache.
-
-#### 9ao (cont.). Metrics, bigger caches, Aker paper (11-20 02:00)
-- The Aker paper never says cached vectors can be dropped: "result-centric caches store only the past query vectors
-  and their top-k results"; neighbor objects store "the raw vector and database-specific metadata"; its memory
-  claims are the sharing of neighbor objects between entries and a small query filter (26-276 MB, 2.5-5.4% of
-  DiskANN's pinned index). Cache sizes of 1% / 5% count neighbor objects. Decision (Jialin): keep the budget in
-  vectors (the paper's own unit); the paper must state that Aker's entries could be stored as ids only.
-- Candidate metrics beyond mean speedup (tuned ours vs best alternative, TripClick 10% / 1%, ESCI 10%, TriviaQA 0.6 10%,
-  SPACEV 0.99 10%): (a) memory the best alternative needs to match our hit rate: TripClick 13x / 9x at 0.3% / 1%, TriviaQA 0.6
-  4.5x / 4.3x at 0.3% / 1%, ESCI / SPACEV / MedRAG never reach it within 10x-33x; (b) mean latency at a fixed offered load
-  (backend as a queue, misses see (S + wait)): TripClick 10% vs Aker 1.18x / 1.48x / 1.69x at 50 / 80 / 90% of the uncached
-  capacity (M/M/1; M/D/1 1.10 / 1.31 / 1.46), TripClick 1% 1.11 / 1.27 / 1.40, ESCI 10% vs node$ 1.09 / 1.22 / 1.31, TriviaQA 0.6
-  10% 1.92 / 2.61 / 3.03, SPACEV 0.99 10% 1.40 / 1.61 / 1.70; vs no cache 1.7-15x. Hit-rate cap 1 / (1 - h) at zero load.
-- Larger TripClick caches queued (20 / 30 / 50% of the dataset): static tables, Aker (4 proximity settings), ours LRU and
-  continuous greedy per request (untimed); ESCI static tables at 30 / 50%.
-
 ### 9ap. Throughput (closed loop, real DiskANN misses) (11-20 04:30)
-Question (Jialin): do we get larger gains in throughput than in workload time? What do Aker / QVCache measure?
+Question: do we get larger gains in throughput than in workload time? What do Aker / QVCache measure?
 - Aker (paper, Sec. 5): the client issues requests from a single thread ("The benchmark runs with a single
   thread"); QPS is therefore 1 / mean latency, the same as our workload-time speedup; concurrency is left to future work
   (global lock). QVCache (arXiv 2602.02057): hit ratio, hit latency, p50 latency (p99 omitted: "unless the hit ratio is above
@@ -4070,122 +3373,15 @@ Question (Jialin): do we get larger gains in throughput than in workload time? W
   vectors retrieved; headline "p50 latency up to 40-1000x lower". Neither reports latency under load.
 - Latency at fixed load: at load 0 it equals the workload-time speedup; both systems' waits grow toward saturation; ours vs an
   alternative grows with load when our hit rate is higher (waits scale with 1 / (1 - load x miss share)).
-- Real DiskANN on this machine's volume is I/O bound: TripClick, search list 128 / beam 32, base node cache, batch_search
-  from 1 to 32 threads: 87.7 queries/s at every thread count (~170 reads per query at ~15,000 reads/s). DiskANN's
-  Python binding holds the GIL (search: a Python loop keeps 34% of its speed during searches; batch_search: ~1%), so the
-  replay below uses backend worker processes.
-- throughput_replay.py: replays a timed cache run's per-request decisions (hit or miss) and measured cache-path times (online_sim
-  --timing-every 1 now records dt_ms) in closed loop: one cache thread (serial, busy-waits the measured time), misses go
-  to 8 DiskANN worker processes (real searches, no node cache, same for every arm), at most C requests in flight.
-  TripClick 10%, 20,000 requests, queries per second (hit rate): no cache 67.0; ours (tuned LRU) 99.8-100.5 (33-34%);
-  Aker (proximity 0.05) 80.5-80.6 (17%); identical at C = 4 / 16 / 64. Ours / Aker = 1.25x (cap 1.24x), ours / none 1.50x
-  (cap 1.52x), vs 0.97x and 1.16x in single-request mean latency. p50 latency at C = 4: 54.2 / 57.5 / 59.1 ms (ours / Aker / none).
-  ESCI 10%, C = 16: no cache 75.9; ours (tuned continuous greedy, 27.9% hits) 104.6 = 1.38x (cap 1.39x).
-- DiskANN with the cache's memory as node cache, same method (batch_search, 16 threads, 3,000 queries): TripClick 87.7 (base 1,828
-  nodes) -> 116.6 queries/s (154,753 nodes) = 1.33x; ESCI measured next.
-
-ESCI node cache, same method (16 threads): base 300 nodes 95.7 queries/s -> 100,479 nodes (the cache's memory at 10%) 184.0 =
-1.92x, against ours 1.38x in the replay: on ESCI the larger node cache beats our result cache in throughput by more than
-in single-request latency (1.26x vs 1.17-1.23x). TripClick: node$ 1.33x < ours 1.50x. Caveats of the replay: cache-path
-times are replayed from a separate run (no contention with backend processes), one cache thread, backend workers without
-node cache, hit / miss decisions fixed from the recorded run (no feedback from completion order).
-
-#### 9ap (cont.). Larger TripClick caches, throughput queue (11-20 14:30)
-- TripClick at 20 / 30 / 50% (untimed, per request, tuned settings, graph search lists of the 10% cell): ours LRU 44.6 / 56.0 / 75.1%
-  (retention .911 / .912 / .909), continuous greedy 36.2 / 48.4 / 70.7%; Aker best (proximity 0.05) 21.9 / 24.2 / 24.7% (saturates
-  near 25%). Hit-rate caps 1/(1-h): ours 1.81 / 2.27 / 4.02x vs Aker 1.28 / 1.32 / 1.33x (ratio caps 1.4 / 1.7 / 3.0x). Static tables:
-  TripClick calibrated 32.5 / 40.2 / 52.5%; ESCI at 30 / 50%: 57.2 / 78.1% (caps 2.34x / 4.57x).
-- Latency terms: single-request mean latency (unloaded) ours 1.163x vs Aker 1.201x speedup at TripClick 10% (ours 3% slower);
-  in the closed-loop replay at 4 clients, p50 54.2 vs 57.5 ms and mean 39.6 vs 49.7 ms are queueing-dominated latencies
-  (4 requests always in flight), a different quantity.
-- Queue (started 14:20): 81 timed recording runs (every request timed; ours LRU and continuous greedy tuned, best Aker,
-  best QVCache; 21 cells: TripClick 1 / 3 / 10 / 20 / 30 / 50%, TriviaQA 0.3 / 0.6 / 0.99 at 1 / 10%, SPACEV 0.3 / 0.6 / 0.99 at 1 / 10%,
-  MedRAG 0.03 / 0.1 / 0.3%) 8 at a time, then throughput_all.py: closed-loop replays (16 clients, 12,000 requests) and the
-  equal-memory node-cache arm for each cell, sequential on a quiet machine.
-
-#### 9ap (cont.). The replay leaves out background I/O (11-20 15:00)
-Jialin's objection: the replay is built from a recording that charges nothing for audits, for the deep top-R search of an admitted
-miss, or for fetching its vectors, but a saturated SSD pays for all of them. Measured DiskANN throughput on TripClick (16 threads,
-real index): search list 128: 88.0 queries/s; 500: 28.5 (3.1x the I/O); 1000: 14.7 (6.0x). Our LRU admits every miss with a top-500
-deep list (R = 500; ball K = 20, shell sample p = 7%) and Aker needs only the k + delta answer of the normal search. Per request, in
-units of one normal search: ours = 0.66 x (answer 1 + deep 3.1 + vector fetches ~0.3) + audits 0.034 = ~2.9 (if the answer comes
-from the same L = 500 search: 0.66 x 3.4 = 2.2), no cache = 1.0, Aker = 0.82. Estimate (not measured live): an I/O-saturated
-system with this admission would be slower than no cache. Ideas: admit fewer misses, shallower R (top-128 from the same search,
-~0.9 units), shell from fewer ranks. A live or I/O-complete test is needed before any throughput claim. The 81-run recording
-queue was stopped (13 recordings kept).
 
 ### 9aq. Cutting the deep-list I/O: back of the envelope and ablation plan (11-20 16:00; no experiments started)
-Model: SSD work per request in units of one normal search (TripClick L = 128, ~170 reads; deep search L = 500 = 3.1 units,
-L = 1000 = 6.0): units = (1 - h) x (1 + s x D) + a x h + f, s = share of misses that get the deep search, D = 3.1, a = audit share of
-hits (now ~12%), f = vector fetches (~0.08-0.10); throughput vs no cache = 1 / units. Alternatives: Aker (1 - h), QVCache (1 - h) x 1.06.
-- Today (every miss deep-searched): TripClick 10% LRU 2.84 units (0.35x; Aker 1.22x), continuous greedy 3.20 (0.31x); TriviaQA 0.99
-  10% greedy 0.79 (1.27x vs QVCache 2.34x); MedRAG 0.3% LRU 0.48 (2.09x vs 1.76x). Counters of the finished runs: continuous greedy
-  runs 0.97 deep searches per miss (candidates), LRU 1.0.
-- Sampling the candidates (greedy): s = 10%: TripClick 10% 0.90x (below Aker 1.22x), TriviaQA 0.99 2.57x (1.10x of QVCache), MedRAG
-  3.5x; s = 3%: 1.05x / 2.79x / 3.7x. No deep search (R <= 128 taken from the answer search, vectors from the search): TripClick LRU
-  1.27x (1.04x of Aker), TriviaQA 2.90x (1.24x), MedRAG 3.8x (2.2x). Break-even hit rate to tie Aker at TripClick 10% (0.82 units):
-  29.9% at a miss cost of 1.0, 42.9% at 1.2, 48.2% at 1.31, 67% at 2.0.
 - Floors at high hit rates: audits (12% of hits = 0.10 units at TriviaQA 0.99) and vector fetches (~0.1) cost as much as the misses.
   Levers: audit rate 3% (calibration needs ~2,000 labeled requests), a search that returns the full vectors it already read,
   one search for answer and deep list.
-- Cluster trigger statistic (first-time requests whose top-10 shares >= 3 ids with a query within the previous 2,000 requests): TripClick
-  26%, ESCI 25%, TriviaQA 0.6 16%, SPACEV 0.6 11% (>= 5 ids: 17 / 9 / 9 / 8%): a trigger would cut deep searches 4-9x.
-- Ball depth evidence: entries at 1% (default cache) by K: TripClick 10: 484, 20: 250, 50: 75, 100: 15, 200: 2 (shallow lists
-  suffice); TriviaQA 0.3: K 200: 108, 500: 28; SPACEV real: K 500: 145 of 647 (deep lists needed). Earlier --max-ball-k 20: ESCI 10%
-  30.3 -> 16.4%, SPACEV 0.6 1% 13.2 -> 10.6%.
-- Ablation plan (to run after approval): static tables (hit_table) with max ball K in {20, 50, 100, 200, 500}, R in {128, 200, 500}
-  (shell sample refilled to the budget) on TripClick, TriviaQA 0.6, SPACEV 0.6, ESCI at 1% and 10%; then per-request runs with
-  candidate sampling s in {1, 0.3, 0.1, 0.03}, LRU admission probability, the cluster trigger, audit floor 3%; counters per
-  request: deep searches, vectors fetched, audits.
-
-#### 9aq (cont.). Ablation queue started (11-20 16:10) and TripClick numbers
-- New flags (online_sim): --og-sample S (share of new misses that become candidates and get the deep top-R search), --og-trigger-m M /
-  --og-trigger-window W (a miss is a candidate only if >= M ids of its answer occur in the answer of another distinct miss within the last
-  W requests), --lru-admit-p P; --R below 500 uses the first R columns of top500.npy; hit_table variants K<N>, R<M>, K<N>R<M>
-  (largest ball K, deep-list depth R; R alone allows balls up to the largest of 10 / 20 / 50 / 100 / 200 / 500 not above R). Smoke tests:
-  short ogreedy run with sample 0.1 + trigger 3: 155 deep searches for 3,385 new misses; K100R128 table on TripClick 1%: p0 0.073 -> 0.27
-  (the smaller shell region fits the sampling budget more densely).
-- Queued (run_abl.sh): 59 static tables (K20 / K50 / K100 / K200 / R128 / R200 / K100R128 on TripClick, TriviaQA 0.6, SPACEV 0.6, ESCI at 1 and
-  10%; TripClick 30% x 3) on cores 8-47, and 77 per-request untimed runs (ogreedy base / sample 0.3 / 0.1 / 0.03 / trigger 3 / R128 / audit 3%,
-  LRU base / admit 0.3 / 0.1 / R128; TripClick 1 / 10 / 30%, MedRAG 0.3%, SPACEV 0.6 1%, TriviaQA 0.6 10%, ESCI 10%) on cores 48-95.
-  Results: ablation_dyn/<workload>/b<budget>/<variant>/; tables hit_tables/<w>/b<budget>_<variant>_exact.*.
-- I/O model on larger TripClick caches (throughput vs no cache; Aker 1.22 / 1.28 / 1.32 / 1.33x at 10 / 20 / 30 / 50%): LRU today 0.35 / 0.42 /
-  0.51 / 0.84x; LRU with no deep search (R <= 128, vectors from the search) 1.27 / 1.45 / 1.70 / 2.39x (1.04 / 1.14 / 1.29 / 1.80 of Aker);
-  greedy with 10% sampled candidates 0.90 / 1.02 / 1.20 / 1.76x; greedy with no deep search 1.14 / 1.28 / 1.48 / 2.09x.
-- TripClick hit rate, greedy / LRU: 0.3%: 4.9 / 14.9 (0.33); 1%: 7.3 / 18.2 (0.40); 3%: 13.5 / 23.9 (0.57); 10%: 28.5 / 34.0 (0.84); 20%: 36.2 / 44.6
-  (0.81); 30%: 48.4 / 56.0 (0.86); 50%: 70.7 / 75.1 (0.94). Reason (9ag): greedy scores candidates on earlier misses, so a first occurrence is
-  not admitted (admitted after its 2nd, hits from its 3rd) and it updates per batch; per-class hit rates at 1%: recent exact repeats LRU 80%
-  vs greedy 36%, near-duplicates 61% vs 11%. The exact-repeat fast path serves repeats of cached centers faster; it does not change what is cached.
 
 ### 9ar. Recency segment beside continuous greedy (11-20 18:45)
 
-- Idea: TripClick's hits are recency-driven (9aq: at 1%, recent exact repeats LRU 80% vs greedy 36%). A share of the budget
-  (`--og-recent-share s`) holds an LRU segment of misses' ordinary top-k answers: shallow entries, K = k, no shell, no deep search
-  (DiskANN already reads the full vectors of its top-k to rerank, so admission costs no extra SSD reads). Exact repeats are served by
-  the fast path; near-repeats through the k-ball. Continuous greedy keeps to (1 - s) x M plus vectors held only by shallow entries, and
-  never evicts or grows a shallow entry. Calibration is shared (one model, one cutoff): shallow entries have no shell, so their
-  intruder count is 0; the retention guarantee is unchanged, the hit rate may suffer if the model trusts them too much.
-- Smoke (TripClick 1%, og_s0.1, s = 0.1, first 20k requests after warm-up): 152 shallow entries (the cap), hit rate 7.19% vs og_s0.1
-  7.27%, retention 0.914. No gain at this size and span; the segment (1,520 vectors) is about a fifth of LRU's entries at 1%.
-- Queued: og_s0.1_recent0.1 on TripClick 1% / 10% / 30% (`/tmp/mx/abl_recent.txt`), next to og_s0.1.
-
 #### 9ar (cont.). Results (11-20 19:45) and corrections
-- Recency segment, TripClick (hit % / deep searches per request), og_s0.1 vs og_s0.1 + s = 0.1: 1% 7.1 / 0.087 vs 5.6 / 0.088; 10%
-  22.1 / 0.074 vs 18.3 / 0.078; 30% 42.8 / 0.055 vs 38.8 / 0.059. It lowers the hit rate at every size. Cause: the cutoff lambda
-  roughly doubles (median 0.76 -> 1.59, 1.42 -> 2.71, 1.42 -> 2.40). Shallow entries have no shell (intruder count 0), so near-repeat
-  hits on them look safe but have low retention, and the one global cutoff tightens for every request. Exact repeats should not share
-  the model: a separate exact-repeat tier (a hash of the query -> its top-k ids; served answer = the backend's earlier answer,
-  retention 1 on a static database) outside calibration. Memory per entry: a key plus k ids (~50 bytes vs ~3 KB per 769-d vector),
-  so 10% of the TripClick 10% budget holds ~1M entries, i.e. every distinct request of the stream; size needs no tuning there.
-- TripClick repeat gaps: post-warm-up exact repeats 18.8% of requests; within 100 / 1,000 / 3,000 / 10,000 / 30,000 requests 4.3 / 6.7 /
-  8.9 / 12.2 / 16.0%. Warm-up repeat gaps: median 797, P95 10,592 (Anupta's sizing rule: P95 of the gap, capped at 10% of the main
-  cache); a tier holding the last 10,592 requests (9,679 distinct) catches repeats worth 12.4% of requests (an upper bound on its
-  gain; some are already hits of the main cache).
-- Per-request ablations so far (results/ablation_dyn/<workload>/<size>/<variant>, 7 cells). Top-128 deep lists (R128) keep the hit rate on TripClick (LRU 18.8 vs 18.6 at 1%, 35.1 vs 33.8 at 10%, 56.5 vs 56.5 at 30%),
-  TriviaQA 0.6 10% (LRU 61.6 vs 52.2) and SPACEV 0.6 1% (continuous greedy 17.2 vs 16.5); ESCI 10% loses (continuous greedy 31.8 ->
-  23.9). The tuned DiskANN search list is already 128 on TripClick / MedRAG and 1,000 on TriviaQA (100 on SPACEV / ESCI), so a top-128
-  list can come from the answer search itself with no extra SSD reads. Candidate sampling at 10% costs 7-15% of the hit rate with
-  continuous greedy (TripClick 10% 26.1 -> 22.1) and more with LRU (33.8 -> 23.8).
 - Correction to the 9aq I/O model: QVCache's 1.06 factor was its miss latency (CPU: the in-cache kNN before the backend, the insert),
   not SSD reads. Its disk I/O per request is (1 - h), as Aker's.
 
@@ -4193,27 +3389,8 @@ hits (now ~12%), f = vector fetches (~0.08-0.10); throughput vs no cache = 1 / u
 
 Terms (the paper's): the **mini cache** holds exact repeats (query -> the backend's top-k result vectors, LRU), checked before
 the **main cache**; requests it does not answer take the main path. Its hits are served outside the hit model and count as hits
-at every cutoff in calibration (over all hits, as the main cache's own exact-repeat fast path), decided with Jialin 11-20.
+at every cutoff in calibration (over all hits, as the main cache's own exact-repeat fast path).
 Entries hold their k result vectors, as Aker's cache returns vectors (k vectors per entry; ids-only would be 0.029 vectors).
-- Oracle (mini_cache_oracle.py; logged main-cache runs at B and 0.9 B; continuous greedy with top-128 lists), net hit-rate change
-  (LRU mini cache / Belady) by mini-cache share of the budget: TripClick 1%: +1.7 / +3.7 at 0.5%, +2.9 / +6.7 at 10% (main cache
-  loses only 0.16 points); 10%: best LRU at 2%: +2.0 (Belady +5.3), at 10% +1.4; 30%: best LRU at 1%: +1.5, at 10% -0.1. SPACEV 0.6:
-  LRU ~0 at 1% (net negative), +0.5 at 10% share of a 10% cache; TriviaQA 0.6: ~0 at 1%, +1.5 at 10% of a 10% cache (simZipf
-  traces have no temporal locality; Belady still +1.5-5.8). The best share depends on the workload: an online rule should compare
-  the marginal hits of the two (e.g. a ghost list beyond the mini cache's LRU tail vs the main cache's lowest credit per vector).
-- Live (continuous greedy, top-128 lists, exact backend, per-request admission): TripClick 1% 9.9 -> 13.5% (share 10%), 10% 26.3 ->
-  29.4% (2%), 30% 46.5 -> 48.4% (1%); retention unchanged (0.913-0.924). A first version admitted per batch of 1,000 and gained
-  0.1 points: bursts repeat within a batch (4.3% of requests repeat within 100).
-- I/O-complete replay, TripClick 10% (first 20,000 requests after warm-up, 16 clients, 8 DiskANN processes, base node cache
-  loaded by sample queries, misses of ours search with k = 128 at L = 128, audited hits are real background searches; hits return
-  vectors, so no extra reads for admission): none 87.9 QPS, ours 111.8 (1.27x; hit 25.1%, 597 audits), Aker 105.6 (1.20x; 17.2%),
-  DiskANN with the cache's memory as node cache (154,753 nodes) 116.7 (1.33x). The disk model predicted 1.28x / 1.21x / -; ours is
-  1.06x Aker, 0.96x the node cache. (Without the base node cache: none 66.9, ours 85.4 = 1.28x, Aker 80.6 = 1.20x; the replay first
-  passed cache_mechanism 0, which loads no node cache: fixed.) Loading a node cache by sample queries takes ~70 min with 8 processes.
-- Memory outside the budget (og_log "aux", TripClick 1%, one batch): candidates' deep lists as ids 150 vectors, scoring set 265,
-  labels 43, credits 6 (~3% of the 15,239-vector budget); holding the candidates' deep-list vectors until the batch decision would
-  need 86,647 vectors (5.7x the budget). So a real system must not keep them: either decide per request, or re-read the chosen
-  entries' vectors (TripClick 10%: 10.4 ball + 24.1 shell-sample vectors per request, ~0.2 searches' worth of reads if re-read).
 - Queued: timed recordings (ours with the mini cache, and the best alternative) for TriviaQA 0.6 10%, SPACEV 0.6 10%, MedRAG 0.3%,
   then their replays and node-cache arms, one at a time (run_replay_io2.sh).
 
@@ -4223,7 +3400,6 @@ greedy, top-128 lists, mini cache (TriviaQA / SPACEV 10% share, MedRAG none: no 
 DiskANN alone in the same run:
 | cell | DiskANN QPS | ours (hit %) | best alternative (hit %) | node cache (nodes) | ours / best other |
 |---|---|---|---|---|---|
-| TripClick 10% | 87.9 | 1.27x (25.1) | Aker 1.20x (17.2) | 1.33x (154,753) | 0.96x (node cache) |
 | TriviaQA 0.6 10% | 14.1 | 1.65x (43.6) | Aker 1.23x (19.0) | 1.10x (887,421) | 1.34x |
 | SPACEV 0.6 10% | 99.4 | 1.11x (25.7) | Aker 1.09x (8.7) | 1.67x (1,650,054) | 0.66x (node cache) |
 | MedRAG 0.3% | 75.0 | 5.00x (89.2) | QVCache 1.85x (46.4) | 1.05x (43,008) | 2.70x |
@@ -4235,9 +3411,6 @@ DiskANN alone in the same run:
   our cache's bytes (or let it hold ~4x more vectors).
 - The 20k window is early (our hit rate still rising: TriviaQA 43.6% vs 60.7% over the stream). Whole-stream replays (none /
   ours / alternative; node-cache ratios reused) queued: run_replay_full.sh.
-- Single-thread latency estimate over the whole stream from the same recordings (mean cache-path time + miss share x DiskANN-alone
-  mean): TripClick 10% ours 1.27x / Aker 1.21x / node cache 0.93x; TriviaQA 0.6 10% 2.12x / 1.37x / 1.00x; SPACEV 0.6 10% (R 128)
-  1.45x / 1.14x / 1.11x; MedRAG 0.3% 6.85x / QVCache 1.83x / 1.01x. (Misses charged DiskANN's mean, not their own measured time.)
 - TriviaQA hit path: 8.8 ms per hit (stage-2 serve at ef 2048 over 1M cached vectors), 1.2 ms per miss; the replay's single cache
   thread does not bind there (~4.5 ms per request at 23 QPS).
 
@@ -4245,7 +3418,6 @@ DiskANN alone in the same run:
 Whole stream after warm-up, I/O-complete (no vector re-reads yet), 16 clients; node-cache ratios from the 20k runs:
 | cell | DiskANN QPS | ours (hit %) | best alternative | node cache | ours / best other |
 |---|---|---|---|---|---|
-| TripClick 10% | 87.6 | 1.34x (29.2) | Aker 1.22x (18.3) | 1.33x | 1.01x |
 | TriviaQA 0.6 10% | 14.1 | 2.21x (60.7) | Aker 1.38x (27.1) | 1.10x | 1.60x |
 | SPACEV 0.6 10% (R 100, K <= 50) | 99.3 | 1.40x (32.9) | Aker 1.14x (12.6) | 1.67x (float32-matched) | 0.84x |
 | MedRAG 0.3% (8,000 requests) | 75.0 | 5.00x (89.2) | QVCache 1.85x (46.4) | 1.05x | 2.70x |
@@ -4255,37 +3427,15 @@ vectors (ball members, shell samples), so a real system keeps candidates as ids 
 (--io-complete re-reads per batch, random 4 KB O_DIRECT reads; queued for all four cells). SPACEV node cache at native int8 bytes
 (~355 MB -> ~998k nodes): queued.
 
-### 9at. Final-config sweep (11-21 15:20, Jialin away 12-24 h: fill the headline / latency / throughput plots)
-Config: continuous greedy, deep lists R = min(128, L) (TripClick / MedRAG / TriviaQA 128, SPACEV / ESCI 100 with balls up to K 50),
-mini cache at 2% of the budget (one fixed share; no online rule yet, decided with Jialin), robust 4-bit range, inserts at 200,
-fast path, tuned search lists. Runs (/tmp/mx/gen_final.py, results/final/<workload>/b<size>/{timed,headline}): 31 timed cells
-(DiskANN backend, every request timed, --log-served: gives the composed latency on the timing plot's 1-in-50 requests and the
-replay input) and 37 headline cells (exact backend). Throughput replays (with re-reads) at more sizes: TripClick 1% / 30%,
-SPACEV 0.99 10%, SPACEV 0.6 1%, TriviaQA 0.99 10%, TriviaQA 0.6 1%, MedRAG 0.1%, with the best alternative's timed recording
-(run_replay_extra.sh). quiet_tp.sh now pauses other jobs only while a replay measures (QUIET_FLAG), not while it loads.
+### 9at. Final-config sweep (11-21 15:20: fill the headline / latency / throughput plots)
 
 #### 9at (cont.). First results (11-21 16:30 - 20:05)
 - SPACEV 0.6 10% node cache at native int8 bytes (~998k nodes): 142.5 QPS = 1.44x DiskANN alone (1.67x when matched to float32
   copies). Ours 1.40x without re-reads -> 0.97x of it.
-- Re-reading chosen candidates' vectors (one random 4 KB read per vector), whole stream: MedRAG 0.3% 5.00x -> 4.06x (9.3 vectors
-  per request); SPACEV 0.6 10% 1.40x -> 1.24x (14.0); TripClick 10% 1.34x -> 1.05x (34.6 vectors per request; below Aker 1.22x and
-  the node cache 1.33x). Shell samples are most of it (TripClick: 24 of 34). The counter counted every re-coding of a resized
-  entry's sample; counting only vectors no entry samples already (samp_new, fixed 20:00): 19.8 instead of 26.9 per request on
-  TripClick 10% (first 20k): the re-reads above are ~1.3x too many; the extra replays are re-recorded with the fix. Lever: count
-  intruders with DiskANN's in-memory PQ codes instead of our own 4-bit shell sample (no reads, no shell memory) - not tried.
-- Final config, headline (exact backend, one seed, retention 0.908-0.936 everywhere): above the best of Aker / QVCache in every
-  cell but TripClick 0.3% (8.9 vs Aker 9.2). At 10% caches deep lists of 128 cost hit rate vs continuous greedy with 500 (SPACEV
-  0.99 58.7 vs 66.1, TriviaQA 0.99 79.0 vs 91.4, TriviaQA 0.6 61.9 vs 68.4, ESCI 29.4 vs 33.1). TriviaQA's search list is 1,000, so
-  its rule is R = min(500, L) = 500 at no extra I/O: TriviaQA rerun with R 500 (results/final; the R 128 runs in final_R128).
-  SPACEV / ESCI (L 100) and TripClick / MedRAG (L 128) keep R = L.
 
 #### 9at (cont.). Throughput at more sizes (11-21 22:00 - 11-22 10:30)
-Whole-stream replays, I/O-complete with re-reads (corrected counter), QPS / DiskANN alone in the same run; node cache from a
-separate 20k replay (TripClick 30% node count ~3x the 10% one, SPACEV counts at native int8 bytes):
 | cell | ours (hit %, re-reads per request) | best alternative | node cache | ours / best other |
 |---|---|---|---|---|
-| TripClick 1% | 1.05x (13.1, 8.1) | Aker 1.12x | 1.10x | 0.94x |
-| TripClick 30% | 1.51x (47.7, 13.6) | Aker 1.31x | 1.82x | 0.83x |
 | SPACEV 0.99 10% | 1.94x (58.1, 4.9) | Aker 1.80x | 1.40x | 1.08x |
 | SPACEV 0.6 1% | 0.99x (18.1, 23.4) | Aker 1.04x | pending | <= 0.95x |
 | TriviaQA 0.99 10% | 4.52x (88.3, 15.9) | QVCache 2.48x | - | 1.82x |
@@ -4294,23 +3444,14 @@ separate 20k replay (TripClick 30% node count ~3x the 10% one, SPACEV counts at 
   entries at small caches) and falls to 0.99x despite 18% hits vs Aker's 3.8%. Most re-read vectors are shell samples.
   The lever worth testing: count intruders with DiskANN's in-memory PQ codes (no reads, no shell memory), and/or charge churn
   in greedy's exchange rule (a candidate's gain must beat its re-read cost).
-- Single-thread latency (timing plot, final config): above every alternative in most cells; losses: TripClick 10% (1.15x vs
-  Aker 1.20x), ESCI 10% (1.20x vs node cache 1.26x), SPACEV 0.99 3% (1.59x vs Aker 1.75x).
-- Headline (final config, 2 seeds): above the best of Aker / QVCache in every cell but TripClick 0.3% (8.9 vs 9.2); ratios
-  1.09x (TriviaQA 0.99 1%) to 27x (MedRAG 0.01%); retention 0.909-0.937.
 
 #### 9at (cont.). Re-runs with the corrected re-read count (11-22 17:00 - 11-23 01:00)
 Final config, whole stream, re-reads counted as vectors no entry samples already:
 | cell | ours (hit %, re-reads / request) | best alternative | node cache | ours / best other |
 |---|---|---|---|---|
 | MedRAG 0.3% | 4.12x (89.2, 8.6) | QVCache 1.85x | 1.05x | 2.22x |
-| TripClick 10% | 1.09x (29.2, 29.1) | Aker 1.22x | 1.33x | 0.82x |
 | SPACEV 0.6 10% | 1.24x (32.3, 12.7) | Aker 1.14x | 1.44x (int8) | 0.86x |
 | TriviaQA 0.6 10%, R 500 | 1.73x (58.6, 110.6) | Aker 1.38x | 1.10x | 1.26x |
 | TriviaQA 0.6 1%, R 500 | 1.18x (23.0, 52.7) | Aker 1.07x | - | 1.10x |
 - Deep lists of 500 on TriviaQA (free to search: L = 1,000) multiply the re-reads (110 vs ~14 per request with 128): 1.73x vs
   2.14x with R 128 at the same size. Deeper lists trade hit rate for re-read I/O; for throughput R 128 is better there.
-- Where we lose (TripClick, SPACEV 0.6), the re-reads (shell samples mostly) are the gap: TripClick 10% without them 1.34x.
-  Candidate fixes (not run, need Jialin's OK): shell intruder counts from DiskANN's in-memory PQ codes (no reads, frees the
-  shell's memory), a re-read cost in greedy's exchange rule (penalize churn), or fewer shell samples per new entry.
-- Queued (run_more.sh): TripClick 3%, SPACEV 0.99 1%, TriviaQA 0.99 1%, MedRAG 0.03%, ESCI 10%.
