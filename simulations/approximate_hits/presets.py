@@ -1,4 +1,4 @@
-"""Option presets for online_sim.py. v9 is the evaluated design (DESIGN.md): every option that defines it, so a run
+"""Option presets for online_sim.py. final is the default. v9 is the legacy design (DESIGN.md): every option that defines it, so a run
 does not depend on the argument list of an earlier result file. Cell options (prep, stream, budget, R, max_ball_k, core_ef1,
 seed, backend and timing options) are not part of a preset."""
 

@@ -62,7 +62,7 @@ def run(variant, extra=(), parser=None):
 def run_sim(variant, extra=(), parser=None):
     """Same run; returns (the Sim, its result)."""
     from simulations.approximate_hits import online_sim as osim
-    cli = list(V9_CLI) + CELL + list(extra)
+    cli = ["--preset", "v9"] + list(V9_CLI) + CELL + list(extra)
     if variant == "python_static":
         cli += ["--cache-impl", "python"]
     args = (parser or osim.make_parser()).parse_args(cli)

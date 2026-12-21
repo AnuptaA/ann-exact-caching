@@ -33,20 +33,22 @@ def post_warmup(log, args):
 
 
 def windows(log, args, size=WINDOW):
-    """Per window of about `size` queries: (end t, hit rate, recall of hits, audited recall estimate or nan)."""
+    """Per window of about `size` queries: (end t, hit rate, recall of hits against the labels, audited recall estimate or nan,
+    recall of hits against the exact ranking)."""
     out = []
     n = s = a = 0
-    rec = aud = 0.0
+    rec = exact = aud = 0.0
     for b in post_warmup(log, args):
         n += b["n"]
         s += b["served"]
-        rec += b["served_retention_exact_sum"]
+        rec += b["served_retention_sum"]
+        exact += b["served_retention_exact_sum"]
         a += b.get("audited_served", 0)
         aud += b.get("audited_retention_sum", 0.0)
         if n >= size:
-            out.append((b["t"], s / n, rec / s if s else 1.0, aud / a if a else float("nan")))
+            out.append((b["t"], s / n, rec / s if s else 1.0, aud / a if a else float("nan"), exact / s if s else 1.0))
             n = s = a = 0
-            rec = aud = 0.0
+            rec = exact = aud = 0.0
     return out
 
 
@@ -56,18 +58,21 @@ def run_record(path):
     post = post_warmup(log, args)
     n = sum(b["n"] for b in post)
     served = sum(b["served"] for b in post)
-    rec = sum(b["served_retention_exact_sum"] for b in post) / max(served, 1)
+    rec = sum(b["served_retention_sum"] for b in post) / max(served, 1)
+    rec_exact = sum(b["served_retention_exact_sum"] for b in post) / max(served, 1)
     wins = windows(log, args)
     late = log[len(log) // 2:]
     last = log[-1]
     rec_row = dict(
         path=str(path), budget=args["budget"], target=args.get("target", T), n=n, hit=served / max(n, 1), recall=rec,
-        windows=len(wins), below=sum(w[2] < args.get("target", T) for w in wins),
+        recall_exact=rec_exact, windows=len(wins), below=sum(w[2] < args.get("target", T) for w in wins),
+        below_exact=sum(w[4] < args.get("target", T) for w in wins),
         p=float(np.mean([b["p"] for b in late])), entries=float(np.mean([b["entries"] for b in late])),
         charged=last.get("charged_bytes") or {}, aux=last.get("aux_bytes") or {},
         shell_code=args.get("core_shell_code"), bits=args.get("bits"),
-        series=[dict(t=w[0], hit=w[1], recall=w[2], audited=w[3]) for w in wins],
+        series=[dict(t=w[0], hit=w[1], recall=w[2], audited=w[3], recall_exact=w[4]) for w in wins],
         maint_cpu_s=[m.get("repop_cpu_s", 0.0) for m in (r.get("cost", {}).get("maint") or [])],
+        maint_ms_per_query=(r.get("maintenance_cpu") or {}).get("ms_per_query"),
         ex_wall_s=[b.get("ex_wall_s", 0.0) for b in log],
         ex_changed=sum(b.get("ex_added", 0) + b.get("ex_evicted", 0) for b in log),
         updates=r.get("cost", {}).get("updates") or [],
@@ -105,6 +110,8 @@ def seed_mean(recs, keys=("hit", "recall")):
         for k in keys:
             row[k] = float(np.mean([r[k] for r in g]))
         row["min_recall"] = min(r["recall"] for r in g)
+        row["recall_exact"] = float(np.mean([r["recall_exact"] for r in g]))
+        row["below_exact"] = sum(r["below_exact"] for r in g)
         row["below"] = sum(r["below"] for r in g)
         row["windows"] = sum(r["windows"] for r in g)
         out.append(row)

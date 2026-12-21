@@ -48,17 +48,19 @@ def run_stats(path):
     post = [b for b in log if b["t"] > warmup] or log
     n = sum(b["n"] for b in post)
     served = sum(b["served"] for b in post)
-    recall_sum = sum(b["served_retention_exact_sum"] for b in post)
+    recall_sum = sum(b["served_retention_sum"] for b in post)
+    exact_sum = sum(b["served_retention_exact_sum"] for b in post)
     windows, cn, cs, cr = [], 0, 0, 0.0
     for b in post:
         cn += b["n"]
         cs += b["served"]
-        cr += b["served_retention_exact_sum"]
+        cr += b["served_retention_sum"]
         if cn >= WINDOW:
             windows.append(cr / cs if cs else 1.0)
             cn = cs = 0
             cr = 0.0
-    return {"hit": served / n, "recall_of_hits": recall_sum / max(served, 1), "windows": len(windows),
+    return {"hit": served / n, "recall_of_hits": recall_sum / max(served, 1),
+            "recall_of_hits_exact_ranking": exact_sum / max(served, 1), "windows": len(windows),
             "windows_below_T": sum(w < T for w in windows)}
 
 

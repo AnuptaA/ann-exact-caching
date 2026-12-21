@@ -28,7 +28,7 @@ class FakeDisk:
         return None
 
     def delta(self, before):
-        return None
+        return {"backend_share": None, "device_gb": 0.0}
 
 
 def test_node_arms_run_in_the_same_invocation(tmp_path, monkeypatch):

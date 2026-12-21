@@ -101,6 +101,17 @@ SCAN = (1000, 2000, 5000, 10000, 20000)   # retention test windows (queries)
 #-------------------------------------------------------------------------------
 
 
+def maintenance_cpu(cost, n_queries):
+    """CPU ms per query spent on cache upkeep: exchange (without the oracle diagnostic), calibration, database updates."""
+    parts = {
+        "exchange": sum(m["repop_cpu_s"] - m["diag_cpu_s"] for m in cost.get("maint", [])),
+        "calibration": sum(cost.get("calib_cpu_s", [])),
+        "updates": sum(u["cpu_s"] for u in cost.get("updates", [])),
+    }
+    per_query = {k: 1e3 * v / max(n_queries, 1) for k, v in parts.items()}
+    return {"ms_per_query": sum(per_query.values()), "components_ms_per_query": per_query}
+
+
 def git_commit():
     """HEAD of the code's checkout, with -dirty when tracked files differ; unknown outside git."""
     import subprocess
@@ -2308,21 +2319,33 @@ class Sim:
             self.cache.set_p_to_fill()
         if __import__("os").environ.get("CORE_CHECK") and hasattr(self.cache, "check"):
             logger.info(f"CORE_CHECK after updates: {self.cache.check()} cached vectors, {len(self.cache.entries)} entries, p {self.cache.p:.3f}")
-        # 11-26: memory is never over budget while serving: if the updates made the balls overshoot (less sharing between entries),
-        # the least recently used entries leave at once (the next greedy step then re-optimizes), keeping the shell's reserve
         if self.a.method == "ogreedy" and n_ins:
-            mini_share = getattr(self.a, "mini_cache_share", 0.0)
-            ball_cap = self.a.f * self.M * (1 - mini_share)
-            if self.cache.n_cached() > ball_cap:
-                order = sorted(self.cache.entries, key=lambda c: self.cache.last_used.get(c, 0))
-                for c in order:
-                    if self.cache.n_cached() <= ball_cap:
-                        break
-                    self.cache.remove(c)
-                    self.cost["evicted_after_update"] = self.cost.get("evicted_after_update", 0) + 1
-                self.cache.set_p_to_fill()
+            self._trim_after_updates()
         self.cal_stale = True
         return j - sl.start
+
+    def _ball_units(self):
+        """Pool vectors charged to the balls: cached vectors plus, under bytes accounting, every structure but the shell samples."""
+        cache = self.cache
+        extra = cache.overhead_units() if getattr(cache, "acct", None) is not None else 0.0
+        return cache.n_cached() + extra
+
+    def _trim_after_updates(self):
+        """Least recently used entries leave until the balls fit their share f x M again (bytes accounting charges the graphs
+        and entry structures too), then p is re-set to fill and total charged memory is held to M."""
+        cache = self.cache
+        ball_cap = self.a.f * self.M * (1 - getattr(self.a, "mini_cache_share", 0.0))
+        order = sorted(cache.entries, key=lambda c: cache.last_used.get(c, 0))
+        evicted = 0
+        for c in order:
+            if self._ball_units() <= ball_cap and cache.memory() <= self.M:
+                break
+            cache.remove(c)
+            evicted += 1
+            cache.set_p_to_fill()
+        if evicted:
+            self.cost["evicted_after_update"] = self.cost.get("evicted_after_update", 0) + evicted
+            cache.set_p_to_fill()
 
     def _update_probe(self, chunk=8192):
         """11-27: what finding the affected entries costs a real cache. The simulator finds them by looking the changed ids up in each
@@ -2895,13 +2918,16 @@ def load(prep, args):
     return D, streams
 
 
+DEFAULT_PRESET = "final"
+
+
 class PresetParser(argparse.ArgumentParser):
     """--preset NAME sets the parser's defaults from presets.py before the options are parsed, so every caller of
     make_parser() gets it and explicit options still win."""
 
     def parse_known_args(self, args=None, namespace=None):
         argv = list(sys.argv[1:] if args is None else args)
-        name = None
+        name = DEFAULT_PRESET
         for i, tok in enumerate(argv):
             if tok == "--preset" and i + 1 < len(argv):
                 name = argv[i + 1]
@@ -2919,8 +2945,9 @@ def make_parser():
     """The simulator's options (also used by eval_timing_online.py's drift-handling ours, which
     runs this simulator's controller live)."""
     ap = PresetParser(formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    ap.add_argument("--preset", choices=sorted(PRESETS), default=None,
-                    help="presets.py: the options that define a design (v9: DESIGN.md); options given explicitly override it")
+    ap.add_argument("--preset", choices=sorted(PRESETS) + ["none"], default=DEFAULT_PRESET,
+                    help="presets.py: the options that define a design (v9 is the legacy design, none keeps the parser defaults); "
+                         "options given explicitly override it")
     ap.add_argument("--prep", type=str, default="simulations/approximate_hits/results/online/esci1m")
     ap.add_argument("--og-evict", choices=["utility", "lru"], default="utility",
                     help="ogreedy: victims by credit per vector (only when below the candidate's gain "
@@ -3099,7 +3126,7 @@ def make_parser():
                          "share of the backend's top-k that is cached (the same with an exact backend)")
     ap.add_argument("--budget", type=float, default=0.1, help="memory, fraction of database")
     ap.add_argument("--f", type=float, default=0.85, help="share of budget for the cache")
-    ap.add_argument("--R", type=int, default=500)
+    ap.add_argument("--R", type=int, default=100)
     ap.add_argument("--bits", type=int, default=4)
     ap.add_argument("--batch", type=int, default=1000)
     ap.add_argument("--warmup", type=int, default=None,
@@ -3131,8 +3158,8 @@ def make_parser():
     ap.add_argument("--oracle-score", type=int, nargs=2, default=None, metavar=("START", "END"),
                     help="ORACLE probe: the warm-up cache is chosen by greedy on the requests "
                          "stream[START:END] (later than the warm-up); candidates are 60%% of the warm-up")
-    ap.add_argument("--max-ball-k", type=int, default=None,
-                    help="largest ball size K greedy may choose (default: 500; sizes are 10 20 50 100 200 500)")
+    ap.add_argument("--max-ball-k", type=int, default=50,
+                    help="largest ball size K greedy may choose (sizes are 10 20 50 100 200 500)")
     ap.add_argument("--shell-p-cap", type=float, default=1.0,
                     help="11-27: largest shell sampling rate (core cache). With PQ shells p would reach 1 and the intruder count scan "
                          "every shell vector of the 10 best-fitting entries; a cap trades estimate noise for decide time")
@@ -3326,6 +3353,7 @@ def main():
         sim.mem_snapshot("after_init")
         res = sim.run(args.method)
         sim.mem_snapshot("end")
+        res["maintenance_cpu"] = maintenance_cpu(res["cost"], len(stream))
     res["git_commit"] = git_commit()
     res["native_bytes"] = int(D.get("native_bytes", 4))
     if "backend_recall_measured" in D:

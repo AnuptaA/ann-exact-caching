@@ -404,3 +404,51 @@ def test_debt_auto_budget_scales_with_spread():
     assert 35 < b[10] < 80
     B0, info = debt_auto_budget(np.full(1000, 0.9), np.ones(1000), 0.9, 0.1, 3.1e5)
     assert 18 <= B0 <= 540 and abs(info["step_mean"]) < 1e-9
+
+
+class _FakeCache:
+    """Entries of 10 vectors each; every entry also charges 2 units of structure, so the cache only fits M in total bytes."""
+
+    acct = object()
+
+    def __init__(self, n_entries):
+        self.entries = {c: 10 for c in range(n_entries)}
+        self.last_used = {c: c for c in range(n_entries)}
+        self.p_calls = 0
+
+    def n_cached(self):
+        return 10 * len(self.entries)
+
+    def overhead_units(self):
+        return 2.0 * len(self.entries)
+
+    def memory(self):
+        return self.n_cached() + self.overhead_units() + 4.0
+
+    def remove(self, c):
+        del self.entries[c]
+
+    def set_p_to_fill(self):
+        self.p_calls += 1
+
+
+def test_trim_after_updates_holds_charged_bytes_to_the_budget():
+    import types
+    cache = _FakeCache(10)                       # 120 units of balls, 124 in total
+    sim = types.SimpleNamespace(cache=cache, M=100.0, cost={}, a=types.SimpleNamespace(f=0.9, mini_cache_share=0.0))
+    sim._ball_units = lambda: osim.Sim._ball_units(sim)
+    osim.Sim._trim_after_updates(sim)
+    assert cache.n_cached() + cache.overhead_units() <= 0.9 * 100.0 and cache.memory() <= 100.0
+    assert min(cache.entries) == sim.cost["evicted_after_update"]          # least recently used leave first
+    assert sim.cost["evicted_after_update"] == 3 and cache.p_calls >= 1
+    osim.Sim._trim_after_updates(sim)                              # nothing to do once it fits
+    assert sim.cost["evicted_after_update"] == 3
+
+
+def test_maintenance_cpu_sums_components_per_query():
+    cost = {"maint": [{"repop_cpu_s": 1.0, "diag_cpu_s": 0.25}], "calib_cpu_s": [0.5, 0.25],
+            "updates": [{"cpu_s": 0.5}]}
+    out = osim.maintenance_cpu(cost, 1000)
+    assert out["components_ms_per_query"] == {"exchange": 0.75, "calibration": 0.75, "updates": 0.5}
+    assert out["ms_per_query"] == 2.0
+    assert osim.maintenance_cpu({}, 0)["ms_per_query"] == 0.0

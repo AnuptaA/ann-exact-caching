@@ -29,7 +29,7 @@ RES = os.environ.get("RECAL_RES", "simulations/approximate_hits/results")
 RUNS = Path(os.environ.get("RECAL_RUNS", "/data/runs/final"))
 LOGS = Path(os.environ.get("RECAL_LOGS", "/data/logs"))
 S3 = os.environ.get("RECAL_S3", "s3://recal-eval-aa/runs/final")
-PRESET = "v9"
+PRESET = "final"
 # Dry run (RECAL_DRY=1): one cell per dataset, one job of each kind, short streams; the same scripts, so crashes, paths and
 # arguments are exercised without the matrix.
 DRY = os.environ.get("RECAL_DRY") == "1"
@@ -127,7 +127,7 @@ def dry_trim(cells, jobs_of):
 
 
 def run_command(sets):
-    """sets may hold one preset=<name> entry (default: v9); the command lists every option, so it does not depend on it later."""
+    """sets may hold one preset=<name> entry (default: final); the command lists every option, so it does not depend on it later."""
     name = next((s.split("=", 1)[1] for s in sets if s.startswith("preset=")), PRESET)
     sets = [s for s in sets if not s.startswith("preset=")]
     base = vars(make_parser().parse_args(["--preset", name]))

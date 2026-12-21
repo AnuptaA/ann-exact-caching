@@ -43,7 +43,7 @@ def pool(dataset):
 
 
 def run_sets(dataset, cell, budget, run_dir, threads, seed, arm):
-    sets = common.base_sets(cell, budget, run_dir, None, threads, seed=seed, variant=variant(dataset))
+    sets = ["preset=v9"] + common.base_sets(cell, budget, run_dir, None, threads, seed=seed, variant=variant(dataset))
     return sets + TUNE.accounting_sets(GRAPH_M, pool(dataset)) + ARMS[arm]
 
 

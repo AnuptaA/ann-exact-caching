@@ -50,7 +50,7 @@ def cells(dataset):
 
 
 def run_sets(dataset, cell, budget, run_dir, threads, seed, extra, labels=True):
-    sets = common.base_sets(cell, budget, run_dir, None, threads, seed=seed, labels=labels, variant=SHELLS.variant(dataset))
+    sets = ["preset=v9"] + common.base_sets(cell, budget, run_dir, None, threads, seed=seed, labels=labels, variant=SHELLS.variant(dataset))
     return sets + TUNE.accounting_sets(GRAPH_M, SHELLS.pool(dataset)) + BASE + extra
 
 

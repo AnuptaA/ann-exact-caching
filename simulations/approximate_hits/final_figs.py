@@ -107,8 +107,10 @@ def table_guarantee(recs, out, arm=None):
     rows = []
     for r in D.seed_mean([r for r in recs if not r["timed"] and (arm is None or r["arm"] == arm)]):
         rows.append([title_of(r["cell"]), f"{100 * r['budget']:g}%", r["arm"], ",".join(map(str, r["seeds"])), pct1(r["hit"]),
-                     f"{r['recall']:.4f}", f"{r['min_recall']:.4f}", f"{r['below']}/{r['windows']}"])
-    return write_table(rows, ["cell", "cache", "arm", "seeds", "hit rate", "recall of hits", "min recall", "windows below T"], out,
+                     f"{r['recall']:.4f}", f"{r['min_recall']:.4f}", f"{r['below']}/{r['windows']}",
+                     f"{r['recall_exact']:.4f}", f"{r['below_exact']}/{r['windows']}"])
+    return write_table(rows, ["cell", "cache", "arm", "seeds", "hit rate", "recall of hits (labels)", "min recall (labels)",
+                              "windows below T (labels)", "recall of hits (exact ranking)", "windows below T (exact ranking)"], out,
                        "table_guarantee")
 
 
@@ -345,7 +347,7 @@ def fig_lance(recs, out):
 
 
 def fig_model(recs, out):
-    """Audited estimate of recall of hits against its exact value, one point per 5,000-query window."""
+    """Audited estimate of recall of hits against its measured value (against the labels), one point per 5,000-query window."""
     cells = present({r["cell"] for r in recs})
     fig, axes = grid(2, 3, 3.3)
     ax_of = cell_axes(axes, cells)
@@ -364,7 +366,7 @@ def fig_model(recs, out):
         ax.set_ylim(lo, hi)
         P.style_ax(ax, title_of(cell))
         if i % 3 == 0:
-            ax.set_ylabel("exact recall of hits")
+            ax.set_ylabel("measured recall of hits")
         if i >= 3:
             ax.set_xlabel("audited estimate")
     P.save(fig, out, "model")

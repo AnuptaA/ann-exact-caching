@@ -87,3 +87,9 @@ def test_dry_run_keeps_every_arm_kind(monkeypatch, tmp_path):
     assert len(jobs) == 8 and all(n.endswith("_s0") for n, _ in jobs)
     steps = run.post("triviaqa", *cells[0], 8)
     assert len({common.job_kind(cells[0][0], s[0]) for s in steps}) == 6
+
+
+@pytest.mark.parametrize("dataset", ["spacev", "triviaqa"])
+def test_update_arms_use_own_codes(dataset, monkeypatch, tmp_path):
+    args = names_args(dataset, monkeypatch, tmp_path)
+    assert all(a.core_shell_code == "sq" and a.f == 0.85 for a in args.values())

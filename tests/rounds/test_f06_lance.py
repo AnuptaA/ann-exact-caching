@@ -80,7 +80,7 @@ def test_dry_run_short(monkeypatch, tmp_path):
 
 
 def fake_run(path, hit, warmup=0):
-    batches = [{"t": 1000 * (i + 1), "n": 1000, "served": int(1000 * hit), "served_retention_exact_sum": 920.0 * hit}
+    batches = [{"t": 1000 * (i + 1), "n": 1000, "served": int(1000 * hit), "served_retention_sum": 920.0 * hit, "served_retention_exact_sum": 880.0 * hit}
                for i in range(10)]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"args": {"warmup": warmup}, "log": batches, "timing": {"dt_ms": [1.0, 3.0]}}))
@@ -103,6 +103,8 @@ def test_report_models_rule_and_sync(tmp_path):
     assert rep["speedup_rule"] == rep["speedup_background"] > rep["speedup_sync"]
     assert abs(rep["s3_reads_per_query"]["background"] - 0.55 * 50.0) < 1e-9 and abs(rep["s3_reads_per_query"]["sync"] - 0.55 * 30.0) < 1e-9
     assert rep["seeds"]["0"]["windows"] == 2 and rep["seeds"]["0"]["windows_below_T"] == 0
+    assert abs(rep["seeds"]["0"]["recall_of_hits"] - 0.92) < 1e-9
+    assert abs(rep["seeds"]["0"]["recall_of_hits_exact_ranking"] - 0.88) < 1e-9
 
 
 def test_report_reads_medrag_formula(tmp_path):
