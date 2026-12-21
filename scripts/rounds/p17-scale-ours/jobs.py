@@ -1,5 +1,5 @@
 """p17-scale-ours: ReCal on the final preset against database size (Phase 8, the reference design's Fig. 23): SPACEV Zipf 0.6 and 0.99, cache 1% and 10%
-of each prefix (1M, 3M, 30M, 100M; the 10M point is the Phase 2 headline run), seeds 0 and 1, exact backend (the reference design's exception: there is no
+of each prefix (1M, 3M, 30M, 100M; the 10M point is the Phase 2 headline run), seed 0, exact backend (the reference design's exception: there is no
 DiskANN index per prefix, so no DiskANN labels and no PQ shells; own 4-bit shell samples at f 0.85, as r08 arms with own codes).
 Needs the preps of p16-scale-prep. Instance: the spacev instance, after its other phases (names sort after f07)."""
 import sys
@@ -11,7 +11,7 @@ import baseline_settings as bs
 import common
 
 RUN = "p17-scale-ours"
-SEEDS = (0, 1)
+SEEDS = (0,)
 OWN_CODES = ["core_shell_code=sq", "f=0.85"]
 
 
