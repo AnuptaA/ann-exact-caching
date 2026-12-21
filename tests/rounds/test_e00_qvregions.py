@@ -11,21 +11,21 @@ sys.path.insert(0, str(ROOT / "simulations" / "approximate_hits"))
 
 
 def load_jobs():
-    spec = importlib.util.spec_from_file_location("e00_jobs", ROOT / "scripts" / "rounds" / "p05-qvregions" / "jobs.py")
+    spec = importlib.util.spec_from_file_location("e00_jobs", ROOT / "scripts" / "rounds" / "p02b-qvregions" / "jobs.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
-def test_round_runs_after_the_qvcache_build_and_only_on_spacev():
-    d = ROOT / "scripts" / "rounds" / "p05-qvregions"
+def test_round_builds_qvcache_itself_and_runs_only_on_spacev():
+    d = ROOT / "scripts" / "rounds" / "p02b-qvregions"
     assert (d / "BRANCH").read_text().strip() == "recal"
-    assert "run.py p05-qvregions spacev" in (d / "spacev.sh").read_text()
-    assert "p04-qvcache" < "p05-qvregions"
+    assert "run.py p02b-qvregions spacev" in (d / "spacev.sh").read_text()
+    assert "p02b-qvregions" < "p03-aker" < "p04-qvcache"
     mod = load_jobs()
     assert mod.cells("spacev") and not mod.cells("laion")
     names = [s[0] for s in mod.post("spacev", *mod.cells("spacev")[0], 8)]
-    assert names == ["spacev-aker-0.6_e00cell", "spacev-aker-0.6_e00probe"]
+    assert names == ["build_qvcache", "spacev-aker-0.6_e00cell", "spacev-aker-0.6_e00probe"]
 
 
 def test_probe_sizes_each_configuration_at_its_own_count(tmp_path, monkeypatch):

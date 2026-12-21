@@ -1,6 +1,6 @@
 """p13-lance: LanceDB as the second backend, simulated at R = 100 with K'max 50 on all six cells: PQ shells (a global PQ with
 LanceDB's IVF_PQ settings and size; the real codes are residual to the IVF centroids, a documented caveat), LanceDB's answers as
-labels, full streams, seeds 0 and 1. The PQ folder is built first (lance_pq.py, idempotent: kept when present). Post: a timed seed-0
+labels, full streams, seeds 0, 1 and 2. The PQ folder is built first (lance_pq.py, idempotent: kept when present). Post: a timed seed-0
 run per cell for the cache path, and the modeled report (lance_report.py): hit rate, modeled speedup with the miss-fetch rule
 (sync where the deep query costs no more than the normal one, else background), the synchronous speedup (the dotted line) and the
 S3 reads per query for both."""
@@ -17,7 +17,7 @@ import common
 RUN = "p13-lance"
 R = 100
 MAX_BALL_K = 50
-SEEDS = (0, 1)
+SEEDS = (0, 1, 2)
 TIMING_EVERY = 10
 PQ = ["core_shell_code=pq", "f=0.99"]
 

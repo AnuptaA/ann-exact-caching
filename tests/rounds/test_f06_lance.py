@@ -24,13 +24,13 @@ def setup(dataset, monkeypatch, tmp_path, built=True):
     return cells
 
 
-def test_six_cells_two_seeds(monkeypatch, tmp_path):
+def test_six_cells_three_seeds(monkeypatch, tmp_path):
     seen = {}
     for dataset in common.CELLS:
         for cell, budget in setup(dataset, monkeypatch, tmp_path):
             for name, sets in run.jobs(dataset, cell, budget, 8):
                 seen[name] = parse(common.run_command(sets))
-    assert len(seen) == 12
+    assert len(seen) == 18
     a = seen["spacev-aker-0.99_R100_lancepq_s1"]
     assert a.R == 100 and a.max_ball_k == 50 and a.core_shell_code == "pq" and a.f == 0.99 and a.seed == 1
     assert a.backend_file.endswith("backends/spacev-aker-0.99-lance/lance.npz") and a.core_pq_dir.endswith("backends/spacev-lancepq")
@@ -60,7 +60,7 @@ def test_timed_run_and_report_steps(monkeypatch, tmp_path):
     assert a.timing_compose.endswith("triviaqa-ip-0.6-lance/backend_s50_lat.npy") and a.seed == 0 and a.core_shell_code == "pq"
     assert "lance_report.py --cell triviaqa-ip-0.6" in report[1] and report[2].endswith("triviaqa-ip-0.6_report/report.json")
     files = run.expected("triviaqa", cell, budget)
-    assert f"{cell}_R100_lancepq_timed_s0/ogreedy.json" in files and f"{cell}_report/report.json" in files and len(files) == 8
+    assert f"{cell}_R100_lancepq_timed_s0/ogreedy.json" in files and f"{cell}_report/report.json" in files and len(files) == 10
 
 
 def test_spacev_latency_file_fallback(monkeypatch, tmp_path):

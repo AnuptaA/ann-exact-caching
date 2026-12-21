@@ -16,8 +16,8 @@ def test_tsweep_targets_and_counts(monkeypatch, tmp_path):
             jobs = run.jobs(dataset, cell, budget, 8)
             total += len(jobs)
             assert sorted({lib.parse(common.run_command(s)).target for _, s in jobs}) == [0.8, 0.85, 0.95]
-            assert len(run.expected(dataset, cell, budget)) == 6 * 4
-    assert total == 6 * 6
+            assert len(run.expected(dataset, cell, budget)) == 9 * 4
+    assert total == 6 * 9
 
 
 def test_dry_keeps_each_target_once(monkeypatch, tmp_path):

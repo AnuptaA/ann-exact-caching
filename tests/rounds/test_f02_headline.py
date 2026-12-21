@@ -12,7 +12,7 @@ common = lib.common
 def test_headline_matrix_and_commands(monkeypatch, tmp_path):
     lib.tuned_repo(tmp_path, monkeypatch)
     run = lib.load_jobs("p02-headline")
-    counts = {"spacev": 2 * 2 * 2, "triviaqa": 2 * 2 * 2, "laion": 4 * 2, "medrag": 3 * 2}
+    counts = {"spacev": 2 * 2 * 3, "triviaqa": 2 * 2 * 3, "laion": 4 * 3, "medrag": 3 * 3}
     for dataset, n in counts.items():
         jobs = [j for cell, b in run.cells(dataset) for j in run.jobs(dataset, cell, b, 8)]
         assert len(jobs) == n
@@ -70,4 +70,4 @@ def test_dry_mode_and_expected_files(monkeypatch, tmp_path):
     cells, jobs = common.dry_trim(run.cells("laion"), lambda c, b: run.jobs("laion", c, b, 8))
     assert cells == [("rc-diffusiondb", 0.01)] and len(jobs) == 1
     assert "ogreedy.json" in " ".join(run.expected("laion", "rc-diffusiondb", 0.01))
-    assert len(run.expected("laion", "rc-diffusiondb", 0.01)) == 8
+    assert len(run.expected("laion", "rc-diffusiondb", 0.01)) == 12

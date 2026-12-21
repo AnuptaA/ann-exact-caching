@@ -1,5 +1,5 @@
 """p02-headline (Phase 2): hit rate and recall of hits of the final preset (PQ shells, 30 balls, R = 100, K'max 50, DiskANN
-labels) at every budget of the plan, full streams, seeds 0 and 1. Each run's log holds the charged bytes by component and the
+labels) at every budget of the plan, full streams, seeds 0, 1 and 2. Each run's log holds the charged bytes by component and the
 working state; common.main writes working_state.json. Windows below T come from the logs (served_retention_sum, against the labels; the exact-ranking recall is reported separately).
 
 Budgets: spacev and triviaqa 1% and 10%; laion 0.3, 1, 3, 10%; medrag 0.03, 0.1, 0.3%. The decision budget comes first (it is
@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import common
 
 RUN = "p02-headline"
-SEEDS = (0, 1)
+SEEDS = (0, 1, 2)
 BUDGETS = {
     "spacev": (0.01, 0.1),
     "triviaqa": (0.01, 0.1),

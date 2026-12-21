@@ -10,7 +10,7 @@ import common
 
 RUN = "p07-tsweep"
 TARGETS = (0.8, 0.85, 0.95)
-SEEDS = (0, 1)
+SEEDS = (0, 1, 2)
 FILES = ("ogreedy.json", "DONE", "job.json", "log.txt")
 
 

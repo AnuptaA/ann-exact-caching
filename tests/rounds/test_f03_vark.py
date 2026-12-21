@@ -23,14 +23,14 @@ def test_vark_commands_parse_and_k100_uses_its_labels(monkeypatch, tmp_path):
     for dataset in ("spacev", "triviaqa", "medrag"):
         (cell, budget), = run.cells(dataset)
         jobs = run.jobs(dataset, cell, budget, 8)
-        assert len(jobs) == 6
+        assert len(jobs) == 9
         for name, sets in jobs:
             a = lib.parse(common.run_command(sets))
             k = int(name.split("_k")[1].split("_")[0])
             assert a.k == k and a.ball_k_series
             assert ("-k100/diskann.npz" in a.backend_file) == (k == 100)
             assert a.core_ef1 == 16
-        assert len(run.expected(dataset, cell, budget)) == 6 * 4
+        assert len(run.expected(dataset, cell, budget)) == 9 * 4
 
 
 def test_k100_needs_its_tuned_ef1(monkeypatch, tmp_path):
