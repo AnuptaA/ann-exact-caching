@@ -1,4 +1,4 @@
-Cost per database update (µs of CPU time; ours: summed over its threads; Aker, Proximity+ and DiskANN: one thread). Ours: updating the entries (per changed vector) + finding the entries an insert touches (per insert).
+Cost per database update (us of CPU time; ours: summed over its threads; Aker, Proximity+ and DiskANN: one thread). Ours: updating the entries (per changed vector) + finding the entries an insert touches (per insert).
 
 | | SPACEV insert | SPACEV delete | TriviaQA insert | TriviaQA delete |
 |---|---|---|---|---|
@@ -6,10 +6,10 @@ Cost per database update (µs of CPU time; ours: summed over its threads; Aker, 
 | Ours (burst) | 94 (23 + 72) | 23 | 298 (186 + 112) | 186 |
 | Ours (gradual) | 152 (84 + 69) | 84 | 340 (201 + 138) | 201 |
 | Aker (burst) | 25.4 | 1.1 | 75.8 | 1.1 |
-| Aker Δ10 (burst) | 35.7 | 1.0 | 85.5 | 1.1 |
+| Aker d10 (burst) | 35.7 | 1.0 | 85.5 | 1.1 |
 | Proximity+ (burst) | 0.8 | 1.0 | 4.1 | 1.7 |
 | Aker (gradual) | 46.8 | 1.6 | 83.3 | 1.7 |
-| Aker Δ10 (gradual) | 34.4 | 1.3 | 93.5 | 1.8 |
+| Aker d10 (gradual) | 34.4 | 1.3 | 93.5 | 1.8 |
 | Proximity+ (gradual) | 0.8 | 1.3 | 2.9 | 1.6 |
 | DiskANN search, per query (reference) | 7,115 |  | 73,476 | |
 

@@ -3,7 +3,7 @@
 > **Final design.** The final evaluation uses `--preset final` (`simulations/approximate_hits/presets.py`): bytes memory
 > accounting, native-precision pool, graph M 16, 30 shell balls, logistic model, `min_neff` 100, PQ shells (f 0.99), R = 100,
 > K'max 50 and the miss-fetch rule. Rounds, publishing and the list of final rounds: `scripts/rounds/README.md` and
-> `scripts/rounds/INDEX.md`. Text below that names v9 or `final_v9` describes the earlier handoff state and is kept as history.
+> `scripts/rounds/INDEX.md`. Text below that names v9 or `final_v9` describes the earlier v9 design and is kept as history.
 
 This folder holds ReCal (the paper calls our cache ReCal; the code and older notes call it "ours" or `ogreedy`), its baselines,
 and every experiment of the paper's evaluation.
