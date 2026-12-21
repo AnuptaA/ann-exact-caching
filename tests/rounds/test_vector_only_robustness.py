@@ -28,7 +28,7 @@ def test_vector_only_sizes_are_the_budget_in_native_vectors():
 
 
 def test_vector_only_steps_on_the_decision_cells_only():
-    for rnd in ("f07-aker", "f07-qvcache"):
+    for rnd in ("p03-aker", "p04-qvcache"):
         mod = load(rnd)
         for cell, budget in sorted(bs.DECISION) + [("spacev-aker-0.6", 0.1)]:
             names = [s[0] for s in mod.post("x", cell, budget, 1)]

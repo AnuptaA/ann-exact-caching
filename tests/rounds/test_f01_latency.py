@@ -1,4 +1,4 @@
-"""f01-latency and f01b-replay: step names, commands, expected outputs, dry mode."""
+"""p01-latency and p06-replay: step names, commands, expected outputs, dry mode."""
 import importlib.util
 import json
 import os
@@ -13,7 +13,7 @@ import pytest
 
 pytest.importorskip("simulations.approximate_hits.online_sim")
 sys.path.insert(0, str(REPO / "scripts" / "rounds"))
-sys.path.insert(0, str(REPO / "scripts" / "rounds" / "f01-latency"))
+sys.path.insert(0, str(REPO / "scripts" / "rounds" / "p01-latency"))
 
 import common
 from simulations.approximate_hits.online_sim import make_parser
@@ -28,7 +28,7 @@ def load(rnd):
 
 @pytest.fixture
 def f01(monkeypatch, tmp_path):
-    mod = load("f01-latency")
+    mod = load("p01-latency")
     monkeypatch.setattr(common, "REPO", tmp_path)
     monkeypatch.setattr(common, "RUNS", tmp_path / "runs")
     for dataset in common.CELLS:
@@ -45,7 +45,7 @@ def parse(cmd):
 
 
 def test_cells_cover_the_plan_budgets():
-    mod = load("f01-latency")
+    mod = load("p01-latency")
     got = {d: sorted({b for c, b in mod.cells(d)}) for d in common.CELLS}
     assert got["spacev"] == [0.01, 0.1] and got["triviaqa"] == [0.01, 0.1]
     assert got["laion"] == [0.003, 0.01, 0.03, 0.1] and got["medrag"] == [0.0003, 0.001, 0.003]
@@ -106,7 +106,7 @@ def a_max_queries(steps):
 
 
 def test_f01b_manifest_and_stand_ins(f01, monkeypatch, tmp_path):
-    b = load("f01b-replay")
+    b = load("p06-replay")
     with pytest.raises(SystemExit):
         b.post("medrag", "medrag-ip-100k", 0.003, 8)
     manifest = tmp_path / "m.json"
@@ -215,14 +215,14 @@ def test_ours_step_is_pinned_to_the_recal_block(f01):
 
 
 def test_f01b_manifest_is_derived_from_f07_outputs(f01, monkeypatch, tmp_path):
-    b = load("f01b-replay")
+    b = load("p06-replay")
     import baseline_settings as bs
 
     monkeypatch.setattr(common, "RES", str(tmp_path / "res"))
     dataset = "medrag"
     cell, _ = b.cells(dataset)[0]
     budget = b.F01.budgets(dataset, cell)[0]
-    f07 = b._load("f07-aker")
+    f07 = b._load("p03-aker")
     for mode in ("aker", "prox"):
         f = f07.out_dir(dataset, cell, budget, bs.T0, 10, mode) / "aker.json"
         f.parent.mkdir(parents=True)

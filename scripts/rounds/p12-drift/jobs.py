@@ -1,0 +1,136 @@
+"""p12-drift: workload drift with the final preset, one stream per dataset (SPACEV Zipf 0.6 multishift; TriviaQA Zipf 0.6, LAION and
+MedRAG shift), 1% (MedRAG 0.1%), DiskANN labels, R = 100. Ours: none (recalibration only), debt (the final design: damage budget
+stop) and hold (score alarm, nothing served for a batch). Untimed seed 1 and the oracle lines (stationary stream of each phase) run
+in parallel; the timed part (seed 0), the baselines and the closed-loop replay per batch of 1,000 requests run serially after.
+Baselines: timed Aker and Proximity+ on the drift stream come from p03-aker (run it first; the replay reads its outputs) and QVCache
+(docker) runs here, on the setting tuned by p04-qvcache. The oracle needs the stream key "shift" (phase_shift), so SPACEV's multishift has none."""
+import importlib.util
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+import baselines
+import common
+
+RUN = "p12-drift"
+DRIFT = {"spacev": ("spacev-aker-0.6", 0.01, "multishift"), "triviaqa": ("triviaqa-ip-0.6", 0.01, "shift"),
+         "laion": ("rc-diffusiondb", 0.01, "shift"), "medrag": ("medrag-ip-100k", 0.001, "shift")}
+DEBT_OFF = ["debt_budget=0", "debt_auto=False"]
+HOLD = ["detect=score", "drift_queries=1000", "min_ref=1000", "alarm_audit_span=1000", "alarm_mode=hold"]
+VARIANTS = {"none": DEBT_OFF, "debt": [], "hold": DEBT_OFF + HOLD}
+ORACLE_WARMUP = 20000
+DRY_QUERIES = 60000
+DRY_REPLAY_N = 3000
+R = 100
+
+
+def _module(rnd):
+    spec = importlib.util.spec_from_file_location(rnd.replace("-", "_"), Path(__file__).parent.parent / rnd / "jobs.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+VARIANT = _module("r04-deeplist").variant
+
+
+def cells(dataset):
+    cell, budget, _ = DRIFT[dataset]
+    return [(cell, budget)]
+
+
+def stream_of(cell):
+    return next(s for c, _, s in DRIFT.values() if c == cell)
+
+
+def lat_file(cell, stream):
+    """DiskANN latencies of the stream (a shifted-stream file when the backend timing left one), as p03-aker takes them."""
+    shifted = f"{common.RES}/timing_v6/{cell}/backend_s50_{stream}_lat.npy"
+    if (common.REPO / shifted).exists():
+        return shifted
+    return f"{common.RES}/timing_v6/{cell}/backend_s50_lat.npy"
+
+
+def phase7_aker(dataset, cell, budget, mode, stream):
+    """The timed Aker or Proximity+ run of p03-aker on this stream (baseline_settings.out_dir of its timed step)."""
+    name = f"{cell}_b{budget:g}_{mode}_timed_{stream}"
+    return common.RUNS / "p03-aker" / dataset / name / "out" / "aker.json"
+
+
+def run_dir(dataset, name):
+    return common.RUNS / RUN / dataset / name
+
+
+def base(dataset, cell, budget, name, threads, seed, labels=True):
+    queries = DRY_QUERIES if common.DRY else None
+    return common.base_sets(cell, budget, run_dir(dataset, name), queries, threads, seed=seed, labels=labels,
+                            variant=VARIANT(dataset))
+
+
+def jobs(dataset, cell, budget, threads):
+    baselines.tuned(cell, budget)     # fail before the runs when an input of the timed part is missing
+    stream = stream_of(cell)
+    if not (common.REPO / lat_file(cell, stream)).exists():
+        raise SystemExit(f"no DiskANN latency file for {cell}: {lat_file(cell, stream)}")
+    out = []
+    for variant, extra in VARIANTS.items():
+        name = f"{cell}_drift_{variant}_s1"
+        out.append((name, ["preset=final"] + base(dataset, cell, budget, name, threads, 1) + [f"stream={stream}"] + extra))
+    if stream == "shift":
+        for phase in ("A", "B"):
+            name = f"{cell}_oracle{phase}_s0"
+            sets = base(dataset, cell, budget, name, threads, 0) + [f"stream=shift{phase}", f"warmup={ORACLE_WARMUP}"]
+            out.append((name, ["preset=final"] + sets))
+    return out
+
+
+def timed_name(cell, arm):
+    return f"{cell}_{arm}_timed_s0"
+
+
+def post(dataset, cell, budget, threads):
+    stream = stream_of(cell)
+    lat = lat_file(cell, stream)
+    if not (common.REPO / lat).exists():
+        raise SystemExit(f"no DiskANN latency file for {cell}: {lat}")
+    arms = {mode: phase7_aker(dataset, cell, budget, mode, stream) for mode in ("aker", "prox")}
+    absent = [str(p) for p in arms.values() if not p.exists()]
+    if absent:
+        raise SystemExit(f"timed Aker / Proximity+ runs of p03-aker are missing (run it first): {absent}")
+    timing = [f"timing_compose={lat}", "timing_every=1", f"stream={stream}"]
+    steps = []
+    replay = ["none"]
+    for variant, extra in VARIANTS.items():
+        name = timed_name(cell, f"drift_{variant}")
+        out = run_dir(dataset, name)
+        sets = base(dataset, cell, budget, name, threads, 0) + timing + extra
+        steps.append((name, common.run_command(["preset=final"] + sets), str(out / "ogreedy.json"), []))
+        replay.append(f"ours_{variant}={out / 'ogreedy.json'}")
+    replay += [f"{mode}={path}" for mode, path in arms.items()]
+    name = f"{cell}_qvcache_timed"
+    out = run_dir(dataset, name)
+    queries = DRY_QUERIES if common.DRY else 0
+    cmd = baselines.qv_drift_command(cell, budget, stream, out, None, f"{common.RES}/online/{cell}",
+                                     f"{common.RES}/backends/{cell}/diskann.npz", queries)
+    steps.append((name, cmd, str(out / "runs" / "qv.json"), []))
+    replay.append(f"qvcache={out / 'runs' / 'qv.json'}")
+    name = f"{cell}_replay"
+    out = run_dir(dataset, name) / "replay.json"
+    steps.append((name, baselines.replay_command(cell, stream, replay, R, out, DRY_REPLAY_N if common.DRY else 1000000),
+                  str(out), []))
+    return steps
+
+
+def expected(dataset, cell, budget):
+    """Files (relative to RUNS/p12-drift/<dataset>) of a complete cell; the timed Aker and Proximity+ files are p03-aker's."""
+    files = []
+    for variant in VARIANTS:
+        for run in (f"{cell}_drift_{variant}_s1", timed_name(cell, f"drift_{variant}")):
+            files += [f"{run}/ogreedy.json", f"{run}/DONE"]
+    if stream_of(cell) == "shift":
+        for phase in ("A", "B"):
+            files += [f"{cell}_oracle{phase}_s0/ogreedy.json", f"{cell}_oracle{phase}_s0/DONE"]
+    files += [f"{cell}_qvcache_timed/runs/qv.json", f"{cell}_qvcache_timed/DONE",
+              f"{cell}_replay/replay.json", f"{cell}_replay/DONE"]
+    return files

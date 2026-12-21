@@ -13,7 +13,7 @@ def args_of(run, dataset, cell, budget):
 
 def test_ablation_switches(monkeypatch, tmp_path):
     lib.tuned_repo(tmp_path, monkeypatch)
-    run = lib.load_jobs("f04-ablations")
+    run = lib.load_jobs("p10-ablations")
     a = args_of(run, "triviaqa", "triviaqa-ip-0.6", 0.01)
     assert a["mini"].mini_cache_share == 0.02 and a["noadmit"].og_admit_all == 0 and a["noshell"].f == 1.0
     assert a["nodebt"].debt_budget == 0 and not a["nodebt"].debt_auto
@@ -24,7 +24,7 @@ def test_ablation_switches(monkeypatch, tmp_path):
 
 def test_constants_on_three_cells_only(monkeypatch, tmp_path):
     lib.tuned_repo(tmp_path, monkeypatch)
-    run = lib.load_jobs("f04-ablations")
+    run = lib.load_jobs("p10-ablations")
     a = args_of(run, "laion", "rc-diffusiondb", 0.01)
     assert (a["batch_half"].batch, a["batch_double"].batch) == (500, 2000)
     assert (a["window_half"].cal_span, a["window_double"].cal_span) == (10000, 40000)
@@ -40,12 +40,12 @@ def test_constants_on_three_cells_only(monkeypatch, tmp_path):
 def test_seed_one_is_opt_in(monkeypatch, tmp_path):
     lib.tuned_repo(tmp_path, monkeypatch)
     monkeypatch.setenv("RECAL_ABL_SEED1", "1")
-    run = lib.load_jobs("f04-ablations")
+    run = lib.load_jobs("p10-ablations")
     assert len(run.jobs("medrag", "medrag-ip-100k", 0.001, 8)) == 2 * 19
 
 
 def test_dry_runs_every_arm_once(monkeypatch, tmp_path):
     lib.tuned_repo(tmp_path, monkeypatch)
-    run = lib.load_jobs("f04-ablations")
+    run = lib.load_jobs("p10-ablations")
     cells, jobs = common.dry_trim(run.cells("spacev"), lambda c, b: run.jobs("spacev", c, b, 8))
     assert cells == [("spacev-aker-0.6", 0.01)] and len(jobs) == 19

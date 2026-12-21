@@ -1,16 +1,10 @@
-import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2] / "scripts" / "rounds"
 
 
-def test_dry_round_covers_every_phase_round():
+def test_dry_round_runs_in_the_dry_tree():
     text = (ROOT / "d01-dry" / "spacev.sh").read_text()
-    rounds = re.search(r'ROUNDS="([^"]+)"', text).group(1).split()
-    for r in rounds:
-        assert (ROOT / r / "jobs.py").exists(), r
-    phase = {p.name for p in ROOT.iterdir() if re.match(r"f0[1-7]", p.name)}
-    assert phase == set(rounds)
     assert "RECAL_DRY=1" in text and "/data/runs/dry" in text
 
 

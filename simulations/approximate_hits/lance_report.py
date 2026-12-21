@@ -1,4 +1,4 @@
-"""LanceDB modeled report of one cell (f06-lance): hit rate and recall of the simulated runs, the modeled speedup over LanceDB alone
+"""LanceDB modeled report of one cell (p13-lance): hit rate and recall of the simulated runs, the modeled speedup over LanceDB alone
 with the miss-fetch rule (miss_fetch.py) and with synchronous deep fetches, and the S3 reads per query of both.
 
   python simulations/approximate_hits/lance_report.py --cell C --res RES --runs DIR --out report.json

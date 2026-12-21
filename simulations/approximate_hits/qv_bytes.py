@@ -1,4 +1,4 @@
-"""Logical bytes of the official QVCache (round f07-qvcache sizing rule, see local plan items 18-19).
+"""Logical bytes of the official QVCache (round p04-qvcache sizing rule, see local plan items 18-19).
 
 Per cached point: native-precision vector, graph row at degree aligned_dim with its header, tag maps. Fixed: PCA state and one record
 per visited PCA region. The region count depends on the stream and the (dims, buckets) grid, so a configuration is charged the count
