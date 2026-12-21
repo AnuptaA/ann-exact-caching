@@ -9,7 +9,7 @@ common = lib.common
 
 def test_tsweep_targets_and_counts(monkeypatch, tmp_path):
     lib.tuned_repo(tmp_path, monkeypatch)
-    run = lib.load_jobs("f03-tsweep")
+    run = lib.load_jobs("p07-tsweep")
     total = 0
     for dataset in common.CELLS:
         for cell, budget in run.cells(dataset):
@@ -22,6 +22,6 @@ def test_tsweep_targets_and_counts(monkeypatch, tmp_path):
 
 def test_dry_keeps_each_target_once(monkeypatch, tmp_path):
     lib.tuned_repo(tmp_path, monkeypatch)
-    run = lib.load_jobs("f03-tsweep")
+    run = lib.load_jobs("p07-tsweep")
     _, jobs = common.dry_trim(run.cells("spacev"), lambda c, b: run.jobs("spacev", c, b, 8))
     assert [n for n, _ in jobs] == [f"spacev-aker-0.6_T{t}_s0" for t in (0.8, 0.85, 0.95)]

@@ -10,7 +10,7 @@ from roundlib import REPO, fake_repo, load_jobs, parse  # isort: skip
 import common
 from simulations.approximate_hits import lance_report, miss_fetch
 
-run = load_jobs("f06-lance")
+run = load_jobs("p13-lance")
 
 
 def setup(dataset, monkeypatch, tmp_path, built=True):
@@ -118,5 +118,5 @@ def test_report_reads_medrag_formula(tmp_path):
 
 def test_round_files():
     for d in ("spacev", "triviaqa", "laion", "medrag"):
-        assert (REPO / "scripts/rounds/f06-lance" / f"{d}.sh").exists()
-    assert (REPO / "scripts/rounds/f06-lance/BRANCH").read_text().strip() == "recal"
+        assert (REPO / "scripts/rounds/p13-lance" / f"{d}.sh").exists()
+    assert (REPO / "scripts/rounds/p13-lance/BRANCH").read_text().strip() == "recal"

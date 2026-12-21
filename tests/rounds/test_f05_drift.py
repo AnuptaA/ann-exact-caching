@@ -7,7 +7,7 @@ from roundlib import REPO, fake_repo, load_jobs, parse  # isort: skip
 import baselines
 import common
 
-run = load_jobs("f05-drift")
+run = load_jobs("p12-drift")
 LAT = {d: run.lat_file(c, st) for d, (c, _, st) in run.DRIFT.items()}
 
 
@@ -54,7 +54,7 @@ def test_timed_part_and_replay(monkeypatch, tmp_path):
     assert qv[2].endswith("runs/qv.json") and "QV_DIR=" in qv[1]
     replay = by[f"{cell}_replay"][1]
     assert replay.count("--arm ") == 7 and "--arm none" in replay and "--per-batch 1000" in replay and "--stream-name shift" in replay
-    assert f"--arm aker={tmp_path}/runs/f07-aker/triviaqa/{cell}_b0.01_aker_timed_shift/out/aker.json" in replay
+    assert f"--arm aker={tmp_path}/runs/p03-aker/triviaqa/{cell}_b0.01_aker_timed_shift/out/aker.json" in replay
     assert "--k-deep 100" in replay and f"--workload {cell}" in replay and "--n 1000000" in replay
 
 
@@ -111,8 +111,8 @@ def test_replay_and_qv_options_exist():
 
 def test_round_files_and_baselines_helper():
     for d in ("spacev", "triviaqa", "laion", "medrag"):
-        assert (REPO / "scripts/rounds/f05-drift" / f"{d}.sh").exists()
-    assert (REPO / "scripts/rounds/f05-drift/BRANCH").read_text().strip() == "recal"
+        assert (REPO / "scripts/rounds/p12-drift" / f"{d}.sh").exists()
+    assert (REPO / "scripts/rounds/p12-drift/BRANCH").read_text().strip() == "recal"
     assert baselines.replay_command("c", "shift", ["none"], 100, "o.json").startswith("PYTHONPATH=. ")
 
 

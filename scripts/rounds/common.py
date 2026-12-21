@@ -4,6 +4,7 @@ A round is scripts/rounds/<round>/ with BRANCH, jobs.py (jobs(dataset) -> [(name
 Environment: RECAL_REPO (/data/thesis), RECAL_PY (.venv-core/bin/python), RECAL_RES (results folder, relative to the repo),
 RECAL_RUNS (/data/runs/final), RECAL_LOGS (/data/logs), RECAL_PAR (jobs at once), RECAL_JOB_TIMEOUT (seconds), RECAL_S3
 (s3://recal-eval-aa/runs/final)."""
+import hashlib
 import importlib.util
 import json
 import os
@@ -133,6 +134,34 @@ def run_command(sets):
     return command(apply_sets(base, as_sets(name) + sets), python=PY)
 
 
+# Disjoint 4-core blocks for the timed arms. QVCache's is its docker cpuset.
+TIMED_BLOCKS = {
+    "recal": "0-3",
+    "qvcache": "4-7",
+    "aker": "8-11",
+    "proximity": "12-15",
+    "diskann": "16-19",
+    "node": "20-23",
+}
+
+
+def block_cores(arm):
+    """Core ids of an arm's block; RECAL_BLOCK_<ARM> overrides it (e.g. RECAL_BLOCK_RECAL=0-3)."""
+    spec = os.environ.get(f"RECAL_BLOCK_{arm.upper()}", TIMED_BLOCKS[arm])
+    lo, _, hi = spec.partition("-")
+    return list(range(int(lo), int(hi or lo) + 1))
+
+
+def block_spec(arm):
+    cores = block_cores(arm)
+    return f"{cores[0]}-{cores[-1]}"
+
+
+def pin_command(cmd, arm):
+    """cmd run on the arm's core block: taskset goes right before the interpreter, after any env assignments."""
+    return cmd.replace(PY, f"taskset -c {block_spec(arm)} {PY}", 1)
+
+
 def missing_inputs(sets):
     """Input files a run needs that are not there (checked before the run starts)."""
     kv = dict(s.split("=", 1) for s in sets)
@@ -142,12 +171,48 @@ def missing_inputs(sets):
     return [p for p in need if not (REPO / p).exists()]
 
 
-def core_is_current():
-    """True if the compiled cache core has every binding the code needs (a stale .so is gitignored and survives a pull)."""
+CORE_DIR = REPO / "simulations" / "approximate_hits" / "cachecore"
+CORE_SOURCE_SUFFIXES = (".cpp", ".h", ".hpp", ".sh")
+SRC_HASH_FILE = "_cachecore.srchash"
+
+
+def core_source_hash():
+    """SHA-256 over the relative path and content of every source file that goes into the core build."""
+    h = hashlib.sha256()
+    for path in sorted(CORE_DIR.rglob("*")):
+        if path.is_file() and path.suffix in CORE_SOURCE_SUFFIXES and "__pycache__" not in path.parts:
+            h.update(str(path.relative_to(CORE_DIR)).encode() + b"\0" + path.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+def core_binary():
+    found = sorted(CORE_DIR.glob("_cachecore*.so"))
+    return found[0] if found else None
+
+
+def core_record():
+    """Hashes recorded in every job record: the core source as checked out and the compiled core as loaded."""
+    so = core_binary()
+    return {"core_src_hash": core_source_hash(),
+            "core_so_hash": hashlib.sha256(so.read_bytes()).hexdigest() if so else None,
+            "core_built_from": (CORE_DIR / SRC_HASH_FILE).read_text().strip() if (CORE_DIR / SRC_HASH_FILE).exists() else None}
+
+
+def core_has_bindings():
+    """True if the compiled cache core has every binding the code needs."""
     code = ("from simulations.approximate_hits.cachecore import _cachecore as c; "
             "print(all(hasattr(c.Core, n) for n in ('graph_bytes', 'center_graph_bytes', 'center_search', 'set_center_m', 'shell_index_valid', 'set_scan_frac', 'set_n_balls')))")
     out = subprocess.run([PY, "-c", code], cwd=REPO, capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(REPO)))
     return out.stdout.strip() == "True"
+
+
+def core_is_current():
+    """True if the compiled core was built from the checked-out source (hash file next to the .so) and has every binding.
+    A stale .so is gitignored and survives a pull, and a new charge in the source adds no binding."""
+    hash_file = CORE_DIR / SRC_HASH_FILE
+    if core_binary() is None or not hash_file.exists() or hash_file.read_text().strip() != core_source_hash():
+        return False
+    return core_has_bindings()
 
 
 # Pins from envs/core.txt on main (versions recorded for the C++ core and the simulator). hnswlib is not pinned there:
@@ -200,12 +265,16 @@ def ensure_packages():
 
 
 def ensure_core():
+    """Rebuilds the core at every round start unless it was built from exactly this source."""
     if core_is_current():
+        print(f"cache core current (source {core_source_hash()[:12]})", flush=True)
         return
     print("rebuilding the cache core", flush=True)
+    (CORE_DIR / SRC_HASH_FILE).unlink(missing_ok=True)
     subprocess.run(["sh", "simulations/approximate_hits/cachecore/build.sh"], cwd=REPO, check=True, env=dict(os.environ, PY=os.path.abspath(REPO / PY)))
-    if not core_is_current():
+    if not core_has_bindings():
         raise SystemExit("cache core still lacks the required bindings after a rebuild")
+    (CORE_DIR / SRC_HASH_FILE).write_text(core_source_hash() + "\n")
 
 
 def commit():
@@ -220,11 +289,36 @@ def sync(src, dst):
         return 127
 
 
+def archive_previous(out):
+    """Moves the record and log of an earlier attempt aside, so a rerun never overwrites them."""
+    stamp = time.strftime("%Y%m%dT%H%M%S")
+    for fname in ("job.json", "log.txt"):
+        path = out / fname
+        if path.exists():
+            path.rename(out / f"{path.stem}.{stamp}{path.suffix}")
+
+
+def note_skipped(out, why):
+    """Appends one entry to job.skipped.json; the original job record stays as it is."""
+    path = out / "job.skipped.json"
+    entries = json.loads(path.read_text()) if path.exists() else []
+    entries.append({"when": time.strftime("%Y-%m-%dT%H:%M:%S"), "git_commit": commit(), "why": why, **core_record()})
+    path.write_text(json.dumps(entries, indent=1))
+
+
+def set_marker(out, rc):
+    """DONE or FAILED for this attempt; the marker of the other kind (a stale FAILED after a rerun) is removed."""
+    keep, drop = ("DONE", "FAILED") if rc == 0 else ("FAILED", "DONE")
+    (out / drop).unlink(missing_ok=True)
+    (out / keep).write_text(f"rc {rc}\n")
+
+
 def run_job(rnd, dataset, name, sets, timeout):
     out = RUNS / rnd / dataset / name
     log_dir = LOGS / rnd
     log_dir.mkdir(parents=True, exist_ok=True)
     if (out / "DONE").exists():
+        note_skipped(out, "DONE exists")
         return name, "skipped"
     gone = missing_inputs(sets)
     out.mkdir(parents=True, exist_ok=True)
@@ -235,9 +329,10 @@ def run_job(rnd, dataset, name, sets, timeout):
     for item in sets:
         if item.startswith("save_state="):
             (REPO / item.split("=", 1)[1]).parent.mkdir(parents=True, exist_ok=True)
+    archive_previous(out)
     cmd = run_command(sets)
     meta = {"round": rnd, "dataset": dataset, "job": name, "sets": sets, "command": cmd, "git_commit": commit(),
-            "packages": installed_versions(), "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
+            **core_record(), "packages": installed_versions(), "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
     (out / "job.json").write_text(json.dumps(meta, indent=1))
     t0 = time.time()
     with open(log_dir / f"{dataset}_{name}.log", "w") as log:
@@ -248,14 +343,15 @@ def run_job(rnd, dataset, name, sets, timeout):
             rc = -9
     meta.update(returncode=rc, seconds=round(time.time() - t0, 1))
     (out / "job.json").write_text(json.dumps(meta, indent=1))
-    (out / ("DONE" if rc == 0 else "FAILED")).write_text(f"rc {rc}\n")
+    set_marker(out, rc)
     subprocess.run(["cp", str(log_dir / f"{dataset}_{name}.log"), str(out / "log.txt")])
     sync(out, f"{S3}/{rnd}/{dataset}/{name}")
     return name, "ok" if rc == 0 else f"failed rc {rc}"
 
 
 def run_post(rnd, dataset, name, cmd, marker, keep):
-    """A command run after the jobs (one at a time): not run when its marker file exists; files in keep are copied to the run folder."""
+    """A command run after the jobs (one at a time): not run when its marker file exists; files in keep are copied to the run folder.
+    An existing job record and log are never overwritten: a skipped step adds an entry to job.skipped.json, a rerun archives them."""
     out = RUNS / rnd / dataset / name
     out.mkdir(parents=True, exist_ok=True)
     skipped = (REPO / marker).exists()
@@ -263,19 +359,26 @@ def run_post(rnd, dataset, name, cmd, marker, keep):
     log_path.parent.mkdir(parents=True, exist_ok=True)
     if skipped:
         rc = 0
-        log_path.write_text(f"skipped: {marker} exists\n")
+        if not log_path.exists():
+            log_path.write_text(f"skipped: {marker} exists\n")
+        if (out / "job.json").exists():
+            note_skipped(out, f"{marker} exists")
     else:
+        archive_previous(out)
         with open(log_path, "w") as log:
             rc = subprocess.run(cmd, shell=True, cwd=REPO, stdout=log, stderr=subprocess.STDOUT,
                                 env=dict(os.environ, PYTHONPATH=str(REPO))).returncode
     for path in keep:
         if (REPO / path).exists():
             subprocess.run(["cp", str(REPO / path), str(out)])
-    subprocess.run(["cp", str(log_path), str(out / "log.txt")])
-    (out / "job.json").write_text(json.dumps({"round": rnd, "dataset": dataset, "job": name, "command": cmd,
-                                              "git_commit": commit(), "packages": installed_versions(), "returncode": rc,
-                                              "skipped": skipped}, indent=1))
-    (out / ("DONE" if rc == 0 else "FAILED")).write_text(f"rc {rc}\n")
+    if not (out / "log.txt").exists():
+        subprocess.run(["cp", str(log_path), str(out / "log.txt")])
+    if not (out / "job.json").exists():
+        (out / "job.json").write_text(json.dumps({"round": rnd, "dataset": dataset, "job": name, "command": cmd,
+                                                  "git_commit": commit(), **core_record(), "packages": installed_versions(),
+                                                  "returncode": rc, "skipped": skipped}, indent=1))
+    if not (skipped and (out / "DONE").exists()):
+        set_marker(out, rc)
     sync(out, f"{S3}/{rnd}/{dataset}/{name}")
     return name, "skipped" if skipped else ("ok" if rc == 0 else f"failed rc {rc}")
 

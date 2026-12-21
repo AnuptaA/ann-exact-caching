@@ -1,5 +1,6 @@
 """The round scripts: every smoke command parses, jobs skip when done, and missing inputs fail with a marker."""
 import importlib.util
+import json
 import os
 import shlex
 import sys
@@ -104,9 +105,78 @@ def test_update_jobs_use_the_exact_backend():
         make_parser()
 
 
-def test_core_is_current_in_this_environment(monkeypatch):
-    monkeypatch.setattr(common, "PY", sys.executable)
+def fake_core(monkeypatch, tmp_path):
+    core = tmp_path / "cachecore"
+    core.mkdir()
+    (core / "cachecore.cpp").write_text("int a;\n")
+    (core / "build.sh").write_text("true\n")
+    (core / "_cachecore.cpython-311-x.so").write_bytes(b"binary")
+    monkeypatch.setattr(common, "CORE_DIR", core)
+    monkeypatch.setattr(common, "core_has_bindings", lambda: True)
+    return core
+
+
+def test_core_is_current_needs_a_hash_of_the_checked_out_source(monkeypatch, tmp_path):
+    core = fake_core(monkeypatch, tmp_path)
+    assert not common.core_is_current()
+    (core / common.SRC_HASH_FILE).write_text(common.core_source_hash() + "\n")
     assert common.core_is_current()
+    (core / "cachecore.cpp").write_text("int b;\n")
+    assert not common.core_is_current()
+
+
+def test_ensure_core_rebuilds_on_a_source_change_without_a_new_binding(monkeypatch, tmp_path):
+    core = fake_core(monkeypatch, tmp_path)
+    (core / common.SRC_HASH_FILE).write_text(common.core_source_hash() + "\n")
+    builds = []
+    monkeypatch.setattr(common.subprocess, "run", lambda *a, **k: builds.append(a[0]))
+    common.ensure_core()
+    assert builds == []
+    (core / "cachecore.cpp").write_text("int graph_bytes_plus_36;\n")
+    common.ensure_core()
+    assert len(builds) == 1
+    assert (core / common.SRC_HASH_FILE).read_text().strip() == common.core_source_hash()
+
+
+def test_core_record_has_source_and_binary_hashes(monkeypatch, tmp_path):
+    core = fake_core(monkeypatch, tmp_path)
+    (core / common.SRC_HASH_FILE).write_text("abc\n")
+    rec = common.core_record()
+    assert rec["core_src_hash"] == common.core_source_hash()
+    assert len(rec["core_so_hash"]) == 64 and rec["core_built_from"] == "abc"
+
+
+def test_job_records_are_never_overwritten(monkeypatch, tmp_path):
+    monkeypatch.setattr(common, "RUNS", tmp_path / "runs")
+    monkeypatch.setattr(common, "LOGS", tmp_path / "logs")
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    monkeypatch.setattr(common, "sync", lambda *a: 0)
+    monkeypatch.setattr(common, "installed_versions", lambda: {})
+    monkeypatch.setattr(common, "core_record", lambda: {"core_src_hash": "s", "core_so_hash": "b", "core_built_from": "s"})
+    marker = tmp_path / "m"
+    out = tmp_path / "runs/rX/spacev/p"
+    assert common.run_post("rX", "spacev", "p", "echo hi", "m", [])[1] == "ok"
+    first = (out / "job.json").read_text()
+    marker.write_text("x")
+    assert common.run_post("rX", "spacev", "p", "echo hi", "m", [])[1] == "skipped"
+    assert (out / "job.json").read_text() == first
+    assert len(json.loads((out / "job.skipped.json").read_text())) == 1
+    assert (out / "log.txt").read_text() == "hi\n"
+
+
+def test_a_rerun_archives_the_failed_attempt_and_clears_its_marker(monkeypatch, tmp_path):
+    monkeypatch.setattr(common, "RUNS", tmp_path / "runs")
+    monkeypatch.setattr(common, "LOGS", tmp_path / "logs")
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    monkeypatch.setattr(common, "sync", lambda *a: 0)
+    monkeypatch.setattr(common, "installed_versions", lambda: {})
+    monkeypatch.setattr(common, "core_record", lambda: {})
+    out = tmp_path / "runs/rX/spacev/p"
+    assert common.run_post("rX", "spacev", "p", "exit 3", "never", [])[1].startswith("failed")
+    assert (out / "FAILED").exists()
+    assert common.run_post("rX", "spacev", "p", "echo ok", "never", [])[1] == "ok"
+    assert (out / "DONE").exists() and not (out / "FAILED").exists()
+    assert len(list(out.glob("job.2*.json"))) == 1
 
 
 def test_every_cell_gets_a_search_list():
@@ -131,6 +201,7 @@ def test_installed_versions_reads_the_environment(monkeypatch):
 
 def test_core_build_gets_an_absolute_interpreter(monkeypatch, tmp_path):
     calls = []
+    fake_core(monkeypatch, tmp_path)
     monkeypatch.setattr(common, "core_is_current", lambda: bool(calls))
     monkeypatch.setattr(common.subprocess, "run", lambda *a, **k: calls.append(k["env"]["PY"]))
     common.ensure_core()

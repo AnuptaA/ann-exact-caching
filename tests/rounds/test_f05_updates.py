@@ -7,7 +7,7 @@ from roundlib import REPO, fake_repo, load_jobs, parse  # isort: skip
 import baselines
 import common
 
-run = load_jobs("f05-updates")
+run = load_jobs("p11-updates")
 
 
 def names_args(dataset, monkeypatch, tmp_path):
@@ -76,8 +76,8 @@ def test_eval_aker_options_exist():
 
 def test_round_files():
     for d in ("spacev", "triviaqa", "laion", "medrag"):
-        assert (REPO / "scripts/rounds/f05-updates" / f"{d}.sh").exists()
-    assert (REPO / "scripts/rounds/f05-updates/BRANCH").read_text().strip() == "recal"
+        assert (REPO / "scripts/rounds/p11-updates" / f"{d}.sh").exists()
+    assert (REPO / "scripts/rounds/p11-updates/BRANCH").read_text().strip() == "recal"
 
 
 def test_dry_run_keeps_every_arm_kind(monkeypatch, tmp_path):

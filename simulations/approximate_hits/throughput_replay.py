@@ -33,6 +33,29 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 logger = logging.getLogger(__name__)
 
 
+MIN_BACKEND_SHARE = 0.9
+MIN_DEVICE_GB = 0.05
+SHARE_ATTEMPTS = 3
+
+
+def device_of(path) -> str:
+    """Name of the whole block device that holds path (a partition maps to its parent disk)."""
+    st = os.stat(path)
+    link = Path(f"/sys/dev/block/{os.major(st.st_dev)}:{os.minor(st.st_dev)}").resolve()
+    if (link / "partition").exists():
+        link = link.parent
+    return link.name
+
+
+def share_is_valid(io) -> bool:
+    """False when the device was not found or other processes read more than 10% of its bytes during an arm."""
+    if io is None:
+        return False
+    if io["backend_share"] is None or io["device_gb"] <= MIN_DEVICE_GB:
+        return True
+    return io["backend_share"] >= MIN_BACKEND_SHARE
+
+
 class DiskShare:
     """11-29: bytes read from the data disk during an arm, by the whole host (/proc/diskstats) and by the backend (the DiskANN worker
     processes' /proc/<pid>/io, or the pgvector container's cgroup io.stat). With the other disk users paused (quiet_disk.sh /
@@ -408,6 +431,7 @@ def main():
     ap.add_argument("--n", type=int, default=20000)
     ap.add_argument("--out", default=None)
     ap.add_argument("--nodes", type=int, default=None, help="backend node cache (default: the workload's base node cache)")
+    ap.add_argument("--device", default=None, help="block device the backend reads (default: the device of the DiskANN index file)")
     ap.add_argument("--index-dir", default=None, help="DiskANN index folder (default: the workload's); a folder of links to the "
                     "index with a shorter ann_sample_data.bin makes the node-cache list generation (8 processes, one after "
                     "another) take minutes instead of an hour")
@@ -529,8 +553,10 @@ def main():
         jobs.put((-1, int(qids[i]), 10))
     for i in range(n_warm):
         done.get(timeout=600)
+    device = a.device or device_of(Path(info["index_dir"]) / "ann_disk.index")
+    logger.info(f"disk share measured on {device}")
     disk = DiskShare(pids=[] if a.backend in ("pgvector", "s3v", "lance") else [p.pid for p in procs],
-                     container="pgv" if a.backend == "pgvector" else None)
+                     container="pgv" if a.backend == "pgvector" else None, dev=device)
     out = []
     for c in a.clients:
         for name, t in arms:
@@ -574,22 +600,28 @@ def main():
                 ff = np.asarray(t["fetched"][:n], np.int64)
                 fe = (np.zeros(n, np.int64) if fe is None else fe)
                 fe[:len(ff)] += ff
-            io0 = disk.read()
-            if a.cache_workers > 0:
-                r = run_arm_workers(name, hit, dt, qids, c, jobs, done, creq, a.cache_workers, audit=aud, k_miss=km, fetch=fe,
-                                    per_batch=a.per_batch)
+            for attempt in range(1, SHARE_ATTEMPTS + 1):
+                io0 = disk.read()
+                if a.cache_workers > 0:
+                    r = run_arm_workers(name, hit, dt, qids, c, jobs, done, creq, a.cache_workers, audit=aud, k_miss=km, fetch=fe,
+                                        per_batch=a.per_batch)
+                else:
+                    r = run_arm(name, hit, dt, qids, c, jobs, done, audit=aud, k_miss=km, fetch=fe, per_batch=a.per_batch)
+                    r.update(cache_workers=0, cache_cpu_s=float(np.sum(dt)), cache_util=float(np.sum(dt)) / r["wall_s"])
+                r["io"] = disk.delta(io0)
+                r["nodes"] = info["nodes"]
+                r["backend"] = a.backend
+                r["io_attempts"] = attempt
+                if share_is_valid(r["io"]):
+                    break
+                logger.warning(f"{name}: backend read {100 * r['io']['backend_share']:.0f}% of the disk's bytes (attempt {attempt}); "
+                               f"{'rerunning' if attempt < SHARE_ATTEMPTS else 'giving up'}")
             else:
-                r = run_arm(name, hit, dt, qids, c, jobs, done, audit=aud, k_miss=km, fetch=fe, per_batch=a.per_batch)
-                r.update(cache_workers=0, cache_cpu_s=float(np.sum(dt)), cache_util=float(np.sum(dt)) / r["wall_s"])
-            r["io"] = disk.delta(io0)
-            r["nodes"] = info["nodes"]
-            r["backend"] = a.backend
+                raise SystemExit(f"{name}: backend share below {MIN_BACKEND_SHARE} in {SHARE_ATTEMPTS} attempts; other processes use the disk")
             out.append(r)
             logger.info(f"clients {c:3d} {name:12s} hit {100 * r['hit_rate']:5.1f}% audits {r['audits']} rereads {r['vector_rereads']} k {km}  {r['qps']:7.1f} QPS  "
                         f"mean {r['mean_ms']:.1f} ms  p50 {r['p50_ms']:.1f}  p99 {r['p99_ms']:.1f}  cache util {r['cache_util']:.2f} "
                         f"(W {r['cache_workers']})  disk {r['io']}")
-            if r["io"] and r["io"]["device_gb"] > 0.05 and r["io"]["backend_share"] is not None and r["io"]["backend_share"] < 0.9:
-                logger.warning(f"{name}: other processes read {100 * (1 - r['io']['backend_share']):.0f}% of the disk's bytes during the arm")
     if flag:
         Path(flag).unlink(missing_ok=True)
     for _ in cprocs:

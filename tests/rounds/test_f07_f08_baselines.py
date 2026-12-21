@@ -16,7 +16,7 @@ sys.path.insert(0, str(REPO / "scripts" / "rounds"))
 import baseline_settings as bs
 import common
 
-ROUNDS = ("f07-aker", "f07-qvcache", "f08a-scale-prep", "f08b-scale-ours", "f08c-scale-aker", "f08d-scale-qvcache")
+ROUNDS = ("p03-aker", "p04-qvcache", "p16-scale-prep", "p17-scale-ours", "p18-scale-aker", "p19-scale-qvcache")
 
 
 def load(rnd):
@@ -40,7 +40,7 @@ def test_round_files(rnd):
         assert f"run.py {rnd} {n}" in (d / f"{n}.sh").read_text()
 
 
-@pytest.mark.parametrize("rnd", ("f07-aker", "f07-qvcache"))
+@pytest.mark.parametrize("rnd", ("p03-aker", "p04-qvcache"))
 @pytest.mark.parametrize("dataset", ("spacev", "triviaqa", "laion", "medrag"))
 def test_phase7_cells_and_steps(rnd, dataset):
     mod = load(rnd)
@@ -56,12 +56,12 @@ def test_phase7_cells_and_steps(rnd, dataset):
 
 
 def test_phase7_dry_run_covers_every_arm(dry):
-    steps = [s[0] for s in load("f07-aker").post("spacev", "spacev-aker-0.6", 0.01, 8)]
+    steps = [s[0] for s in load("p03-aker").post("spacev", "spacev-aker-0.6", 0.01, 8)]
     for kind in ("tune", "select", "aker_timed", "prox_timed", "tune_T0.8", "tune_k5", "aker_timed_multishift"):
         assert any(n.endswith(kind) for n in steps), kind
-    cmd = load("f07-aker").post("spacev", "spacev-aker-0.6", 0.01, 8)[1][1]
+    cmd = load("p03-aker").post("spacev", "spacev-aker-0.6", 0.01, 8)[1][1]
     assert "AKER_MAX_REQUESTS=30000" in cmd and "--rounds 2" in cmd and "_dry" in cmd
-    qv = [s[0] for s in load("f07-qvcache").post("medrag", "medrag-ip-100k", 0.001, 8)]
+    qv = [s[0] for s in load("p04-qvcache").post("medrag", "medrag-ip-100k", 0.001, 8)]
     for kind in ("build_qvcache", "cell", "tune", "refine", "final", "tuned", "timed", "final_T0.8", "timed_T0.8", "k5_final", "untuned"):
         assert any(n.endswith(kind) for n in qv), kind
 
@@ -115,26 +115,26 @@ def test_grids_are_constants_in_the_commands():
 def test_scale_rounds(dry):
     assert bs.scale_cells()[0] == ("spacev-aker-0.6-n1000000", 0.01) and len(bs.scale_cells()) == 16
     assert bs.scale_split("spacev-aker-0.99-n30000000") == ("0.99", 30000000)
-    prep = load("f08a-scale-prep")
+    prep = load("p16-scale-prep")
     assert [s[0] for s in prep.post("spacev", "spacev-aker-0.6-n30000000", 0.01, 8)] == [
         "fetch_spacev1b", "base_100m", "spacev-aker-0.6_check", "spacev-aker-0.6-n30000000_prep"]
-    ours = load("f08b-scale-ours")
+    ours = load("p17-scale-ours")
     (name, sets), = [j for j in ours.jobs("spacev", "spacev-aker-0.6-n1000000", 0.01, 8) if j[0].endswith("_s0")]
     cmd = common.run_command(sets)
     assert "--core-shell-code sq" in cmd and "--backend-file" not in cmd and "--max-queries 30000" in cmd
     assert "online/spacev-aker-0.6-n1000000" in cmd
-    for rnd in ("f08c-scale-aker", "f08d-scale-qvcache"):
+    for rnd in ("p18-scale-aker", "p19-scale-qvcache"):
         steps = load(rnd).post("spacev", "spacev-aker-0.6-n1000000", 0.01, 8)
         assert any(s[0].endswith("select") or s[0].endswith("tuned") for s in steps)
     assert [mod.cells("scale") for mod in (prep, ours)] == [[], []]
     assert len(prep.cells("spacev")) == 16
     assert all(not (REPO / "scripts/rounds" / r / "scale.sh").exists() and (REPO / "scripts/rounds" / r / "spacev.sh").exists()
-               for r in ("f08a-scale-prep", "f08b-scale-ours", "f08c-scale-aker", "f08d-scale-qvcache"))
-    assert all("f07" < r for r in ("f08a-scale-prep", "f08b-scale-ours", "f08c-scale-aker", "f08d-scale-qvcache"))
+               for r in ("p16-scale-prep", "p17-scale-ours", "p18-scale-aker", "p19-scale-qvcache"))
+    assert all("f07" < r for r in ("p16-scale-prep", "p17-scale-ours", "p18-scale-aker", "p19-scale-qvcache"))
 
 
 def test_dry_trim_picks_the_smallest_scale_prefix(dry):
-    mod = load("f08b-scale-ours")
+    mod = load("p17-scale-ours")
     cells, js = common.dry_trim(mod.cells("spacev"), lambda c, b: mod.jobs("spacev", c, b, 8))
     assert cells == [("spacev-aker-0.6-n1000000", 0.01)] and len(js) == 1
 
@@ -221,7 +221,7 @@ def test_eval_aker_command_carries_pool_and_variant():
 
 
 def test_pca_check_is_a_decision_cell_step():
-    mod = load("f07-qvcache")
+    mod = load("p04-qvcache")
     steps = [s[0] for s in mod.post("spacev", "spacev-aker-0.6", 0.01, 8)]
     assert any(n.endswith("_pcacheck") for n in steps)
     assert any(e.endswith("pca_check.json") for e in mod.expected("spacev", "spacev-aker-0.6", 0.01))
@@ -263,7 +263,7 @@ def test_old_budgets_reproduce_the_pre_audit_sizes():
 
 
 def test_robustness_steps_only_on_the_robust_cells():
-    for rnd in ("f07-aker", "f07-qvcache"):
+    for rnd in ("p03-aker", "p04-qvcache"):
         mod = load(rnd)
         for cell, budget in [("spacev-aker-0.6", 0.01), ("spacev-aker-0.99", 0.01), ("rc-diffusiondb", 0.01), ("triviaqa-ip-0.6", 0.01)]:
             names = [s[0] for s in mod.post("x", cell, budget, 1)]

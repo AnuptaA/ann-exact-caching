@@ -8,7 +8,7 @@ common = lib.common
 
 
 def test_k_settings_follow_the_series_rule():
-    run = lib.load_jobs("f03-vark")
+    run = lib.load_jobs("p09-vark")
     assert run.k_sets(1, "spacev-aker-0.99") == ["k=1", "ball_k_series=True", "og_admit_all=2", "R=100", "max_ball_k=50",
                                                   "core_ef2=2048"]
     assert run.k_sets(5, "medrag-ip-100k")[3:5] == ["R=100", "max_ball_k=50"]
@@ -18,7 +18,7 @@ def test_k_settings_follow_the_series_rule():
 
 def test_vark_commands_parse_and_k100_uses_its_labels(monkeypatch, tmp_path):
     lib.tuned_repo(tmp_path, monkeypatch)
-    run = lib.load_jobs("f03-vark")
+    run = lib.load_jobs("p09-vark")
     assert run.cells("laion") == []
     for dataset in ("spacev", "triviaqa", "medrag"):
         (cell, budget), = run.cells(dataset)
@@ -35,14 +35,14 @@ def test_vark_commands_parse_and_k100_uses_its_labels(monkeypatch, tmp_path):
 
 def test_k100_needs_its_tuned_ef1(monkeypatch, tmp_path):
     lib.tuned_repo(tmp_path, monkeypatch, extra_variants=())
-    run = lib.load_jobs("f03-vark")
+    run = lib.load_jobs("p09-vark")
     with pytest.raises(SystemExit):
         run.jobs("medrag", "medrag-ip-100k", 0.001, 8)
 
 
 def test_k100prep_steps(monkeypatch, tmp_path):
     lib.tuned_repo(tmp_path, monkeypatch)
-    prep = lib.load_jobs("f03a-k100prep")
+    prep = lib.load_jobs("p08-k100prep")
     (cell, budget), = prep.cells("triviaqa")
     backend, state, tune = prep.post("triviaqa", cell, budget, 16)
     assert "k_backend.py --workload triviaqa-ip-0.6 --k 100" in backend[1] and backend[2].endswith("-k100/diskann.npz")
