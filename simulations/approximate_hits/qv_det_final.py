@@ -45,7 +45,7 @@ def sized_args(w, b, args, regions):
     d = cell.get("dim") or int(__import__("numpy").load(cell["q"].replace("/ann", str(REPO)), mmap_mode="r").shape[1])
     if args.get("max_regions"):
         regions = min(regions, args["max_regions"])
-    cap = qv_bytes.capacity(cell["budget_bytes"], d, cell["native_coord_bytes"], args["pca_dim"], regions)
+    cap = qv_bytes.capacity(cell["budget_bytes"], d, cell["native_coord_bytes"], args["pca_dim"], regions, cell=f"{w}:b{b}")
     return dict(args, capacity=cap, regions_charged=regions)
 
 

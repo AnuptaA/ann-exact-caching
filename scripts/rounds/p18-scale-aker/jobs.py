@@ -10,7 +10,7 @@ import baseline_settings as bs
 import common
 
 RUN = "p18-scale-aker"
-BUILD_MARKER = "simulations/approximate_hits/aker_real/aker_filter_ef.built"
+BUILD_MARKER = bs.aker_build_marker()
 SETTINGS = f"{common.PY} scripts/rounds/baseline_settings.py"
 
 
@@ -23,9 +23,9 @@ def jobs(dataset, cell, budget, threads):
 
 
 def post(dataset, cell, budget, threads):
-    marker = f"{bs.aker_tune_dir(10)}/{cell}/trace_b{budget:g}/TUNED_T0.9"
+    marker = bs.aker_tune_marker(cell, budget)
     tuned = bs.tuned_path("aker", cell, budget)
-    return [("build_aker", "bash scripts/rounds/baseline_build_aker.sh", BUILD_MARKER, []),
+    return [("build_aker", bs.aker_build_command(), BUILD_MARKER, []),
             (f"{cell}_b{budget:g}_tune", f"{bs.aker_tune_cmd(cell, budget)} && touch {marker}", marker, []),
             (f"{cell}_b{budget:g}_select", f"{SETTINGS} select-aker {cell} {budget:g} 0.9 10", str(tuned), [str(tuned)])]
 

@@ -13,7 +13,7 @@ import baseline_settings as bs
 import common
 
 RUN = "p03-aker"
-BUILD_MARKER = "simulations/approximate_hits/aker_real/aker_filter_ef.built"
+BUILD_MARKER = bs.aker_build_marker()
 SETTINGS = f"{common.PY} scripts/rounds/baseline_settings.py"
 
 
@@ -36,7 +36,7 @@ def variants(cell, budget):
 
 
 def tune_marker(cell, budget, T, k):
-    return f"{bs.aker_tune_dir(k)}/{cell}/trace_b{budget:g}/TUNED_T{T:g}"
+    return bs.aker_tune_marker(cell, budget, T, k)
 
 
 def out_dir(dataset, cell, budget, T, k, mode, stream="trace"):
@@ -83,7 +83,7 @@ def tune_steps(cell, budget, T, k):
 
 
 def post(dataset, cell, budget, threads):
-    steps = [("build_aker", f"bash scripts/rounds/baseline_build_aker.sh", BUILD_MARKER, [])]
+    steps = [("build_aker", bs.aker_build_command(), BUILD_MARKER, [])]
     for T, k in [(bs.T0, 10)] + variants(cell, budget):
         steps += tune_steps(cell, budget, T, k)
         steps += [timed_step(dataset, cell, budget, T, k, mode) for mode in ("aker", "prox")]

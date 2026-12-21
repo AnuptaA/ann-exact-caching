@@ -148,7 +148,8 @@ def test_timed_aker_command_parses(monkeypatch, tmp_path):
         path = bs.tuned_path("aker", "spacev-aker-0.99", 0.01, 0.9, 100)
         monkeypatch.setattr(common, "REPO", tmp_path)
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / path).write_text(json.dumps({"aker": dict(series="init_at0.25", x=0.02), "prox": dict(series="prox", x=0.05)}))
+        (tmp_path / path).write_text(json.dumps({"aker": dict(series="init_at0.25", x=0.02), "prox": dict(series="prox", x=0.05),
+                                                 "stamp": bs.baseline_stamp.digest(bs.aker_stamp("spacev-aker-0.99", 0.01, 100))}))
         seen = {}
         monkeypatch.setattr(bs.subprocess, "run", lambda cmd, **kw: seen.setdefault("cmd", cmd) and type("R", (), {"returncode": 0})())
         assert bs.timed_aker(mode, "spacev-aker-0.99", 0.01, 0.9, 100, str(tmp_path / "o")) == 0
@@ -165,13 +166,14 @@ def test_timed_aker_command_parses(monkeypatch, tmp_path):
 def test_byte_models_size_baselines_from_the_same_budget():
     n, d = 10_000_000, 100
     m = 0.01 * n * d * 1                        # SPACEV: int8, 100 bytes per vector
-    slots = bs.aker_pool_slots(0.01, n, d, 1, 10)
-    per = bs.aker_object_bytes(d, 1) + bs.aker_entry_bytes(d, 1, 10) / bs.AKER_OBJECTS_PER_ENTRY
+    ratios = dict(entries_per_object=0.2, aliases_per_object=0.1)
+    slots = bs.aker_pool_slots(0.01, n, d, 1, 10, ratios)
+    per = bs.aker_object_bytes(d, 1) + 0.2 * bs.aker_entry_bytes(d, 1, 10) + 0.1 * bs.aker_alias_bytes(d, 1)
     assert slots == int(m / per) and slots < 0.01 * n
     points = bs.qv_points(0.01, n, d, 1)
     assert points % 4 == 0 and points * bs.qv_point_bytes(d, 1) + bs.qv_fixed_bytes(d, 32) <= m and points < slots
     n, d = 1_000_000, 512                       # float32 cells
-    assert bs.aker_pool_slots(0.01, n, d, 4, 10) < 0.01 * n
+    assert bs.aker_pool_slots(0.01, n, d, 4, 10, ratios) < 0.01 * n
 
 
 def test_byte_models_count_the_audited_structures():
@@ -203,7 +205,8 @@ def test_timed_aker_uses_variant_and_pool(monkeypatch, tmp_path):
     monkeypatch.setattr(common, "REPO", tmp_path)
     path = bs.tuned_path("aker", "spacev-aker-0.99", 0.01, 0.9, 10)
     (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
-    (tmp_path / path).write_text(json.dumps({"pool_frac": 0.006, "aker": dict(series="init_at0.9_al1.25_fs16_fc8", x=0.02),
+    (tmp_path / path).write_text(json.dumps({"stamp": bs.baseline_stamp.digest(bs.aker_stamp("spacev-aker-0.99", 0.01, 10)),
+                                             "pool_frac": 0.006, "aker": dict(series="init_at0.9_al1.25_fs16_fc8", x=0.02),
                                              "prox": dict(series="prox", x=0.05)}))
     seen = {}
     monkeypatch.setattr(bs.subprocess, "run", lambda cmd, **kw: seen.setdefault("cmd", cmd) and type("R", (), {"returncode": 0})())
@@ -259,7 +262,7 @@ def test_old_budgets_reproduce_the_pre_audit_sizes():
     n, d = 10_000_000, 100
     assert abs(bs.aker_pool_slots_old(0.01, n, d, 1, 10) / n - 0.00591) < 2e-5
     assert abs(bs.qv_points_old(0.01, n, d, 1) / n - 0.00277) < 2e-5
-    assert bs.aker_pool_slots_old(0.01, n, d, 1, 10) > bs.aker_pool_slots(0.01, n, d, 1, 10)
+    assert bs.aker_pool_slots_old(0.01, n, d, 1, 10) > bs.aker_pool_slots(0.01, n, d, 1, 10, dict(entries_per_object=0.2, aliases_per_object=0.0))
 
 
 def test_robustness_steps_only_on_the_robust_cells():

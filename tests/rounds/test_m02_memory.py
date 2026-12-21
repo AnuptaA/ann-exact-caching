@@ -15,6 +15,7 @@ sys.path.insert(0, str(REPO / "scripts" / "rounds"))
 sys.path.insert(0, str(REPO))
 
 import baseline_settings as bs
+import aker_bytes
 import common
 
 ROUND = REPO / "scripts" / "rounds" / "m02-memory"
@@ -59,13 +60,14 @@ def test_steps_cover_every_system_and_use_this_rounds_report():
 def test_report_uses_audited_models_and_reports_unexplained_share(tmp_path):
     n_db, d, coord, k = 10_000_000, 768, 4, 10
     slots = 70_000
-    per_stored = bs.aker_object_bytes(d, 4) + bs.aker_entry_bytes(d, 4, k) / bs.AKER_OBJECTS_PER_ENTRY
+    status = "Physical entries: 14000\nVirtual entries: 500\nVector pool: 70000 inserted out of total 70000, observed elements: 1"
+    stored_bytes = aker_bytes.bytes_of(aker_bytes.parse_status(status), d, 4, k)
     run = tmp_path / "run"
     cell = "c"
     (run / f"{cell}_aker").mkdir(parents=True)
     (run / f"{cell}_aker" / "mem_aker.json").write_text(json.dumps([
         snap("before_create", 1000, pool_slots=slots), snap("warmup_end", 1000 + 100),
-        snap("end", 1000 + slots * per_stored * 1.25 / 1e6, status="Pool: 70000 / 70000")]))
+        snap("end", 1000 + stored_bytes * 1.25 / 1e6, status=status)]))
     (run / f"{cell}_qvcache").mkdir()
     cap = 50_000
     stored = cap * bs.qv_point_bytes(d, 4) + bs.qv_fixed_bytes(d, 16, 100)

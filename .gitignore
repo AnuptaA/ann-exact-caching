@@ -271,3 +271,4 @@ datasets/medrag/*
 !datasets/medrag/*.py
 simulations/approximate_hits/aker_real/aker_filter_ef.built
 simulations/approximate_hits/cachecore/_cachecore.srchash
+simulations/approximate_hits/aker_real/aker_filter_ef.*.built

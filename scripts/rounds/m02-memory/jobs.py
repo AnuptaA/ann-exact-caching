@@ -85,7 +85,8 @@ def qv_steps(dataset, cell, budget):
     names = [f"mem_r{dims}x{buckets}" for dims, buckets in ((16, 8), (32, 16))]
     keep = [str(d / "runs" / f"{n}{tail}.json") for n in names for tail in ("", "_mem")]
     run = f"{bs.qv_env(10, bs.QV_TUNE_CPUSET)} {SIM}/qv_mem.py {cell}:{budget:g} --max-queries {queries}"
-    return [(f"{cell}_qvcell", f"{SETTINGS} qv-cell {cell} {budget:g} 10", str(d / "cell.json"), []),
+    return [(f"{cell}_qvcell", f"{SETTINGS} qv-cell {cell} {budget:g} 10 && touch {bs.qv_cell_marker(cell, budget, 10)}",
+             bs.qv_cell_marker(cell, budget, 10), []),
             (f"{cell}_qvcache", run, str(d / "runs" / f"{names[-1]}.json"), keep)]
 
 
@@ -98,7 +99,7 @@ def report_step(dataset, cell, budget):
 def post(dataset, cell, budget, threads):
     aker = _module("p03-aker")
     qvcache = _module("p04-qvcache")
-    return ([("build_aker", "bash scripts/rounds/baseline_build_aker.sh", aker.BUILD_MARKER, []), qvcache.post_build(),
+    return ([("build_aker", bs.aker_build_command(), aker.BUILD_MARKER, []), qvcache.post_build(),
              recal_step(dataset, cell, budget), aker_step(dataset, cell, budget, "aker"), aker_step(dataset, cell, budget, "prox")]
             + qv_steps(dataset, cell, budget) + [report_step(dataset, cell, budget)])
 

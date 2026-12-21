@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import baseline_settings as bs
+import aker_bytes
 
 KB = 1024
 STORED_COORD = 4
@@ -60,18 +61,23 @@ def aker_row(system, snaps, n_db, d, coord, k=10):
     if not snaps:
         return dict(system=system, note="no measurement")
     slots = snaps["before_create"]["pool_slots"]
-    per_charged = bs.aker_object_bytes(d, coord) + bs.aker_entry_bytes(d, coord, k) / bs.AKER_OBJECTS_PER_ENTRY
-    per_stored = bs.aker_object_bytes(d, STORED_COORD) + bs.aker_entry_bytes(d, STORED_COORD, k) / bs.AKER_OBJECTS_PER_ENTRY
     end, warm = delta(snaps, "end"), delta(snaps, "warmup_end")
     status = snaps.get("end", {}).get("status", "")
-    used = re.search(r"[Pp]ool[^\n]*?(\d+)\s*/\s*(\d+)", status)
-    objects = int(used.group(1)) if used else slots
-    return dict(system=system, config=f"pool {slots} slots", charged_mb=mb(slots * per_charged), stored_mb=mb(slots * per_stored),
-                measured_mb=mb(end), measured_warmup_mb=mb(warm), ratio=ratio(end, slots * per_charged),
-                ratio_stored=ratio(end, slots * per_stored), ratio_warmup=ratio(warm, slots * per_charged),
-                library_total_mb=snaps.get("end", {}).get("library_mb"), pool_fill_known=bool(used),
-                per_object_measured=None if end is None else round(end / max(objects, 1), 1), per_object_charged=round(per_charged, 1),
-                per_object_stored=round(per_stored, 1), unexplained_share=unexplained(end, slots * per_stored))
+    try:
+        counts = aker_bytes.parse_status(status)
+    except ValueError:
+        return dict(system=system, config=f"pool {slots} slots", measured_mb=mb(end), note="end status lacks entry counts")
+    with_aliases = system == "aker"
+    charged = aker_bytes.bytes_of(counts, d, coord, k, with_aliases)
+    stored = aker_bytes.bytes_of(counts, d, STORED_COORD, k, with_aliases)
+    objects = counts["pool_inserted"]
+    return dict(system=system, config=f"pool {slots} slots, {objects} objects, {counts['physical']} entries, {counts['virtual']} aliases",
+                charged_mb=mb(charged), stored_mb=mb(stored), measured_mb=mb(end), measured_warmup_mb=mb(warm),
+                ratio=ratio(end, charged), ratio_stored=ratio(end, stored), ratio_warmup=ratio(warm, charged),
+                library_total_mb=snaps.get("end", {}).get("library_mb"),
+                per_object_measured=None if end is None else round(end / max(objects, 1), 1),
+                per_object_charged=round(charged / max(objects, 1), 1), per_object_stored=round(stored / max(objects, 1), 1),
+                unexplained_share=unexplained(end, stored))
 
 
 def qv_row(system, snaps, d, coord, regions=None):
