@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Candidate real workloads (doc 9av): request statistics that predict whether our cache would help, before
+"""Candidate real workloads: request statistics that predict whether our cache would help, before
 building full workloads. Two candidates, each a real timestamped query log with a ~10M-vector corpus to search:
 
   wildchat     WildChat-1M (allenai/WildChat-1M): first user turn of each English conversation, by timestamp;

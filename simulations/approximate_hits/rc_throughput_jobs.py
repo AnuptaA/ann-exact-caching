@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Throughput recordings of the candidate workloads (doc 9av): for every cache size, the Aker and QVCache settings the
+"""Throughput recordings of the candidate workloads: for every cache size, the Aker and QVCache settings the
 timing plot picked (best hit rate meeting the target in the timed run), re-run with every request timed
 (--timing-every 1, as the replay needs per-request decisions) into results/throughput/runs/<workload>/<tag>_b<b>.
 Ours (final config) is replayed from results/final/<workload>/b<b>/timed/ogreedy.json. CPU only.

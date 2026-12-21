@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Candidate replacement workloads for TripClick (doc 9av): real query sets, shuffled (no Zipf, no rewording), over
+"""Candidate replacement workloads for TripClick: real query sets, shuffled (no Zipf, no rewording), over
 ~10M-vector corpora searched with the encoder built for that pairing. Writes the simulator's trace format into
 datasets/aker/ (a database file and a request file; run_e2e_oracle_trace.WORKLOADS["rc-<name>"]), so
 online_prepare.py, online_sim.py and the Aker / QVCache harnesses run on them unchanged.

@@ -3406,7 +3406,7 @@ exact backend, that is the backend's top-k for that query (retention 1). With th
 first k of the backend's deep list for it, close to its top-k answer. The request scores FAST_SCORE (1e9):
 it is served at every cutoff, so calibration counts it as a hit at every cutoff. Its label comes from
 audits, as for any hit. Batch lookups (fit / calibration) still compute its full features; the model is
-repeats (9ag). Only our cache (ours / LRU with our rule) has it: Aker already serves exact repeats cheaply.
+repeats. Only our cache (ours / LRU with our rule) has it: Aker already serves exact repeats cheaply.
 QVCache could get the same shortcut.
 
 RaBitQ shell codes (`--core-shell-code rabitq`, core `set_rabitq`): 1-bit RaBitQ as the untimed check (9ai C/D,

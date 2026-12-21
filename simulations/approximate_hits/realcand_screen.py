@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Screening statistics of a candidate workload's prep (doc 9av), in its (shuffled) request order, after a 20%
+"""Screening statistics of a candidate workload's prep, in its (shuffled) request order, after a 20%
 warm-up. They bound what any cache can do at retention target 0.9 (k = 10) and how much of it only an
 approximate cache can get:
   exact_repeat_share     requests whose query was requested before (any cache with an exact-match tier gets them)

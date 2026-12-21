@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sanity checks of the DiffusionDB-prompts-over-LAION-10M pairing (doc 9av):
+"""Sanity checks of the DiffusionDB-prompts-over-LAION-10M pairing:
   1. same embedding space: negative control (CLIP ViT-B/16 text embeddings, also 512-d, must NOT retrieve: top-1 cosine near
      random) against the ViT-B/32 text embeddings used (top-1 cosine ~ matching-pair level)
   2. exact-duplicate image vectors in the corpus (top-10 ties / duplicate results)

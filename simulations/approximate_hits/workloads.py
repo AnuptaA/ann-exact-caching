@@ -86,7 +86,7 @@ _W = [
     # 11-26: the 100K-request version (the one the paper uses); the same corpus, so the same DiskANN index as the 10K version
     Workload("medrag-ip-100k", "MedRAG-Zipf (Proximity), 100K requests", "medrag-ip-100k", backend="medrag-ip-100k",
              budgets=(0.0001, 0.0003, 0.001, 0.003)),
-    # candidate replacements for TripClick (doc 9av): real query sets, shuffled once, no Zipf / rewording
+    # candidate replacements for TripClick: real query sets, shuffled once, no Zipf / rewording
     Workload("rc-diffusiondb", "LAION-Prompts (DiffusionDB prompts, LAION-10M)", "rc-diffusiondb", real_log=True, paper_settings=True,
              budgets=(0.003, 0.01, 0.03, 0.1)),     # 10%: holds every result of the stream (the cell saturates)
     Workload("rc-nq", "Natural Questions + SPHERE-10M", "rc-nq", real_log=True, budgets=(0.01, 0.03, 0.1)),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exact top-R for a candidate prep (doc 9av) with FAISS flat L2 (multithreaded; online_prepare's blocked float64
+"""Exact top-R for a candidate prep with FAISS flat L2 (multithreaded; online_prepare's blocked float64
 search runs on ~3 cores): writes <prep>/top<R>.npy. Checked against float64 brute force on 200 random queries over
 the full database (top-10 must agree; ties aside).
 

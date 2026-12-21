@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hit-rate screening jobs (exact backend, untimed) for candidate workloads (doc 9av), one shell line each:
+"""Hit-rate screening jobs (exact backend, untimed) for candidate workloads, one shell line each:
 ours (final config: continuous greedy, R 128, balls up to K 100, mini cache 2%), LRU (k 10 / 20), QVCache (12-setting
 subset of the round-2 grid) and the real Aker (the tuned grid: Standard alpha_T x alpha_L, Proximity thresholds).
 Results: results/realcand/<prep>/b<B>/{ogreedy,lru_k*,qvcache_*}.json and results/aker_real/<prep>/trace_b<B>/.

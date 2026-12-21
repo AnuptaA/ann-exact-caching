@@ -19,12 +19,12 @@ def _core():
 
 
 @pytest.mark.parametrize("variant", ["core_static", "core_update"])
-def test_core_run_matches_origin_jd(variant):
+def test_core_run_matches_reference(variant):
     _core()
     assert fx.run(variant) == GOLDEN[variant]
 
 
-def test_python_run_matches_origin_jd():
+def test_python_run_matches_reference():
     _core()    # the golden was recorded with the core environment's numpy; another build rounds differently
     assert fx.run("python_static") == GOLDEN["python_static"]
 

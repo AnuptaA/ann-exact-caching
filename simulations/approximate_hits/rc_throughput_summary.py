@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Throughput table of the candidate workloads (doc 9av) from results/throughput/replay_final_<w>_b<b>.json (closed loop,
+"""Throughput table of the candidate workloads from results/throughput/replay_final_<w>_b<b>.json (closed loop,
 16 clients, real DiskANN, I/O-complete): QPS of each arm, and ours / best alternative (Aker or QVCache) / DiskANN alone.
 
   python3 simulations/approximate_hits/rc_throughput_summary.py [rc-diffusiondb rc-nq]

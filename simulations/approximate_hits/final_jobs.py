@@ -17,7 +17,7 @@ from simulations.approximate_hits.rerun_cmd import apply_sets, command
 RES = "simulations/approximate_hits/results"
 PRESET = "v9"
 L = {"spacev": 100, "esci1m": 100, "tripclick-ip": 128, "medrag-ip": 128, "medrag-ip-100k": 128, "triviaqa": 1000,
-     "rc-diffusiondb": 512, "rc-nq": 800}          # candidate workloads (doc 9av): DiskANN search lists
+     "rc-diffusiondb": 512, "rc-nq": 800}          # candidate workloads: DiskANN search lists
 CELLS = {w: [0.003, 0.01, 0.03, 0.1] for w in ("spacev-aker-0.3", "spacev-aker-0.6", "spacev-aker-0.99", "esci1m")}
 CELLS.update({w: [0.003, 0.01, 0.03, 0.1] for w in ("triviaqa-ip-0.3", "triviaqa-ip-0.6", "triviaqa-ip-0.99")})
 CELLS["tripclick-ip"] = [0.003, 0.01, 0.03, 0.1, 0.3]

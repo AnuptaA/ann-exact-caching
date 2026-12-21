@@ -262,7 +262,7 @@ def main():
             eb = sorted(set(b for b, _ in eq_pts))
             ax.plot(eb, [np.mean([v for b2, v in eq_pts if b2 == b]) for b in eb], color="grey", ls="--",
                     lw=1.2, marker="x", ms=5, label="DiskANN, cache's memory as node cache" if j == 0 else None)
-        # best case of our hit rule (doc 9ag): the same timed requests and hits, misses charged exactly their
+        # best case of our hit rule: the same timed requests and hits, misses charged exactly their
         # DiskANN time; (a) hit decision free, hits cost their measured stage-2 serve; (b) hits cost nothing.
         # Best over ours / drift / continuous / LRU (our rule) runs that meet the target.
         comp_f = RES / VERSION / prep / f"backend_s{EVERY}_lat.npy"

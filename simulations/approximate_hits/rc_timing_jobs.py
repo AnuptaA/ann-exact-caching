@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Job lines of the candidate workloads' timing experiments (doc 9av), from the registry (workloads.py) and the v6 / final
+"""Job lines of the candidate workloads' timing experiments, from the registry (workloads.py) and the v6 / final
 generators (jobs_v6.py, final_jobs.py):
 
   --set tune     stage-1 / stage-2 search lists of the cache core per cache size (tune_core.py; CPU only)

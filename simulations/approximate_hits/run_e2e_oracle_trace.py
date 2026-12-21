@@ -69,9 +69,8 @@ WORKLOADS = {
        for s in ("0.3", "0.6", "0.99")},
     "spacev-real": {"base": "spacev-10m.npy",
                     "trace": ["spacev1b/query_log.bin", "spacev1b/query.bin"]},
-    # TripClick health search log (100k consecutive searches from 2018-01-01) over its 1.52M
-    # MEDLINE documents, MedCPT encoders, inner product -> Euclidean (769-d); built by
-    # datasets/tripclick/build_workload.py (context doc 9x; data must not be shared)
+    # TripClick health search log over its MEDLINE documents, MedCPT encoders, inner product -> Euclidean; built by
+    # datasets/tripclick/build_workload.py (data must not be shared)
     "tripclick-ip": {"base": "tripclick-ip-docs.npy",
                      "trace": ["tripclick-ip-requests-2018-01-01.npy"]},
     # MedRAG-Zipf (Proximity): 10k Zipf-0.8 draws of the 500 PubMedQA questions, every occurrence
@@ -80,7 +79,7 @@ WORKLOADS = {
     "medrag-ip": {"base": "medrag-ip-docs.npy", "trace": ["medrag-ip-requests.npy"]},
     # 11-23: the same documents, 100,000 requests (datasets/medrag with MEDRAG_TAG=_100k)
     "medrag-ip-100k": {"base": "medrag-ip-docs.npy", "trace": ["medrag-ip_100k-requests.npy"]},
-    # candidate replacements for TripClick (doc 9av): real query sets, shuffled once, no Zipf / rewording;
+    # candidate replacements for TripClick: real query sets, shuffled once, no Zipf / rewording;
     # datasets/realcand/build_candidates.py
     "rc-diffusiondb": {"base": "rc-laion-10m.npy", "trace": ["rc-diffusiondb-requests.npy"]},
     "rc-wildchat": {"base": "sphere-ip-10m.npy", "trace": ["rc-wildchat-requests.npy"]},

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Untimed (exact-backend) runs that complete DiffusionDB's panel of the headline plot (doc 9av), the same line set the other
+"""Untimed (exact-backend) runs that complete DiffusionDB's panel of the headline plot, the same line set the other
 workloads have (plot_headline.py): ours final config (seeds 0, 1), ours (calibrated greedy) and continuous greedy
 (seeds 0, 1), LRU (seed 1; seed 0 exists), QVCache with the paper's mini-index count (m = 4; the D procedure), real Aker
 grids and paper default (exist). Results go where plot_headline looks: results/online/rc-diffusiondb/r2_trace[_b<B>]_s<seed>

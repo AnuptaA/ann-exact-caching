@@ -62,10 +62,10 @@ def probe_lines():
             ("triviaqa-pq768", "triviaqa-ip-0.6", f"{I}/pq768/index", big),
             ("triviaqa-r128", "triviaqa-ip-0.6", f"{I}/r128/index", big),
             ("triviaqa-aker", "triviaqa-ip-0.6", f"{I}/aker_tqa/index", big),
-            # new workloads (11-13, doc 9x / 9y): one DiskANN each (degree 64, build list 100, 256-byte PQ)
+            # new workloads (11-13, doc 9y): one DiskANN each (degree 64, build list 100, 256-byte PQ)
             ("tripclick", "tripclick-ip", f"{R}/backends/tripclick-ip/diskann", big),
             ("medrag", "medrag-ip", f"{R}/backends/medrag-ip/diskann", big),
-            # candidate workloads (doc 9av): LAION-10M (CLIP text -> image: flat distances, high search lists)
+            # candidate workloads: LAION-10M (CLIP text -> image: flat distances, high search lists)
             ("rc-diffusiondb", "rc-diffusiondb", f"{R}/backends/rc-diffusiondb/diskann", big + [3000, 4000])]
     out = []
     for name, prep, index, eff in jobs:
@@ -200,7 +200,7 @@ def main():
     if a.set == "probe":
         print("\n".join(probe_lines()))
         return
-    if a.set == "rcquiet":      # candidate workloads (doc 9av): node-cache curve + DiskANN-only arm of $RC_ONLY (rc_timing_jobs.py)
+    if a.set == "rcquiet":      # candidate workloads: node-cache curve + DiskANN-only arm of $RC_ONLY (rc_timing_jobs.py)
         import os
         from simulations.approximate_hits.rc_timing_jobs import quiet
         print("\n".join(quiet(os.environ["RC_ONLY"].split())))
@@ -268,7 +268,7 @@ def main():
                     out += lines(prep, b, E, stream=stream, techs=main)
         print("\n".join(out))
         return
-    if a.set == "new":          # new workloads (doc 9x / 9y), once their backend is chosen and states exist
+    if a.set == "new":          # new workloads (doc 9y), once their backend is chosen and states exist
         import os
         out = []
         sizes = {"tripclick-ip": (0.01, 0.1, 0.003, 0.03),

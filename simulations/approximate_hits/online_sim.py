@@ -1291,7 +1291,7 @@ class Sim:
         return int(len(sh))
 
     def _exchange_marginal(self, pop, pairs, tops, row, cache, cap, phiv, newset):
-        """Exchange loop of the unified scoring (doc 9av): candidates and incumbents are valued by the same measure on the same
+        """Exchange loop of the unified scoring: candidates and incumbents are valued by the same measure on the same
         scoring queries, both against the CURRENT cache state, recomputed after every change.
           candidate  marginal gain = oracle hits gained by adding its uncached vectors, per new vector
           incumbent  marginal loss = oracle hits lost by removing the vectors only it holds, per freed vector
@@ -1785,7 +1785,7 @@ class Sim:
         self.og_miss.append((t, miss))
         aud_q = np.empty(0, dtype=miss.dtype)
         if getattr(a, "og_cand_audits", False) and self.cal and self.cal[-1][0] == t:
-            # doc 9av: audited hits already paid a full search in the background, so their deep lists are free candidates
+            # audited hits already paid a full search in the background, so their deep lists are free candidates
             c_ = self.cal[-1]
             aud_q = np.asarray(c_[4])[np.asarray(c_[3]) > 1.0]
             n_aud_q = int(len(np.unique(aud_q)))
@@ -1829,7 +1829,7 @@ class Sim:
         if not past:
             return
         if getattr(a, "og_score_all", False):
-            # doc 9av: score on every labeled query of the earlier batches, hits included (audited hits weigh 1 / rate), so
+            # score on every labeled query of the earlier batches, hits included (audited hits weigh 1 / rate), so
             # the retention slack of the current hits and partial coverage count; strictly earlier than the candidates
             cs = [c_ for c_ in self.cal if t - span < c_[0] < t]
             if not cs:
@@ -1895,7 +1895,7 @@ class Sim:
         # credits are hits actually served under the calibrated cutoff. Put both in served hits:
         # scale gains by rho = served / oracle hits over the same span, from this run's own log (the
         # warm-up's in-sample rates as a prior worth its scoring split); without it candidates
-        # always outrank incumbents (TripClick 10%: ~1,400 changes per batch, retention 0.892 < T)
+        # always outrank incumbents (many changes per batch, retention below T)
         from simulations.approximate_hits.greedy_population import hits_from_histograms
         # online information only (11-15): served hits are known; the oracle hit rate is
         # estimated from the LABELED requests (misses, weight 1; audited hits, weight 1 / audit
@@ -2178,7 +2178,7 @@ class Sim:
                             pop.selected.append(j)
                             chosen.append(c)
         if getattr(a, "og_admit_all", 0):
-            # doc 9av diagnosis: admit every new miss not chosen above at K = og_admit_all (as LRU does), evicting
+            # diagnosis: admit every new miss not chosen above at K = og_admit_all (as LRU does), evicting
             # least recently used entries (not this batch's choices) to make room
             Ka = int(a.og_admit_all)
             lru_order = sorted((c for c in cache.entries if c not in cache.shallow), key=lambda c: cache.last_used.get(c, 0))
@@ -2549,7 +2549,7 @@ class Sim:
                     self.hold_until = t
                     # 11-27: with the debt technique, a hold is a stop: the damage count restarts (between two stops <= budget)
                     self.debt = 0.0
-            # --update-every U (doc 9ag): LRU / ogreedy admit and evict after every U requests of the
+            # --update-every U: LRU / ogreedy admit and evict after every U requests of the
             # batch (U = 1: every request, as the timing harness's LRU and Aker do); labels, calibration
             # and drift tests stay per batch. Default: once per batch.
             # policy updates (LRU / ogreedy admission and eviction) every UE requests of the batch
@@ -2905,7 +2905,7 @@ def load(prep, args):
             raise SystemExit("real-index backends support a fixed database only")
         z = np.load(bfile)
         # exact truth: the union ranking where it exists (ESCI, SPACEV preps), else the prep's own
-        # exact top-R (TriviaQA, TripClick, MedRAG: only top500.npy; the truth needs only top-k)
+        # exact top-R (TriviaQA, MedRAG: only top500.npy; the truth needs only top-k)
         wide = Path(prep) / "topU1000.npy"
         D["truth"] = np.load(wide) if wide.exists() else (
             np.load(Path(prep) / f"top{args.R}.npy") if (Path(prep) / f"top{args.R}.npy").exists()
@@ -2968,7 +2968,7 @@ def make_parser():
     ap.add_argument("--og-admit-noevict", action=argparse.BooleanOptionalAction, default=True,
                     help="with --og-admit-all: admit the extra misses only while there is free memory (default); "
                          "--no-og-admit-noevict also evicts least recently used entries for room")
-    # doc 9av (11-24): continuous greedy scores candidates and incumbents the same way, on the same queries. These three
+    # (11-24): continuous greedy scores candidates and incumbents the same way, on the same queries. These three
     # are the default; --no-og-marginal --no-og-score-all --no-og-cand-audits give the earlier algorithm (candidates scored on
     # past misses only, incumbents by attributed credit x oracle-to-served scale, candidates from misses only)
     ap.add_argument("--og-marginal", action=argparse.BooleanOptionalAction, default=False,
@@ -3193,7 +3193,7 @@ def make_parser():
     ap.add_argument("--core-ball-ef", type=int, default=64)
     ap.add_argument("--core-ball-scan-below", type=int, default=1000,
                     help="near: caches of at most this many entries are scanned (the graph pays off above ~1,000 "
-                         "entries at 769-d, measured on TripClick, doc 9ai); speed only")
+                         "entries at 769-d); speed only")
     ap.add_argument("--core-repeat-fast", action="store_true",
                     help="exact-repeat fast path: a request equal to a cached entry's center is served that entry's "
                          "own top-k, skipping the hit path (doc 9ak)")
@@ -3237,7 +3237,7 @@ def make_parser():
     ap.add_argument("--aker-real-pool-frac", type=float, default=None, help="Aker pool slots as a share of the database (byte budget)")
     ap.add_argument("--update-every", type=int, default=0,
                     help="lru / ogreedy: admit and evict after every this many requests (1 = every request; "
-                         "0 = once per --batch); calibration and drift tests stay per batch (doc 9ag)")
+                         "0 = once per --batch); calibration and drift tests stay per batch")
     ap.add_argument("--aker-alpha-l", type=float, default=1.1)
     ap.add_argument("--aker-alpha-t", type=float, default=0.25)
     ap.add_argument("--aker-tau-init", type=float, default=0.25)

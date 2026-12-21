@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stored DiskANN answers for a prep in two phases, so the first experiments can start on a prefix of the stream (doc 9av).
+"""Stored DiskANN answers for a prep in two phases, so the first experiments can start on a prefix of the stream.
 
 eval_real_backend.py --fixed --share-deep searches every distinct query in ONE batch (hours on this disk, ~60 MB/s, no
 partial result). Here the queries are searched in chunks, in order of first appearance in the stream:

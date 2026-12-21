@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hit-rate screening table for candidate workloads (doc 9av): per cache size, ours (final config) and the best LRU /
+"""Hit-rate screening table for candidate workloads: per cache size, ours (final config) and the best LRU /
 QVCache / real-Aker setting whose mean hit retention reaches T - 0.01 (plot_headline's rule; hollow = none does,
 then the highest-retention setting), plus the screening statistics.
 

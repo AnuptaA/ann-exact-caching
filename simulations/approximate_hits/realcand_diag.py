@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Table of the DiffusionDB continuous-greedy diagnosis runs (doc 9av): hit rate / mean hit retention / entries /
+"""Table of the DiffusionDB continuous-greedy diagnosis runs: hit rate / mean hit retention / entries /
 cached vectors / memory use at the end, per variant and cache size; the final config and our LRU variant as references.
 
   python3 simulations/approximate_hits/realcand_diag.py [prep]

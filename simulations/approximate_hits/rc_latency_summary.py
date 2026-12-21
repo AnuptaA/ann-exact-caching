@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Latency table of the candidate workloads (doc 9av), from the timing plot's loaders (plot_timing.load_v6): per cache size
+"""Latency table of the candidate workloads, from the timing plot's loaders (plot_timing.load_v6): per cache size
 the DiskANN-only arm, DiskANN with the cache's memory as extra node cache, ours (final config) and the best-reaching
 Aker / QVCache settings; mean latency in ms (hit rate, mean retention of hits), speedup over DiskANN alone, and ours
 relative to the best alternative.
