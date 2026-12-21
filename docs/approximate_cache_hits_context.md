@@ -2909,7 +2909,7 @@ Redo (Jialin: go ahead), run_backend_redo.sh:
 - Reboot (11-14 ~19:56): /tmp (RAM) was wiped, with all of /tmp/mx (queue registry, learned peaks,
   growth factor, completion flags, job lists, ad-hoc chain scripts); no results were lost (all on
   disk). Recovery 20:19: /tmp/mx is now a symlink to ~/mx-state (on disk; after a reboot only the
-  symlink must be recreated: `ln -sfn /home/jialind/mx-state /tmp/mx`, and the registry cleared);
+  symlink must be recreated: `ln -sfn ~/mx-state /tmp/mx`, and the registry cleared);
   flags of finished steps restored by hand (INDEX_AKER, TIMING_PROBE_V2, REQ, HE, TSTATES_ESCI,
   TIMING3C, HEADLINE_tripclick-ip, HEADLINE_medrag-ip); chain scripts that only lived in /tmp/mx are
   now in the repository (run_medrag_small_states.sh). Relaunched: mx_watchdog4.sh, run_backend_redo.sh

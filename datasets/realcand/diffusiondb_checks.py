@@ -108,10 +108,11 @@ def hub(t, name):
 
 
 out["hubness"] = {"diffusiondb_prompts": hub(top, "dd")}
+import os
 import subprocess
 f = D / "laion10m" / "topk_100shards.npz"
 if not f.exists():
-    subprocess.run(["rclone", "copy", "gdrive:Datasets/LAION/topk_100shards.npz", str(D / "laion10m")], check=False)
+    subprocess.run(["rclone", "copy", os.environ["LAION_TOPK_REMOTE"], str(D / "laion10m")], check=False)
 if f.exists():
     tk100 = np.load(f)["topk_ids"][:, :10]
     sm = tk100[rng.choice(len(tk100), len(top), replace=False)]

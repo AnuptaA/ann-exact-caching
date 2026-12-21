@@ -23,7 +23,8 @@ from pathlib import Path
 import numpy as np
 
 RES = Path("simulations/approximate_hits/results")
-BUCKET, REGION = "ann-cache-eval-jialind", "us-east-1"
+BUCKET = os.environ.get("S3V_BUCKET") or sys.exit("set S3V_BUCKET to the bucket name")
+REGION = os.environ.get("S3V_REGION", "us-east-1")
 CHUNK = 500
 
 

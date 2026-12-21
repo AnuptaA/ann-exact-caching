@@ -15,7 +15,7 @@ import argparse
 import urllib.error
 import urllib.request
 
-BUCKET = os.environ.get("LANCE_BUCKET", "ann-cache-eval-lance-037323429501")
+BUCKET = os.environ.get("LANCE_BUCKET") or sys.exit("set LANCE_BUCKET to the LanceDB bucket name")
 REGION = os.environ.get("LANCE_REGION", "us-east-1")
 PREFIX = os.environ.get("LANCE_PREFIX", "lancedb")   # tables live under s3://BUCKET/PREFIX/<index>.lance
 
