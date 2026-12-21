@@ -1,4 +1,4 @@
-"""p01b-latency (Phase 1): latency and throughput against DiskANN, with the equal-memory node cache.
+"""p01c-latency (Phase 1): latency and throughput against DiskANN, with the equal-memory node cache.
 
 Per cell and budget (all steps serial, on an idle instance, every arm in one session):
   <cell>_base                  DiskANN alone at its base node cache: single client latency, 1 and 16 client throughput
@@ -28,8 +28,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import common
 
-RUN = "p01b-latency"
-DRIVER = "scripts/rounds/p01b-latency/driver.py"
+RUN = "p01c-latency"
+DRIVER = "scripts/rounds/p01c-latency/driver.py"
 CELLS = {
     "spacev": [("spacev-aker-0.6", [0.01, 0.1]), ("spacev-aker-0.99", [0.01, 0.1])],
     "triviaqa": [("triviaqa-ip-0.6", [0.01, 0.1]), ("triviaqa-ip-0.99", [0.01, 0.1])],
@@ -187,14 +187,14 @@ def post(dataset, cell, budget, threads):
 def miss_fetch_step(dataset, cell):
     """The miss-fetch rule (miss_fetch.py) on the cell's measured normal and deep DiskANN latency; fails when either is missing."""
     out = root(dataset) / f"{cell}_miss_fetch" / "miss_fetch.json"
-    cmd = f"{common.PY} scripts/rounds/p01b-latency/summary.py {root(dataset)} --miss-fetch {cell} {out}"
+    cmd = f"{common.PY} scripts/rounds/p01c-latency/summary.py {root(dataset)} --miss-fetch {cell} {out}"
     return (f"{cell}_miss_fetch", cmd, str(out), [str(out)])
 
 
 def stop_rule_step(dataset, cell):
     """Phase 1 stop rule at the cell's decision budget: node cache not behind ReCal (latency or replay qps) writes a flagged record."""
     out = root(dataset) / f"{cell}_stop_rule" / "stop.json"
-    cmd = f"{common.PY} scripts/rounds/p01b-latency/summary.py {root(dataset)} --stop-rule {cell} {decision(dataset, cell):g} {out}"
+    cmd = f"{common.PY} scripts/rounds/p01c-latency/summary.py {root(dataset)} --stop-rule {cell} {decision(dataset, cell):g} {out}"
     return (f"{cell}_stop_rule", cmd, str(out), [str(out)])
 
 
@@ -202,7 +202,7 @@ POINT_FILES = ("backend_s50.json", "backend_s50_lat.npy", DEEP_LAT, "throughput.
 
 
 def expected(dataset, cell, budget):
-    """Files (relative to RUNS/p01b-latency/<dataset>/) a complete call of the round must leave for this cell and budget."""
+    """Files (relative to RUNS/p01c-latency/<dataset>/) a complete call of the round must leave for this cell and budget."""
     files = [f"{cell}_nodes_check/{f}" for f in ("nodes_check.json", "DONE")]
     files += [f"{cell}_base/{f}" for f in POINT_FILES]
     files += [f"{cell}_b{budget:g}_node/{f}" for f in POINT_FILES]

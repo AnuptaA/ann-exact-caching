@@ -99,11 +99,11 @@ def main() -> int:
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--rss-child", action="store_true")
     a = ap.parse_args()
+    if a.rss_child:
+        return rss_child(a.index_dir, a.nodes, a.threads)
     if a.nodes == 0:
         print(json.dumps({"requested": 0, "loaded": 0}))
         return 0
-    if a.rss_child:
-        return rss_child(a.index_dir, a.nodes, a.threads)
     text = open_captured(a.index_dir, a.nodes, a.threads)
     loaded = parse_loaded(text)
     if loaded is not None:
