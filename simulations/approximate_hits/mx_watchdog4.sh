@@ -9,7 +9,7 @@
 # Processes registered with priority "timing" (the quiet timing runs) are never killed.
 # Admission control loop: each kill raises the growth-reservation factor (/tmp/mx/growth_factor)
 # by 0.25 (max 1); each 15 min without kills and with >= 60 GB available lowers it by 0.1 (min 0.2).
-cd /local/home/jialind/ann-exact-caching || exit 1
+cd ${RECAL_REPO:-/data/thesis} || exit 1
 M=/tmp/mx
 REG=$M/registry
 mkdir -p $REG

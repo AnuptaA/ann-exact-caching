@@ -16,7 +16,6 @@ Output (results/drift_base/<w>/<stream>/):
 """
 import os
 import re
-import sys
 import json
 import argparse
 import subprocess
@@ -25,7 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-REPO = Path("/local/home/jialind/ann-exact-caching")
+REPO = Path(os.environ.get("RECAL_REPO", "/data/thesis"))
 RES = REPO / "simulations/approximate_hits/results"
 OUT = RES / "drift_base"
 HOME = Path.home()

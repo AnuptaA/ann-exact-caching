@@ -124,7 +124,7 @@ CHATTER = re.compile(r"\(note|\bnote:|please|let me know|translat", re.I)    # t
 
 
 def clean(text, q):
-    t = text.strip().split("\n")[0].strip().strip('"').strip("“”").strip()
+    t = text.strip().split("\n")[0].strip().strip('"').strip("\u201c\u201d").strip()
     t = re.sub(r"^(rephrased question|question|rephrased)\s*:\s*", "", t, flags=re.I).strip().strip('"')
     if not t or len(t) > 3 * len(q) + 40 or len(t) < 8 or foreign(t) or CHATTER.search(t):
         return None
@@ -191,7 +191,7 @@ def main():
         rng.shuffle(tasks)
         gens = list(pool.map(lambda t: (t[0], chat(args.server, t[1], t[3], 96 * per, t[2])), tasks))
         if per > 1:                          # one candidate per line of each reply (numbering / bullets dropped)
-            gens = [(i, re.sub(r"^\s*(\d+[.)]|[-*•])\s*", "", ln)) for i, g in gens for ln in g.split("\n") if ln.strip()]
+            gens = [(i, re.sub(r"^\s*(\d+[.)]|[-*\u2022])\s*", "", ln)) for i, g in gens for ln in g.split("\n") if ln.strip()]
         stats["generated"] += len(gens)
         cand = []
         for i, g in gens:

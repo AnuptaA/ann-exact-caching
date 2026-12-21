@@ -7,7 +7,6 @@ recent and second most recent one, and whether i exactly repeats an earlier requ
   python3 simulations/approximate_hits/diag_lru/reuse.py WORKLOAD [--thr 9]   -> results/lru_dive/<w>/reuse_thr<thr>.npz
 """
 import os
-import sys
 import time
 import argparse
 from collections import defaultdict

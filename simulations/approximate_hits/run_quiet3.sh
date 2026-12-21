@@ -2,7 +2,7 @@
 # doc 9al: quiet window for the full f 0.95 timing rerun (timing_v6/*/f95*), 8 at a time as the v6 batch. Pauses the
 # untimed queues (runners and all their descendants, SIGSTOP; nothing new can start), runs /tmp/mx/v6d.txt 4 at
 # a time, resumes them (SIGCONT, also on any exit).
-cd /local/home/jialind/ann-exact-caching || exit 1
+cd ${RECAL_REPO:-/data/thesis} || exit 1
 M=/tmp/mx; S=simulations/approximate_hits
 desc() { for c in $(pgrep -P "$1"); do echo "$c"; desc "$c"; done; }
 resume() { for p in $(cat $M/paused3_pids.txt 2>/dev/null); do kill -CONT "$p" 2>/dev/null; done; echo "$(date +%T) resumed"; }

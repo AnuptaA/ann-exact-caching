@@ -1,7 +1,7 @@
 #!/bin/sh
 # doc 9ah: hnswlib vs FAISS sanity benchmark, then full node-cache curves (no early stop) for ESCI and
 # SPACEV real (recall 0.95), quiet machine; node_cache.json is not touched.
-cd /local/home/jialind/ann-exact-caching || exit 1
+cd ${RECAL_REPO:-/data/thesis} || exit 1
 S=simulations/approximate_hits; R=$S/results
 PYTHONPATH=. .venv-core/bin/python -u $S/bench_hnsw_libs.py --out $R/backends/bench_hnsw_libs.json > /tmp/mx/bench_hnsw.txt 2>&1
 for P in esci1m spacev-real95; do

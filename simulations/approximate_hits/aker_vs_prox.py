@@ -1,12 +1,13 @@
 """Aker vs Proximity+ at their tuned settings (best hit rate with retention >= 0.89, as the headline): hit shares by kind and
 retention by kind, per cell. Also the paper-default Aker (alpha_T 0.25) at each initial fraction, to see what tuning changed."""
+import os
 import json
 import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, "/local/home/jialind/ann-exact-caching")
-RES = Path("/local/home/jialind/ann-exact-caching/simulations/approximate_hits/results")
+sys.path.insert(0, os.environ.get("RECAL_REPO", "/data/thesis"))
+RES = Path(os.environ.get("RECAL_REPO", "/data/thesis")) / "simulations/approximate_hits/results"
 T, TOL = 0.9, 0.01
 
 

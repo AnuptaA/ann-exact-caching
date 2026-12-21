@@ -2,7 +2,7 @@
 # scoring-set size dose-response from the 50K-built cache (LAION 1%, final config, deterministic graph, seeds 0-1, full stream):
 #   PX40 = Patch, exact labels for every scoring-side request, 40K window (~20K exact scoring requests, like the warm-up's)
 #   P40  = Patch, normal labels (misses + audited hits x 1/rate), 40K window
-cd /local/home/jialind/ann-exact-caching
+cd ${RECAL_REPO:-/data/thesis}
 l=$(grep "/final/rc-diffusiondb/b0.01/headline " /tmp/mx/v2_headline.txt | head -1)
 base=$(echo "$l" | sed 's/.*|| { //; s/ > .*//')
 for seed in 0 1; do

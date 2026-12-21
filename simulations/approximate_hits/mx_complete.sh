@@ -5,7 +5,7 @@
 # failure, reported). Lines still missing are run again (up to 5 rounds). Only then is <flag>
 # touched, with <flag>.missing listing anything still absent (11-13: flags used to be set when a
 # list had been worked through, even if its jobs had died).
-cd /local/home/jialind/ann-exact-caching || exit 1
+cd ${RECAL_REPO:-/data/thesis} || exit 1
 LIST=$1; FLAG=$2; SLOTS=${3:-24}
 W=simulations/approximate_hits/mx_run_job.sh
 todo=/tmp/mx/$(basename $FLAG).todo

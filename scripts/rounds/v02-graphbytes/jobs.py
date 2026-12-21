@@ -6,7 +6,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import common
 
 RUN = "v02-graphbytes"
 DATASETS = ("spacev",)

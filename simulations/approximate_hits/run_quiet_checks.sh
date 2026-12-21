@@ -1,7 +1,7 @@
 #!/bin/sh
 # doc 9ai: timing-sensitive checks once nothing else runs: solo LRU cells (one at a time), then the TripClick
 # runs of the new core (packed codes; nearest balls) 4 at a time; then the timing plot.
-cd /local/home/jialind/ann-exact-caching || exit 1
+cd ${RECAL_REPO:-/data/thesis} || exit 1
 M=/tmp/mx; S=simulations/approximate_hits
 while [ ! -f $M/V6_AFTER.DONE ] || [ ! -f $M/V6_POOL.DONE ]; do sleep 60; done
 echo "$(date +%T) solo checks"

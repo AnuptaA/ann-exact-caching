@@ -10,7 +10,6 @@ extra node cache (its ratio from a separate replay; it does not depend on any ca
 import json
 from pathlib import Path
 
-import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402

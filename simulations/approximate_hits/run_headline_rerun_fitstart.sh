@@ -1,6 +1,6 @@
 #!/bin/sh
 # headline: ours / LRU re-run with the fit-split starting threshold (doc 9p)
-cd /local/home/jialind/ann-exact-caching || exit 1
+cd ${RECAL_REPO:-/data/thesis} || exit 1
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONPATH=.
 ( xargs -P 40 -I{} sh simulations/approximate_hits/mx_run_job.sh 0 {} < /tmp/mx/HR.txt ) &
 # the 0.3% timing states (rebuilt directly): flag when all three exist

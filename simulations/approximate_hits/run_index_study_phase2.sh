@@ -1,6 +1,6 @@
 #!/bin/sh
 # index study, second phase through the runner as ad-hoc work; done when all five results exist
-cd /local/home/jialind/ann-exact-caching || exit 1
+cd ${RECAL_REPO:-/data/thesis} || exit 1
 export PYTHONPATH=. OMP_NUM_THREADS=16 MX_PRIORITY=adhoc
 L=simulations/approximate_hits/results/backends/index_study
 while [ ! -f $L/pq768/result.json ] || [ ! -f $L/mips/result.json ]; do sleep 120; done

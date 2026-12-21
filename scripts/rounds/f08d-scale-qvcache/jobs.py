@@ -9,7 +9,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import baseline_settings as bs
-import common
 
 RUN = "f08d-scale-qvcache"
 

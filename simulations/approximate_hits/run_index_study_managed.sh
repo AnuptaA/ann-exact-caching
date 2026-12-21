@@ -1,7 +1,7 @@
 #!/bin/sh
 # index study: every remaining build through the runner as ad-hoc work (retried after kills, from a
 # clean index folder); mips only if its current (unmanaged) build ends without a result
-cd /local/home/jialind/ann-exact-caching || exit 1
+cd ${RECAL_REPO:-/data/thesis} || exit 1
 export PYTHONPATH=. OMP_NUM_THREADS=16 MX_PRIORITY=adhoc
 C=simulations/approximate_hits/mx_complete.sh
 L=simulations/approximate_hits/results/backends/index_study

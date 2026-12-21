@@ -5,7 +5,7 @@
 #     setting (eval_real_backend.py --fixed, plot priority, old files archived as diskann_v1.*),
 #  4. warm-up states for timing_v4, 5. the final timing batch (run_timing_batch2.sh final).
 # Every step waits on its predecessor's outputs; jobs go through the runner (mx_complete.sh).
-cd /local/home/jialind/ann-exact-caching || exit 1
+cd ${RECAL_REPO:-/data/thesis} || exit 1
 M=/tmp/mx
 S=simulations/approximate_hits
 R=$S/results

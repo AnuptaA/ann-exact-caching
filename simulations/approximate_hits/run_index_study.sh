@@ -1,6 +1,6 @@
 #!/bin/sh
 # TriviaQA DiskANN study (doc 9r): base + pq768 + mips first, then r128 + mem
-cd /local/home/jialind/ann-exact-caching || exit 1
+cd ${RECAL_REPO:-/data/thesis} || exit 1
 export PYTHONPATH=. OMP_NUM_THREADS=24
 S=simulations/approximate_hits
 L=$S/results/backends/index_study

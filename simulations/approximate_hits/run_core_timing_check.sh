@@ -1,7 +1,7 @@
 #!/bin/sh
 # doc 9ah milestone 3: online_sim timed mode (core, two-stage, composed DiskANN charges) vs the v5 harness
 # runs of the same cells. After run_core_parity.sh.
-cd /local/home/jialind/ann-exact-caching || exit 1
+cd ${RECAL_REPO:-/data/thesis} || exit 1
 R=simulations/approximate_hits/results; O=/tmp/mx/tcheck
 while [ ! -f /tmp/mx/CORE_PARITY.DONE ]; do sleep 60; done
 mkdir -p $O

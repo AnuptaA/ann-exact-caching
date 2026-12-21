@@ -3,7 +3,7 @@
 #   from the 50K-built cache, full stream:  P (Patch), PX (Patch, exact labels for every scoring-side request),
 #                                           L (legacy), F (frozen)
 #   from the 20K warm-up, to 60K:           P20, PX20
-cd /local/home/jialind/ann-exact-caching
+cd ${RECAL_REPO:-/data/thesis}
 l=$(grep "/final/rc-diffusiondb/b0.01/headline " /tmp/mx/v2_headline.txt | head -1)
 base=$(echo "$l" | sed 's/.*|| { //; s/ > .*//')
 LEG="--og-repop exchange --no-og-marginal --no-og-score-all --no-og-cand-audits"

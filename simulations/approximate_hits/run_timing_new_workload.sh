@@ -7,7 +7,7 @@
 # after the workload's headline runs, which pick the Aker / QVCache settings).
 #   run_timing_new_workload.sh <prep>
 P=$1
-cd /local/home/jialind/ann-exact-caching || exit 1
+cd ${RECAL_REPO:-/data/thesis} || exit 1
 M=/tmp/mx
 S=simulations/approximate_hits
 R=$S/results

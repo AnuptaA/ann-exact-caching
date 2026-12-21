@@ -15,7 +15,6 @@ sys.path.insert(0, str(REPO / "scripts" / "rounds"))
 sys.path.insert(0, str(REPO))
 
 import baseline_settings as bs
-import common
 
 ROUND = REPO / "scripts" / "rounds" / "m02-memory"
 

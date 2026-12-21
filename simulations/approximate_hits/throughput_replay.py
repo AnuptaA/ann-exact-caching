@@ -434,7 +434,7 @@ def main():
     ap.add_argument("--backend", choices=["diskann", "pgvector", "s3v", "lance"], default="diskann",
                     help="11-28: pgvector = PostgreSQL + pgvector HNSW (pgvector/pg_container.sh MODE=serve), table and hnsw.ef_search "
                          "from results/backends/<w>/pgvector.json")
-    ap.add_argument("--pg-sock", default="/local/home/jialind/pgv/sock")
+    ap.add_argument("--pg-sock", default="/data/pgv/sock")
     ap.add_argument("--pg-prewarm", action="store_true",
                     help="11-29: before the backend processes start, load the table's HNSW index into shared buffers and read the "
                          "table into the OS page cache (pg_prewarm), as pg_latency.py --prewarm --prewarm-heap (the host deployment)")

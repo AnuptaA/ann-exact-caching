@@ -12,7 +12,6 @@ LAION-Prompts), plus the drift experiment.
 import re
 import subprocess
 import sys
-from pathlib import Path
 
 RES = "simulations/approximate_hits/results"
 T = f"{RES}/throughput"

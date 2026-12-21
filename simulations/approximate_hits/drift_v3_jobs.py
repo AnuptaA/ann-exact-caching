@@ -13,8 +13,6 @@ shifts, with and without the score alarm. Prints one job line per run; outputs u
   python3 simulations/approximate_hits/drift_v3_jobs.py > /tmp/mx/drift_v3.txt
 """
 import re
-import sys
-from pathlib import Path
 
 RES = "simulations/approximate_hits/results"
 POL = "--og-repop exchange --no-og-marginal --no-og-score-all --og-cand-audits --og-credit-mode split"

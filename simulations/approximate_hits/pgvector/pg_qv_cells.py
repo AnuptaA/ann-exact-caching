@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-REPO = Path("/local/home/jialind/ann-exact-caching")
+REPO = Path(os.environ.get("RECAL_REPO", "/data/thesis"))
 RES = REPO / "simulations/approximate_hits/results"
 CELLS = [(w, b) for w in ("spacev-aker-0.6", "spacev-aker-0.99") for b in ("0.003", "0.01", "0.03", "0.1")]
 ALL = ("spacev-aker-0.6", "spacev-aker-0.99", "triviaqa-ip-0.6", "triviaqa-ip-0.99", "rc-diffusiondb", "medrag-ip-100k")

@@ -91,7 +91,7 @@ def qv():
     env = (f"export QV_DIR={HOME}/third_party/qvcache-det QV_PCA_SAMPLE_RATE=10 QV_CPUSET=16-31\n"
            f"QV_RES=qvcache_det_s3 python3 simulations/approximate_hits/qv_det_final.py {' '.join(names)} --timed --workers 4\n"
            f"python3 simulations/approximate_hits/qv_fetch_runs.py --root qvcache_det_s3 --cells {' '.join(names)} --workers 8\n")
-    Path("/tmp/mx/s3v_qv.sh").write_text("#!/bin/bash\ncd /local/home/jialind/ann-exact-caching\n" + env)
+    Path("/tmp/mx/s3v_qv.sh").write_text("#!/bin/bash\ncd /data/thesis\n" + env)
     print(f"{len(names)} QVCache cells -> /tmp/mx/s3v_qv.sh")
 
 
