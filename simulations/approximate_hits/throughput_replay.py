@@ -640,8 +640,11 @@ def main():
             creq.put(None)
         for _ in procs:
             jobs.put(None)
-        for p_ in procs:
+        for p_ in procs + cprocs:
             p_.join(timeout=120)
+            if p_.is_alive():
+                p_.terminate()
+                p_.join()
     if flag:
         Path(flag).unlink(missing_ok=True)
     path = Path(a.out or RES / "throughput" / f"replay_{w.name}.json")

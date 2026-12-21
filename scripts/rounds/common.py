@@ -134,27 +134,55 @@ def run_command(sets):
     return command(apply_sets(base, as_sets(name) + sets), python=PY)
 
 
-# Disjoint 4-core blocks for the timed arms. QVCache's is its docker cpuset.
+# Timed-arm blocks: each arm owns two whole physical cores (both hyperthreads: 4 logical CPUs), so no two arms share a core.
+# QVCache's block is its docker cpuset. The value is the arm's slot; physical cores 12-15 stay free for the system.
 TIMED_BLOCKS = {
-    "recal": "0-3",
-    "qvcache": "4-7",
-    "aker": "8-11",
-    "proximity": "12-15",
-    "diskann": "16-19",
-    "node": "20-23",
+    "recal": 0,
+    "qvcache": 1,
+    "aker": 2,
+    "proximity": 3,
+    "diskann": 4,
+    "node": 5,
 }
+PHYSICAL_CORES_PER_BLOCK = 2
+SYSFS_CPU = Path("/sys/devices/system/cpu")
+
+
+def parse_cpu_list(spec):
+    """'0,1,16-17' -> [0, 1, 16, 17]."""
+    cpus = []
+    for part in spec.strip().split(","):
+        lo, _, hi = part.partition("-")
+        cpus += range(int(lo), int(hi or lo) + 1)
+    return cpus
+
+
+def sibling_groups():
+    """Logical CPUs grouped by physical core, ordered by lowest CPU id. Read from sysfs; without it (the laptop) the 32-vCPU
+    instance layout is assumed: CPU n and n + 16 share a core."""
+    groups = set()
+    for path in SYSFS_CPU.glob("cpu[0-9]*/topology/thread_siblings_list"):
+        groups.add(tuple(sorted(parse_cpu_list(path.read_text()))))
+    if not groups:
+        groups = {(i, i + 16) for i in range(16)}
+    return sorted(groups)
 
 
 def block_cores(arm):
-    """Core ids of an arm's block; RECAL_BLOCK_<ARM> overrides it (e.g. RECAL_BLOCK_RECAL=0-3)."""
-    spec = os.environ.get(f"RECAL_BLOCK_{arm.upper()}", TIMED_BLOCKS[arm])
-    lo, _, hi = spec.partition("-")
-    return list(range(int(lo), int(hi or lo) + 1))
+    """Logical CPU ids of an arm's block; RECAL_BLOCK_<ARM> (a CPU list such as 0-3 or 0,1,16,17) overrides it."""
+    spec = os.environ.get(f"RECAL_BLOCK_{arm.upper()}")
+    if spec:
+        return parse_cpu_list(spec)
+    groups = sibling_groups()
+    first = TIMED_BLOCKS[arm] * PHYSICAL_CORES_PER_BLOCK
+    chosen = groups[first:first + PHYSICAL_CORES_PER_BLOCK]
+    if len(chosen) < PHYSICAL_CORES_PER_BLOCK:
+        raise SystemExit(f"no cores for the {arm} block: {len(groups)} physical cores, need {first + PHYSICAL_CORES_PER_BLOCK}")
+    return sorted(cpu for group in chosen for cpu in group)
 
 
 def block_spec(arm):
-    cores = block_cores(arm)
-    return f"{cores[0]}-{cores[-1]}"
+    return ",".join(str(cpu) for cpu in block_cores(arm))
 
 
 def pin_command(cmd, arm):

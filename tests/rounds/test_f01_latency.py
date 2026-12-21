@@ -362,7 +362,7 @@ def test_ours_step_is_pinned_to_the_recal_block(f01):
     dataset = "spacev"
     cell, b = f01.cells(dataset)[0]
     name, cmd, _, _ = f01.ours_step(dataset, "x", cell, b, "lat.json", 16, b)
-    assert "taskset -c 0-3 " in cmd
+    assert f"taskset -c {f01.common.block_spec('recal')} " in cmd
     assert "--core-threads 4" in cmd
 
 
