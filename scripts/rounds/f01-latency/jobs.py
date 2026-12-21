@@ -3,12 +3,13 @@
 Per cell and budget (all steps serial, on an idle instance, every arm in one session):
   <cell>_base                  DiskANN alone at its base node cache: single client latency, 1 and 16 client throughput
   <cell>_b<b>_node             DiskANN with the base cache plus the budget's memory as nodes (phi = 0), same measurements
-  <cell>_b<b>_ours             ReCal timed (final preset, every request, composed with the base latency), phi = 1
+  <cell>_b<b>_ours             ReCal timed (final preset, every request, misses charged the base deep query latency), phi = 1
   <cell>_replay_ours           one replay per cell: arms none, node@<b> (equal-memory node cache) and ours@<b> for every budget,
                                all in one invocation, so the throughput ratios compare one session
 At the decision budget also the phi sweep, phi in 0.2 .. 0.8 (ReCal gets phi * b, the node cache the rest):
   <cell>_b<b>_phi<p>_node / _ours / _replay
-Last step per cell: <cell>_stop_rule, stop.json at the decision budget (node cache not behind ReCal: "stop": true).
+Per cell, after the last budget: <cell>_miss_fetch (miss_fetch.json: the rule's choice from the measured normal and deep latency)
+and <cell>_stop_rule, stop.json at the decision budget (node cache not behind ReCal: "stop": true).
 Baseline arms (aker, proximity, qvcache) are replayed in f01b-replay, after their Phase 7 tuning.
 
 Inputs (all under RECAL_RES, as for the other rounds): online/<cell> prep, backends/<cell>/diskann.npz and node_cache.json,
@@ -36,6 +37,12 @@ CELLS = {
 PHIS = (0.2, 0.4, 0.6, 0.8)
 DRY_PHIS = (0.4,)
 TIMING_EVERY = int(os.environ.get("RECAL_F01_TIMING_EVERY", 1))
+DEEP_LAT = "backend_deep_lat.npy"
+
+
+def compose_every():
+    """Spacing of the requests the DiskANN-alone points time (driver.py SAMPLE_EVERY)."""
+    return 500 if common.DRY else 50
 
 
 def _module(rnd):
@@ -100,11 +107,15 @@ def point_step(dataset, name, cell, budget, phi=None):
 
 
 def ours_step(dataset, name, cell, budget_run, lat_file, threads, tune_budget):
-    """ReCal timed at budget_run: core_ef1 tuned for tune_budget (e01-tune-budgets; a missing file stops the round), composed with lat_file."""
+    """ReCal timed at budget_run: core_ef1 tuned for tune_budget (e01-tune-budgets; a missing file stops the round).
+
+    A miss is charged lat_file, the DiskANN deep query (k = R at max(L, R)) of the same node count: DiskANN returns the whole deep
+    list from one query, so that is the path a miss takes (sync)."""
     run_dir = root(dataset) / name
     sets = common.base_sets(cell, tune_budget, run_dir, None, threads, seed=0, variant=DEEP.variant(dataset))
     sets = [f"budget={budget_run:g}" if s.startswith("budget=") else s for s in sets]
-    sets += ["R=100", "max_ball_k=50", f"timing_compose={lat_file}", f"timing_every={TIMING_EVERY}", "log_served=True"]
+    sets += ["R=100", "max_ball_k=50", f"timing_compose={lat_file}", f"timing_compose_every={compose_every()}",
+             f"timing_every={TIMING_EVERY}", "log_served=True"]
     return (name, common.run_command(["preset=final"] + sets), str(run_dir / "ogreedy.json"), [])
 
 
@@ -142,14 +153,14 @@ def multi_arms(dataset, cell, extra=None):
 
 
 def post(dataset, cell, budget, threads):
-    base_lat = root(dataset) / f"{cell}_base" / "backend_s50_lat.npy"
+    base_lat = root(dataset) / f"{cell}_base" / DEEP_LAT
     steps = [check_step(dataset, cell), point_step(dataset, f"{cell}_base", cell, None)]
     steps.append(point_step(dataset, f"{cell}_b{budget:g}_node", cell, budget, 0.0))
     steps.append(ours_step(dataset, f"{cell}_b{budget:g}_ours", cell, budget, base_lat, threads, budget))
     if budget == decision(dataset, cell):
         for phi in phis():
             tag = f"{cell}_b{budget:g}_phi{phi:g}"
-            node_lat = root(dataset) / f"{tag}_node" / "backend_s50_lat.npy"
+            node_lat = root(dataset) / f"{tag}_node" / DEEP_LAT
             steps.append(point_step(dataset, f"{tag}_node", cell, budget, phi))
             steps.append(ours_step(dataset, f"{tag}_ours", cell, round(budget * phi, 8), node_lat, threads, budget))
             ours = root(dataset) / f"{tag}_ours" / "ogreedy.json"
@@ -157,8 +168,16 @@ def post(dataset, cell, budget, threads):
     if is_last_budget(dataset, cell, budget):
         steps.append(replay_step(dataset, f"{cell}_replay_ours", cell, multi_arms(dataset, cell),
                                  node_budgets=run_budgets(dataset, cell)))
+        steps.append(miss_fetch_step(dataset, cell))
         steps.append(stop_rule_step(dataset, cell))
     return steps
+
+
+def miss_fetch_step(dataset, cell):
+    """The miss-fetch rule (miss_fetch.py) on the cell's measured normal and deep DiskANN latency; fails when either is missing."""
+    out = root(dataset) / f"{cell}_miss_fetch" / "miss_fetch.json"
+    cmd = f"{common.PY} scripts/rounds/f01-latency/summary.py {root(dataset)} --miss-fetch {cell} {out}"
+    return (f"{cell}_miss_fetch", cmd, str(out), [str(out)])
 
 
 def stop_rule_step(dataset, cell):
@@ -168,7 +187,7 @@ def stop_rule_step(dataset, cell):
     return (f"{cell}_stop_rule", cmd, str(out), [str(out)])
 
 
-POINT_FILES = ("backend_s50.json", "backend_s50_lat.npy", "throughput.json", "nodes.json", "DONE")
+POINT_FILES = ("backend_s50.json", "backend_s50_lat.npy", DEEP_LAT, "throughput.json", "nodes.json", "DONE")
 
 
 def expected(dataset, cell, budget):
@@ -185,5 +204,6 @@ def expected(dataset, cell, budget):
             files += [f"{tag}_replay/{f}" for f in ("replay.json", "DONE")]
     if is_last_budget(dataset, cell, budget):
         files += [f"{cell}_replay_ours/{f}" for f in ("replay.json", "DONE")]
+        files += [f"{cell}_miss_fetch/{f}" for f in ("miss_fetch.json", "DONE")]
         files += [f"{cell}_stop_rule/{f}" for f in ("stop.json", "DONE")]
     return files

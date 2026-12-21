@@ -79,9 +79,10 @@ def test_ours_commands_parse_and_compose_the_right_latency(f01):
     steps = {s[0]: s for s in f01.post("medrag", "medrag-ip-100k", 0.001, 8)}
     a = parse(steps["medrag-ip-100k_b0.001_ours"][1])
     assert a.budget == 0.001 and a.timing_every == 1 and a.log_served and a.seed == 0 and a.R == 100 and a.max_ball_k == 50
-    assert a.timing_compose.endswith("medrag-ip-100k_base/backend_s50_lat.npy") and a.core_shell_code == "pq"
+    assert a.timing_compose.endswith("medrag-ip-100k_base/backend_deep_lat.npy") and a.core_shell_code == "pq"
     b = parse(steps["medrag-ip-100k_b0.001_phi0.4_ours"][1])
-    assert abs(b.budget - 0.0004) < 1e-12 and b.timing_compose.endswith("medrag-ip-100k_b0.001_phi0.4_node/backend_s50_lat.npy")
+    assert abs(b.budget - 0.0004) < 1e-12 and b.timing_compose.endswith("medrag-ip-100k_b0.001_phi0.4_node/backend_deep_lat.npy")
+    assert a.timing_compose_every == 50 and b.timing_compose_every == 50
 
 
 def test_replay_commands(f01):
@@ -309,3 +310,42 @@ def test_f01_stops_when_a_budgets_tuning_is_missing(f01, tmp_path):
     (tmp_path / common.tuning_file("rc-diffusiondb", 0.03, f01.DEEP.variant("laion"))).unlink()
     with pytest.raises(SystemExit):
         f01.post("laion", "rc-diffusiondb", 0.03, 8)
+
+
+def test_dry_run_composes_with_the_dry_sampling_spacing(f01, monkeypatch):
+    monkeypatch.setattr(common, "DRY", True)
+    steps = {s[0]: s for s in f01.post("medrag", "medrag-ip-100k", 0.001, 8)}
+    assert parse(steps["medrag-ip-100k_b0.001_ours"][1]).timing_compose_every == 500
+
+
+def test_compose_indexing_takes_the_entry_of_the_requests_block():
+    from types import SimpleNamespace
+    import numpy as np
+    from simulations.approximate_hits.online_sim import Sim
+    sim = SimpleNamespace(timing={"compose": np.array([1.0, 2.0, 3.0]), "compose_every": 50})
+    ms = lambda pos: Sim._compose_ms(sim, pos)
+    assert (ms(0), ms(49), ms(50), ms(149)) == (1.0, 1.0, 2.0, 3.0)
+    assert ms(150) == 2.0 and ms(10 ** 6) == 2.0
+
+
+def test_miss_fetch_step_and_record(f01, tmp_path):
+    import numpy as np
+    import summary
+    steps = {s[0]: s for s in f01.post("medrag", "medrag-ip-100k", 0.003, 8)}
+    assert "--miss-fetch medrag-ip-100k " in steps["medrag-ip-100k_miss_fetch"][1]
+    assert "medrag-ip-100k_miss_fetch/miss_fetch.json" in f01.expected("medrag", "medrag-ip-100k", 0.003)
+    base = tmp_path / "c_base"
+    base.mkdir()
+    out = tmp_path / "mf" / "miss_fetch.json"
+    assert summary.main(["--miss-fetch", "c", str(out), str(tmp_path)]) == 1 and not out.exists()
+    (base / "backend_s50.json").write_text(json.dumps({"backend": {"mean_ms": 5.0},
+                                                        "deep": {"k": 100, "complexity": 100, "mean_ms": 6.0}}))
+    assert summary.main(["--miss-fetch", "c", str(out), str(tmp_path)]) == 1
+    np.save(base / "backend_deep_lat.npy", np.ones(3))
+    assert summary.main(["--miss-fetch", "c", str(out), str(tmp_path)]) == 0
+    rec = json.loads(out.read_text())
+    assert rec["rule"] == "background" and rec["applied"] == "sync" and rec["deep_ms"] == 6.0
+    (base / "backend_s50.json").write_text(json.dumps({"backend": {"mean_ms": 7.0},
+                                                        "deep": {"k": 100, "complexity": 100, "mean_ms": 6.0}}))
+    summary.main(["--miss-fetch", "c", str(out), str(tmp_path)])
+    assert json.loads(out.read_text())["rule"] == "sync"

@@ -127,7 +127,7 @@ def point(a):
     prep = str(RES / "online" / a.cell)
     py = sys.executable
     run([py, "scripts/prep/alone.py", "--prep", prep, "--stream", "trace", "--nodes", str(nodes), "--index-dir", idx,
-         "--sample-every", str(SAMPLE_EVERY), "--out", str(out / "backend_s50.json")])
+         "--sample-every", str(SAMPLE_EVERY), "--k-deep", str(K_DEEP), "--out", str(out / "backend_s50.json")])
     run([py, "simulations/approximate_hits/throughput_backend.py", "--workload", a.cell, "--nodes", str(nodes), "--index-dir", idx,
          "--threads", "1", str(CLIENTS), "--n", "400" if DRY else "4000", "--out", str(out / "throughput.json")])
     (out / "nodes.json").write_text(json.dumps({"cell": a.cell, "budget": a.budget, "phi": a.phi, "nodes": nodes,

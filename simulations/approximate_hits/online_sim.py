@@ -682,6 +682,7 @@ class Sim:
             if getattr(args, "cache_impl", "python") != "core":
                 raise SystemExit("--timing-compose needs --cache-impl core")
             self.timing = {"compose": np.load(args.timing_compose), "every": args.timing_every,
+                           "compose_every": getattr(args, "timing_compose_every", 0) or args.timing_every,
                            "lat": [], "hit": [], "stages": [], "dt": []}
         self.reset_detection()
         self.window = []            # (query, served, audited, audit rate), since the last alarm
@@ -2416,10 +2417,7 @@ class Sim:
             near = np.concatenate([near, np.zeros(self.k - len(near), np.int64)])
         pos = t - self.a.warmup
         if pos % T["every"] == 0:
-            j = pos // T["every"]
-            # a miss is charged the DiskANN time measured for the request at this position; with --timing-every 1 the composed array
-            # (every 50th request of the trace) is shorter than the stream: beyond it, the mean (was NaN; 11-26)
-            charge = 0.0 if r.hit else float(T["compose"][j]) if j < len(T["compose"]) else float(np.mean(T["compose"]))
+            charge = 0.0 if r.hit else self._compose_ms(pos)
             T["lat"].append(dt + charge)
             T["hit"].append(bool(r.hit))
             T["dt"].append(dt)                     # the cache path alone (doc 9ap: replayed by throughput_replay.py)
@@ -2428,6 +2426,13 @@ class Sim:
                 T["cert_hits"] = T.get("cert_hits", 0) + int(bool(r.cert))
                 T["served_hits"] = T.get("served_hits", 0) + 1
         return np.array([r.score]), np.array([bool(r.hit)]), near[None, :self.k]
+
+    def _compose_ms(self, pos):
+        """Backend time charged to a miss at request position pos: the composed array holds every --timing-compose-every-th request
+        (default --timing-every), so position pos takes the entry of its block; beyond the array, its mean."""
+        T = self.timing
+        j = pos // T["compose_every"]
+        return float(T["compose"][j]) if 0 <= j < len(T["compose"]) else float(np.mean(T["compose"]))
 
     def cache_state(self):
         """The current cache as the timing harness's hit path takes it (eval_timing.FastHitPath):
@@ -2661,13 +2666,11 @@ class Sim:
                         # timed runs: the converted requests were timed as hits; charge them the backend's time
                         T_ = self.timing
                         base_ = len(T_["hit"]) - len(qb)
-                        comp_ = T_["compose"]
                         for i2 in np.flatnonzero(conv):
                             jj, pos_ = base_ + int(i2), s + int(i2) - a.warmup
                             if jj >= 0:
                                 T_["hit"][jj] = False
-                                T_["lat"][jj] = T_["dt"][jj] + (float(comp_[pos_]) if 0 <= pos_ < len(comp_)
-                                                                else float(np.mean(comp_)))
+                                T_["lat"][jj] = T_["dt"][jj] + self._compose_ms(pos_)
                     self.events.append({"t": int(s + stop_i), "event": "debt_stop", "debt": float(d_),
                                         "unserved_rest": int(conv.sum())})
                     self.debt_stop(t)
@@ -3190,6 +3193,9 @@ def make_parser():
                          "warm-up (eval_timing_backend.py backend_s<every>_lat.npy); each request's core lookup is "
                          "timed and a miss charged its DiskANN latency; needs --cache-impl core")
     ap.add_argument("--timing-every", type=int, default=50)
+    ap.add_argument("--timing-compose-every", type=int, default=0,
+                    help="spacing of the requests --timing-compose was measured on (0: --timing-every); with --timing-every 1 and a "
+                         "compose array of every 50th request, 50: a miss takes the entry of its block of 50 requests")
     ap.add_argument("--aker-real", action="store_true", help="--method aker: the real Aker library (doc 9ah)")
     ap.add_argument("--qv-graph", action="store_true",
                     help="--method qvcache --cache-impl core: search the mini-indexes' graphs (hnswlib) instead of "

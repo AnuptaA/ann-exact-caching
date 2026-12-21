@@ -12,6 +12,8 @@ from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
 
 def load(path):
     path = Path(path)
@@ -92,6 +94,20 @@ def write_stop_rule(root, cell, b, out):
     return res
 
 
+def miss_fetch_record(root, cell):
+    """Miss-fetch rule on the cell's DiskANN-alone latencies (normal: k = 10 at L; deep: k = R at max(L, R)).
+
+    DiskANN returns the whole deep list from one query, so the timed runs charge the deep query (applied: sync); "rule" is what
+    miss_fetch.mode says for these latencies. Raises ValueError when a latency is missing."""
+    from simulations.approximate_hits.miss_fetch import mode
+    r = load(Path(root) / f"{cell}_base" / "backend_s50.json")
+    if not r or "deep" not in r or not (Path(root) / f"{cell}_base" / "backend_deep_lat.npy").exists():
+        raise ValueError(f"{cell}: normal or deep DiskANN latency missing in {cell}_base")
+    normal, deep = r["backend"]["mean_ms"], r["deep"]["mean_ms"]
+    return {"cell": cell, "normal_ms": normal, "deep_ms": deep, "deep_k": r["deep"]["k"], "deep_complexity": r["deep"]["complexity"],
+            "rule": mode(normal, deep), "applied": "sync"}
+
+
 def cell_tables(root):
     root = Path(root)
     cells = sorted({m.group(1) for p in root.iterdir() if (m := re.match(r"(.+)_base$", p.name))})
@@ -140,7 +156,19 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("roots", nargs="+")
     ap.add_argument("--stop-rule", nargs=3, metavar=("CELL", "BUDGET", "OUT"), help="write the decision-budget check of one cell and exit")
+    ap.add_argument("--miss-fetch", nargs=2, metavar=("CELL", "OUT"), help="write the miss-fetch decision of one cell and exit")
     args = ap.parse_args(argv)
+    if args.miss_fetch:
+        cell, out = args.miss_fetch
+        try:
+            rec = miss_fetch_record(args.roots[0], cell)
+        except ValueError as e:
+            print(f"!!! MISS FETCH INCOMPLETE: {e}", file=sys.stderr, flush=True)
+            return 1
+        Path(out).parent.mkdir(parents=True, exist_ok=True)
+        Path(out).write_text(json.dumps(rec, indent=1))
+        print(f"miss fetch {cell}: {rec}", flush=True)
+        return 0
     if args.stop_rule:
         cell, b, out = args.stop_rule
         res = write_stop_rule(args.roots[0], cell, float(b), out)
