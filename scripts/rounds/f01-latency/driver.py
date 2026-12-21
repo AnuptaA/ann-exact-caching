@@ -13,7 +13,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from simulations.approximate_hits.node_bytes import max_degree_of, node_bytes
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import common  # noqa: E402
+from simulations.approximate_hits.node_bytes import max_degree_of, node_bytes  # noqa: E402
 
 RES = Path(os.environ.get("RECAL_RES", "simulations/approximate_hits/results"))
 DRY = os.environ.get("RECAL_DRY") == "1"
@@ -75,7 +77,8 @@ def point(a):
     idx = str(index_dir(a.cell))
     prep = str(RES / "online" / a.cell)
     py = sys.executable
-    run([py, "scripts/prep/alone.py", "--prep", prep, "--stream", "trace", "--nodes", str(nodes), "--index-dir", idx,
+    block = common.block_spec("diskann" if a.phi is None else "node")
+    run(["taskset", "-c", block, py, "scripts/prep/alone.py", "--prep", prep, "--stream", "trace", "--nodes", str(nodes), "--index-dir", idx,
          "--sample-every", str(SAMPLE_EVERY), "--out", str(out / "backend_s50.json")])
     run([py, "simulations/approximate_hits/throughput_backend.py", "--workload", a.cell, "--nodes", str(nodes), "--index-dir", idx,
          "--threads", "1", str(CLIENTS), "--n", "400" if DRY else "4000", "--out", str(out / "throughput.json")])

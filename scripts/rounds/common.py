@@ -134,6 +134,34 @@ def run_command(sets):
     return command(apply_sets(base, as_sets(name) + sets), python=PY)
 
 
+# Disjoint 4-core blocks for the timed arms. QVCache's is its docker cpuset.
+TIMED_BLOCKS = {
+    "recal": "0-3",
+    "qvcache": "4-7",
+    "aker": "8-11",
+    "proximity": "12-15",
+    "diskann": "16-19",
+    "node": "20-23",
+}
+
+
+def block_cores(arm):
+    """Core ids of an arm's block; RECAL_BLOCK_<ARM> overrides it (e.g. RECAL_BLOCK_RECAL=0-3)."""
+    spec = os.environ.get(f"RECAL_BLOCK_{arm.upper()}", TIMED_BLOCKS[arm])
+    lo, _, hi = spec.partition("-")
+    return list(range(int(lo), int(hi or lo) + 1))
+
+
+def block_spec(arm):
+    cores = block_cores(arm)
+    return f"{cores[0]}-{cores[-1]}"
+
+
+def pin_command(cmd, arm):
+    """cmd run on the arm's core block: taskset goes right before the interpreter, after any env assignments."""
+    return cmd.replace(PY, f"taskset -c {block_spec(arm)} {PY}", 1)
+
+
 def missing_inputs(sets):
     """Input files a run needs that are not there (checked before the run starts)."""
     kv = dict(s.split("=", 1) for s in sets)

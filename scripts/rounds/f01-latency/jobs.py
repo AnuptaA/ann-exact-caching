@@ -89,10 +89,10 @@ def point_step(dataset, name, cell, budget, phi=None):
 def ours_step(dataset, name, cell, budget_run, lat_file, threads):
     """ReCal timed at budget_run: the cell's tuned core_ef1 of the decision budget, composed with lat_file."""
     run_dir = root(dataset) / name
-    sets = common.base_sets(cell, decision(dataset, cell), run_dir, None, threads, seed=0, variant=DEEP.variant(dataset))
+    sets = common.base_sets(cell, decision(dataset, cell), run_dir, None, len(common.block_cores("recal")), seed=0, variant=DEEP.variant(dataset))
     sets = [f"budget={budget_run:g}" if s.startswith("budget=") else s for s in sets]
     sets += ["R=100", "max_ball_k=50", f"timing_compose={lat_file}", f"timing_every={TIMING_EVERY}", "log_served=True"]
-    return (name, common.run_command(["preset=final"] + sets), str(run_dir / "ogreedy.json"), [])
+    return (name, common.pin_command(common.run_command(["preset=final"] + sets), "recal"), str(run_dir / "ogreedy.json"), [])
 
 
 def replay_step(dataset, name, cell, arms, budget=None, phi=None):

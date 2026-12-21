@@ -82,7 +82,7 @@ TSWEEP_T = (0.8, 0.85, 0.95)
 VARYK_K = (1, 5, 100)
 TUNE_WORKERS = {"spacev": 8, "triviaqa": 8, "laion": 8, "medrag": 8, "scale": 8}
 QV_TUNE_CPUSET = os.environ.get("RECAL_QV_TUNE_CPUSET", "8-31")
-QV_TIMED_CPUSET = os.environ.get("RECAL_QV_TIMED_CPUSET", "4-7")
+QV_TIMED_CPUSET = os.environ.get("RECAL_QV_TIMED_CPUSET", common.block_spec("qvcache"))
 TP = Path(os.environ.get("TP", Path.home() / "third_party"))
 QV_DIR = Path(os.environ.get("QV_DIR", TP / "qvcache-det"))
 DRY_AKER = dict(prox=[0.02, 0.1], init=[0.01, 0.1], alpha_t=[0.25], rounds=2)
@@ -355,7 +355,7 @@ def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False, 
         sets += ["aker_real_prox=none", f"aker_real_at={sp['at']:g}", f"aker_real_al={sp['al']:g}"]
         env = (f"OMP_NUM_THREADS=1 LD_LIBRARY_PATH={tp}/aker_init/build/lib:{boost} AKER_SHIM=libakershim_init.so "
                f"AKER_INIT_FRAC={tuned['x']}{filt}")
-    cmd = common.run_command(sets).replace("PYTHONPATH=. ", f"PYTHONPATH=. {env} ", 1)
+    cmd = common.pin_command(common.run_command(sets).replace("PYTHONPATH=. ", f"PYTHONPATH=. {env} ", 1), "aker" if mode == "aker" else "proximity")
     Path(out).mkdir(parents=True, exist_ok=True)
     print(cmd, flush=True)
     return subprocess.run(cmd, shell=True, cwd=common.REPO).returncode
