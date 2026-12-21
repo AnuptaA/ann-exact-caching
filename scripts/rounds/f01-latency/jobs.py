@@ -8,6 +8,7 @@ Per cell and budget (all steps serial, on an idle instance, every arm in one ses
   <cell>_replay_ours           one replay per cell: arms none and ours@<b> for every budget (one backend start)
 At the decision budget also the phi sweep, phi in 0.2 .. 0.8 (ReCal gets phi * b, the node cache the rest):
   <cell>_b<b>_phi<p>_node / _ours / _replay
+Last step per cell: <cell>_stop_rule, stop.json at the decision budget (node cache not behind ReCal: "stop": true).
 Baseline arms (aker, proximity, qvcache) are replayed in f01b-replay, after their Phase 7 tuning.
 
 Inputs (all under RECAL_RES, as for the other rounds): online/<cell> prep, backends/<cell>/diskann.npz and node_cache.json,
@@ -137,7 +138,15 @@ def post(dataset, cell, budget, threads):
             steps.append(replay_step(dataset, f"{tag}_replay", cell, ["none", f"ours_phi{phi:g}={ours}"], budget, phi))
     if is_last_budget(dataset, cell, budget):
         steps.append(replay_step(dataset, f"{cell}_replay_ours", cell, multi_arms(dataset, cell)))
+        steps.append(stop_rule_step(dataset, cell))
     return steps
+
+
+def stop_rule_step(dataset, cell):
+    """Phase 1 stop rule at the cell's decision budget: node cache not behind ReCal (latency or replay qps) writes a flagged record."""
+    out = root(dataset) / f"{cell}_stop_rule" / "stop.json"
+    cmd = f"{common.PY} scripts/rounds/f01-latency/summary.py {root(dataset)} --stop-rule {cell} {decision(dataset, cell):g} {out}"
+    return (f"{cell}_stop_rule", cmd, str(out), [str(out)])
 
 
 POINT_FILES = ("backend_s50.json", "backend_s50_lat.npy", "throughput.json", "nodes.json", "DONE")
@@ -157,4 +166,5 @@ def expected(dataset, cell, budget):
             files += [f"{tag}_replay/{f}" for f in ("replay.json", "DONE")]
     if is_last_budget(dataset, cell, budget):
         files += [f"{cell}_replay_ours/{f}" for f in ("replay.json", "DONE")]
+        files += [f"{cell}_stop_rule/{f}" for f in ("stop.json", "DONE")]
     return files

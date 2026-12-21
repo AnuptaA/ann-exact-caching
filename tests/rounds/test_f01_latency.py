@@ -163,3 +163,37 @@ def test_summary_tables_and_flags(tmp_path, capsys):
     assert "0.01 | 1.111 | 1.050 | 2.000 | 1.900 | 0.500 | 1.040" in out
     assert "0.4 | 1.667 | 1.500" in out
     assert flags == ["backend_share < 0.9: c_replay_ours arm ours@0.01"]
+
+
+def test_node_bytes_charges_vector_neighbors_and_map_entries(tmp_path):
+    import struct
+    from simulations.approximate_hits.node_bytes import max_degree_of, node_bytes
+    assert node_bytes(100, 1, 64) == 104 + 260 + 40
+    assert node_bytes(768, 4, 64) == 3072 + 260 + 40
+    head = struct.pack("<ii", 9, 1) + struct.pack("<QQQQQ", 10, 100, 0, 100 + 4 * 65, 1)
+    (tmp_path / "ann_disk.index").write_bytes(head.ljust(4096, b"\0"))
+    assert max_degree_of(tmp_path, 100, 1) == 64
+
+
+def test_stop_rule_step_and_check(f01, tmp_path):
+    import numpy as np
+    import summary
+    steps = f01.post("medrag", "medrag-ip-100k", 0.003, 8)
+    last = steps[-1]
+    assert last[0] == "medrag-ip-100k_stop_rule" and "--stop-rule medrag-ip-100k 0.001 " in last[1]
+    assert f"medrag-ip-100k_stop_rule/stop.json" in f01.expected("medrag", "medrag-ip-100k", 0.003)
+
+    def point(name, ms):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "backend_s50.json").write_text(json.dumps({"backend": {"mean_ms": ms}}))
+
+    point("c_base", 10.0)
+    point("c_b0.01_node", 5.0)
+    d = tmp_path / "c_b0.01_ours"
+    d.mkdir()
+    (d / "ogreedy.json").write_text(json.dumps({"timing": {"lat_ms": [8.0], "hit": [1.0]}}))
+    res = summary.write_stop_rule(tmp_path, "c", 0.01, tmp_path / "s" / "stop.json")
+    assert res["stop"] is True and json.loads((tmp_path / "s" / "stop.json").read_text())["node_lat_x"] == 2.0
+    (d / "ogreedy.json").write_text(json.dumps({"timing": {"lat_ms": [2.0], "hit": [1.0]}}))
+    assert summary.decision_check(tmp_path, "c", 0.01)["stop"] is False

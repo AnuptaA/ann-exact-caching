@@ -13,6 +13,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from simulations.approximate_hits.node_bytes import max_degree_of, node_bytes
+
 RES = Path(os.environ.get("RECAL_RES", "simulations/approximate_hits/results"))
 DRY = os.environ.get("RECAL_DRY") == "1"
 SAMPLE = int(os.environ.get("RECAL_F01_SAMPLE", 5000))      # DiskANN node-cache sample queries; 0 = the index's own sample
@@ -48,7 +50,8 @@ def memory(cell, budget):
     db = load_prep(RES / "online" / w.prep, native=True)[0]
     n, dim = db.shape
     item = db.dtype.itemsize
-    return budget * n * dim * item, dim * item + 4 + 64 * 4, w.node_cache()
+    degree = max_degree_of(index_dir(cell), dim, item)
+    return budget * n * dim * item, node_bytes(dim, item, degree), w.node_cache()
 
 
 def node_count(cell, budget, phi):

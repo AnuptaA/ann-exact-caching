@@ -50,6 +50,34 @@ def fmt(x, spec=".2f"):
     return "-" if x is None else format(x, spec)
 
 
+def decision_check(root, cell, b):
+    """ReCal and the equal-memory node cache at one budget: latency and replay throughput speedups, and the stop rule."""
+    root = Path(root)
+    base_ms = alone_ms(root / f"{cell}_base")
+    multi = replay_arms(root / f"{cell}_replay_ours" / "replay.json")
+    none_q = multi.get("none", {}).get("qps")
+    nms = alone_ms(root / f"{cell}_b{b:g}_node")
+    oms, hit = ours_ms(root / f"{cell}_b{b:g}_ours")
+    ours_q = multi.get(f"ours@{b:g}", {}).get("qps")
+    node_q = replay_arms(root / f"{cell}_b{b:g}_replay_node" / "replay.json").get("none", {}).get("qps")
+    res = {"cell": cell, "budget": b, "hit": hit,
+           "node_lat_x": base_ms / nms if base_ms and nms else None, "ours_lat_x": base_ms / oms if base_ms and oms else None,
+           "node_qps_x": node_q / none_q if node_q and none_q else None, "ours_qps_x": ours_q / none_q if ours_q and none_q else None}
+    res["stop"] = bool((res["node_lat_x"] and res["ours_lat_x"] and res["node_lat_x"] >= res["ours_lat_x"])
+                       or (res["node_qps_x"] and res["ours_qps_x"] and res["node_qps_x"] >= res["ours_qps_x"]))
+    return res
+
+
+def write_stop_rule(root, cell, b, out):
+    """STOP.json-style record of the decision budget's check; prints a prominent line when the rule triggers."""
+    res = decision_check(root, cell, b)
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    Path(out).write_text(json.dumps(res, indent=1))
+    print(("!!! STOP RULE TRIGGERED: node cache not behind ReCal at " if res["stop"] else "stop rule clear at ") + f"{cell} {b:g}: {res}",
+          flush=True)
+    return res
+
+
 def cell_tables(root):
     root = Path(root)
     cells = sorted({m.group(1) for p in root.iterdir() if (m := re.match(r"(.+)_base$", p.name))})
@@ -74,7 +102,7 @@ def cell_tables(root):
             nq_x = node_r / none_q if node_r and none_q else None
             print(f"{b:g} | {fmt(nlat_x, '.3f')} | {fmt(nq / base_q if nq and base_q else None, '.3f')} | {fmt(lat_x, '.3f')} | "
                   f"{fmt(q_x, '.3f')} | {fmt(hit, '.3f')} | {fmt(nq_x, '.3f')}")
-            if b == b0 and ((nlat_x and lat_x and nlat_x >= lat_x) or (nq_x and q_x and nq_x >= q_x)):
+            if b == b0 and decision_check(root, cell, b)["stop"]:
                 flags.append(f"STOP RULE: node cache not behind ReCal at {cell} {b:g}")
         if phis:
             print(f"phi sweep at {b0:g}: phi | composed lat x | replay qps x (vs none at its node count)")
@@ -93,8 +121,14 @@ def cell_tables(root):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("roots", nargs="+")
+    ap.add_argument("--stop-rule", nargs=3, metavar=("CELL", "BUDGET", "OUT"), help="write the decision-budget check of one cell and exit")
+    args = ap.parse_args()
+    if args.stop_rule:
+        cell, b, out = args.stop_rule
+        write_stop_rule(args.roots[0], cell, float(b), out)
+        return 0
     flags = []
-    for root in ap.parse_args().roots:
+    for root in args.roots:
         flags += cell_tables(root)
     print("\n" + ("\n".join(sorted(set(flags))) if flags else "no flags"))
     return 0
