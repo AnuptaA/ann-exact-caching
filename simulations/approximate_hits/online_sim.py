@@ -2307,21 +2307,33 @@ class Sim:
             self.cache.set_p_to_fill()
         if __import__("os").environ.get("CORE_CHECK") and hasattr(self.cache, "check"):
             logger.info(f"CORE_CHECK after updates: {self.cache.check()} cached vectors, {len(self.cache.entries)} entries, p {self.cache.p:.3f}")
-        # 11-26: memory is never over budget while serving: if the updates made the balls overshoot (less sharing between entries),
-        # the least recently used entries leave at once (the next greedy step then re-optimizes), keeping the shell's reserve
         if self.a.method == "ogreedy" and n_ins:
-            mini_share = getattr(self.a, "mini_cache_share", 0.0)
-            ball_cap = self.a.f * self.M * (1 - mini_share)
-            if self.cache.n_cached() > ball_cap:
-                order = sorted(self.cache.entries, key=lambda c: self.cache.last_used.get(c, 0))
-                for c in order:
-                    if self.cache.n_cached() <= ball_cap:
-                        break
-                    self.cache.remove(c)
-                    self.cost["evicted_after_update"] = self.cost.get("evicted_after_update", 0) + 1
-                self.cache.set_p_to_fill()
+            self._trim_after_updates()
         self.cal_stale = True
         return j - sl.start
+
+    def _ball_units(self):
+        """Pool vectors charged to the balls: cached vectors plus, under bytes accounting, every structure but the shell samples."""
+        cache = self.cache
+        extra = cache.overhead_units() if getattr(cache, "acct", None) is not None else 0.0
+        return cache.n_cached() + extra
+
+    def _trim_after_updates(self):
+        """Least recently used entries leave until the balls fit their share f x M again (bytes accounting charges the graphs
+        and entry structures too), then p is re-set to fill and total charged memory is held to M."""
+        cache = self.cache
+        ball_cap = self.a.f * self.M * (1 - getattr(self.a, "mini_cache_share", 0.0))
+        order = sorted(cache.entries, key=lambda c: cache.last_used.get(c, 0))
+        evicted = 0
+        for c in order:
+            if self._ball_units() <= ball_cap and cache.memory() <= self.M:
+                break
+            cache.remove(c)
+            evicted += 1
+            cache.set_p_to_fill()
+        if evicted:
+            self.cost["evicted_after_update"] = self.cost.get("evicted_after_update", 0) + evicted
+            cache.set_p_to_fill()
 
     def _update_probe(self, chunk=8192):
         """11-27: what finding the affected entries costs a real cache. The simulator finds them by looking the changed ids up in each

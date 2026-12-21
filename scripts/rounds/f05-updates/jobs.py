@@ -24,6 +24,7 @@ HOLD = ["reset_on_change=0.001", "alarm_mode=hold"]
 CELLS = {"spacev": ("spacev-aker-0.6", 0.01), "triviaqa": ("triviaqa-ip-0.6", 0.01)}
 BASELINE_ARMS = (("aker", "aker", 0), ("aker_d10", "aker", 10), ("prox", "prox", 0))
 WARMUP = 19996
+OWN_CODES = ["core_shell_code=sq", "f=0.85"]      # the exact backend has no PQ codes: own 4-bit shell codes
 
 
 def _module(rnd):
@@ -62,7 +63,7 @@ def jobs(dataset, cell, budget, threads):
                 name = f"{cell}_upd_{schedule}_{variant}_s{seed}"
                 sets = common.base_sets(cell, budget, common.RUNS / RUN / dataset / name, max_queries(), threads, seed=seed,
                                         labels=False, variant=VARIANT(dataset))
-                out.append((name, ["preset=final"] + sets + ["data_change=shell", f"schedule={schedule}"] + extra))
+                out.append((name, ["preset=final"] + sets + OWN_CODES + ["data_change=shell", f"schedule={schedule}"] + extra))
     return out
 
 
