@@ -16,7 +16,10 @@ run = load_jobs("p13-lance")
 def setup(dataset, monkeypatch, tmp_path, built=True):
     fake_repo(tmp_path, monkeypatch)
     cells = run.cells(dataset)
-    for cell, _ in cells:
+    for cell, budget in cells:
+        tuning = tmp_path / common.tuning_file(cell, budget, run.DEEP.variant(dataset))
+        tuning.parent.mkdir(parents=True, exist_ok=True)
+        tuning.write_text(json.dumps({"stage1": {"ef": 16}}))
         if built:
             f = tmp_path / run.pq_dir(cell) / "ann_pq_compressed.bin"
             f.parent.mkdir(parents=True, exist_ok=True)
@@ -24,15 +27,16 @@ def setup(dataset, monkeypatch, tmp_path, built=True):
     return cells
 
 
-def test_six_cells_three_seeds(monkeypatch, tmp_path):
+def test_six_cells_two_budgets_one_seed(monkeypatch, tmp_path):
     seen = {}
     for dataset in common.CELLS:
         for cell, budget in setup(dataset, monkeypatch, tmp_path):
             for name, sets in run.jobs(dataset, cell, budget, 8):
                 seen[name] = parse(common.run_command(sets))
-    assert len(seen) == 18
-    a = seen["spacev-aker-0.99_R100_lancepq_s1"]
-    assert a.R == 100 and a.max_ball_k == 50 and a.core_shell_code == "pq" and a.f == 0.99 and a.seed == 1
+    assert len(seen) == 12
+    assert sorted(n for n in seen if n.startswith("medrag")) == ["medrag-ip-100k_R100_lancepq_s0", "medrag-ip-100k_b0.003_R100_lancepq_s0"]
+    a = seen["spacev-aker-0.99_b0.1_R100_lancepq_s0"]
+    assert a.budget == 0.1 and a.R == 100 and a.max_ball_k == 50 and a.core_shell_code == "pq" and a.f == 0.99 and a.seed == 0
     assert a.backend_file.endswith("backends/spacev-aker-0.99-lance/lance.npz") and a.core_pq_dir.endswith("backends/spacev-lancepq")
     assert seen["medrag-ip-100k_R100_lancepq_s0"].budget == 0.001 and a.miss_fetch == "auto"
 
@@ -49,7 +53,7 @@ def test_pq_is_built_first_when_missing(monkeypatch, tmp_path):
 
 
 def test_timed_run_and_report_steps(monkeypatch, tmp_path):
-    cell, budget = setup("triviaqa", monkeypatch, tmp_path)[0]
+    cell, budget = setup("triviaqa", monkeypatch, tmp_path)[1]
     with pytest.raises(SystemExit):
         run.post("triviaqa", cell, budget, 8)
     lat = tmp_path / run.lat_file(cell)
@@ -58,9 +62,9 @@ def test_timed_run_and_report_steps(monkeypatch, tmp_path):
     timed, report = run.post("triviaqa", cell, budget, 8)
     a = parse(timed[1])
     assert a.timing_compose.endswith("triviaqa-ip-0.6-lance/backend_s50_lat.npy") and a.seed == 0 and a.core_shell_code == "pq"
-    assert "lance_report.py --cell triviaqa-ip-0.6" in report[1] and report[2].endswith("triviaqa-ip-0.6_report/report.json")
+    assert "lance_report.py --cell triviaqa-ip-0.6" in report[1] and report[2].endswith("triviaqa-ip-0.6_b0.1_report/report.json") and "--tag _b0.1" in report[1]
     files = run.expected("triviaqa", cell, budget)
-    assert f"{cell}_R100_lancepq_timed_s0/ogreedy.json" in files and f"{cell}_report/report.json" in files and len(files) == 10
+    assert f"{cell}_b0.1_R100_lancepq_timed_s0/ogreedy.json" in files and f"{cell}_b0.1_report/report.json" in files and len(files) == 6
 
 
 def test_spacev_latency_file_fallback(monkeypatch, tmp_path):

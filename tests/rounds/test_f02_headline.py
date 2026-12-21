@@ -12,7 +12,7 @@ common = lib.common
 def test_headline_matrix_and_commands(monkeypatch, tmp_path):
     lib.tuned_repo(tmp_path, monkeypatch)
     run = lib.load_jobs("p02-headline")
-    counts = {"spacev": 2 * 2 * 3, "triviaqa": 2 * 2 * 3, "laion": 4 * 3, "medrag": 3 * 3}
+    counts = {"spacev": 2 * (3 + 1), "triviaqa": 2 * (3 + 1), "laion": 3 + 3, "medrag": 3 + 2}
     for dataset, n in counts.items():
         jobs = [j for cell, b in run.cells(dataset) for j in run.jobs(dataset, cell, b, 8)]
         assert len(jobs) == n

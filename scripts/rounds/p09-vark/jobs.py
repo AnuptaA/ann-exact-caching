@@ -1,5 +1,5 @@
 """p09-vark (Phase 3): hit rate and recall of hits at k = 1, 5 and 100 (k = 10 is p02-headline) on SPACEV 0.99 (1%), TriviaQA 0.6
-(1%) and MedRAG (0.1%), final preset, seeds 0, 1 and 2, DiskANN labels. Every k-dependent setting scales with k as in the reference design's v8/v9
+(1%) and MedRAG (0.1%), final preset, seed 0, DiskANN labels. Every k-dependent setting scales with k as in the reference design's v8/v9
 vary-k runs (vary_k_jobs.py, ball-k series): ball menu k x (1, 2, 5, ... 500), admission at 2k, deep list R = max(R at k = 10,
 min(500, 5k)), K'max the largest menu size below R, stage-2 search list at least 2k.
 k = 1 and 5 reuse the k = 10 DiskANN labels (recall@1/5 >= 0.958 there). k = 100 needs its own labels (backends/<cell>-k100) and
@@ -14,7 +14,7 @@ import common
 
 RUN = "p09-vark"
 KS = (1, 5, 100)
-SEEDS = (0, 1, 2)
+SEEDS = (0,)
 MENU = (1, 2, 5, 10, 20, 50, 100, 200, 500)
 CELLS = {
     "spacev": [("spacev-aker-0.99", 0.01)],

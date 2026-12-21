@@ -83,8 +83,8 @@ def load_table(dataset):
 
 
 def baseline_arms(dataset, cell):
-    """{budget: {arm: path}} for the cell's budgets in this call of the round."""
-    bs = F01.budgets(dataset, cell)[:1] if common.DRY else F01.budgets(dataset, cell)
+    """{budget: {arm: path}} for the cell's replay budgets in this call of the round."""
+    bs = F01.replay_budgets(dataset, cell)
     path = manifest_path(dataset)
     table = load_table(dataset)
     out = {}
