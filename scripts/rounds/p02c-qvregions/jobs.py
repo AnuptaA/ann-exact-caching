@@ -1,4 +1,4 @@
-"""p02b-qvregions: QVCache region count against its settings on a SPACEV 0.6 prefix (40,000 requests), the points the logical-bytes
+"""p02c-qvregions: QVCache region count against its settings on a SPACEV 0.6 prefix (40,000 requests), the points the logical-bytes
 rule leaves at that count, and the hit rate and retention there (qv_regions_probe.py). One cell, SPACEV instance only. Needs the
 qvcache-vldb26 image: it runs p04-qvcache's build step first (same marker, so p04 skips it later), so it can run before the
 baseline rounds. Also needs the cell's prep and DiskANN labels."""

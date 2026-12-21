@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Round p02b-qvregions: QVCache's region count against its settings on a stream prefix, the points the logical-bytes rule leaves
+"""Round p02c-qvregions: QVCache's region count against its settings on a stream prefix, the points the logical-bytes rule leaves
 at that count, and the hit rate and retention there. Pass 1 measures the active PCA regions per (dims, buckets) at the cell
 capacity; pass 2 sizes each configuration (optionally with a max_regions cap) at its own count and runs three deviation factors.
 Also runs the vector-only point count (the paper's sizing) for comparison. Writes regions_probe.json and regions_probe.md.

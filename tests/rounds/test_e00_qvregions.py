@@ -11,17 +11,17 @@ sys.path.insert(0, str(ROOT / "simulations" / "approximate_hits"))
 
 
 def load_jobs():
-    spec = importlib.util.spec_from_file_location("e00_jobs", ROOT / "scripts" / "rounds" / "p02b-qvregions" / "jobs.py")
+    spec = importlib.util.spec_from_file_location("e00_jobs", ROOT / "scripts" / "rounds" / "p02c-qvregions" / "jobs.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
 def test_round_builds_qvcache_itself_and_runs_only_on_spacev():
-    d = ROOT / "scripts" / "rounds" / "p02b-qvregions"
+    d = ROOT / "scripts" / "rounds" / "p02c-qvregions"
     assert (d / "BRANCH").read_text().strip() == "recal"
-    assert "run.py p02b-qvregions spacev" in (d / "spacev.sh").read_text()
-    assert "p02b-qvregions" < "p03-aker" < "p04-qvcache"
+    assert "run.py p02c-qvregions spacev" in (d / "spacev.sh").read_text()
+    assert "p02c-qvregions" < "p03-aker" < "p04-qvcache"
     mod = load_jobs()
     assert mod.cells("spacev") and not mod.cells("laion")
     names = [s[0] for s in mod.post("spacev", *mod.cells("spacev")[0], 8)]
