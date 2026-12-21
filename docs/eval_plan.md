@@ -8,8 +8,10 @@
 Living checklist of the experiments the paper needs, their status, and the decisions behind them. Update it when an experiment
 starts, finishes, or a decision changes. Details and history: `docs/approximate_cache_hits_context.md`.
 
+Last updated: 2026-12-02 19:30 UTC (the design is in `simulations/approximate_hits/DESIGN.md`, the current state of
 every experiment in `simulations/approximate_hits/STATUS.md`).
 
+**12-01 / 12-02 (v9; LanceDB replaces S3 Vectors):**
 - **v9 = v8 + the automatic serving search list** (decided 12-01; `v9_jobs.py` reran every v8 run with only that change). v9
   ablations (`analyze_ablations.py --version v9`, table in `DESIGN.md`): mini cache on -0.50, damage budget off +1.09 (v7 runs), no
   admission into free memory -0.18, no shell sample -1.19, entries of 20 vectors -2.79, no recalibration -0.91.
@@ -32,6 +34,7 @@ scaling latency and throughput running).
 
 - **Workloads:** SPACEV Zipf 0.6 and 0.99, TriviaQA Zipf 0.6 and 0.99, MedRAG-Zipf **100K** requests (the 10K version only as a
   comparison: it was reworded by a different LLM, Qwen2.5-7B vs Claude Haiku, and is easier to cache), LAION-Prompts (DiffusionDB
+  prompts over LAION-10M). Dropped: Zipf 0.3, ESCI, NQ.
 - **Cache sizes:** 0.3 / 1 / 3 / 10% of the dataset (MedRAG: 0.01 / 0.03 / 0.1 / 0.3%). k = 10, retention target T = 0.9.
 - **Baselines:** official QVCache (deterministic patched build, `third_party/qvcache-det`), Aker (its adaptive thresholds, with the
   initial threshold exposed, `third_party/aker_init`) and Proximity+ (fixed global threshold, Aker's compile option) reported as
@@ -87,17 +90,20 @@ and scaling; a test of an automatic serving search list):**
   timed cells side by side with the tuned default: hit rate -0.5 to +0.6 points (mean -0.06), recall of hits unchanged, speedup
   ratio geometric mean 1.012 (0.978-1.16; 17 of 20 within 3%; LAION 10% 1.63x -> 1.89x, MedRAG 0.3% 6.94x -> 7.63x, TriviaQA 0.6
   1% 1.35x -> 1.32x). TriviaQA 10% reaches only 0.975-0.981 overlap at 2048 and stays there. Used for every new timed run
+  (T sweep, vary k, scaling: cells without a tuned value).
 - **Parallel cache in the replay (`throughput_replay.py --cache-workers 8`):** validated (SPACEV 0.99 10%: identical QPS with the
   single thread, 1 and 8 workers; LAION 10% ours 100.5 -> 105.4 QPS, DiskANN saturated by misses + audits). E rerun as
   `replay_v8w8_*` with an extra arm `ours_auto` (the automatic-ef2 recordings of the test), then the T-sweep, vary-k and scaling
+  replays, all with 8 cache workers. D2 and P with 8 workers: after these.
 - **Vary k at k = 100:** DiskANN's k = 10 setting gives recall@100 below 0.95 (TriviaQA 0.915), so `k_backend.py` tunes a search
   list for recall@100 >= 0.95 (SPACEV 0.99: L 500, recall 0.959), answers the stream and measures the latency at it
   (`results/backends/<w>-k100`, `timing_v6/<w>-k100`; workloads `<w>@k100`). k = 1 / 5 reuse the k = 10 setting.
 - **Scaling:** `scale_backend.py` builds each SPACEV prefix's DiskANN index (R 64, L 100, PQ 32 x N / 1e9 GB, as at 10M) on /dev/shm,
   tunes and answers there (1M: L 64, recall 0.953), then copies it to the data disk for the latency and the replays
   (`results/backends/spacev-n<N>`, per-stream answers in `backends/spacev-aker-<z>-n<N>`).
+- Pitfall found: never SIGSTOP a DiskANN process (its AIO aborts on resume); the disk guard no longer pauses them.
 
-**11-29 morning (v8 runs; pgvector latency redone; agent, monitoring loop):**
+**11-29 morning (v8 runs; pgvector latency redone):**
 - **v8 figures regenerated** (`results/latest/`: headline, tsweep, varyk (new, `plot_varyk.py`), drift (replays pending), data,
   update_cost). Headline v8 vs v7 (2 seeds each): mean +0.15 points over the 24 cells, range -0.5 to +2.2 (MedRAG 0.3% 93.1 ->
   95.4%); recall of hits 0.913-0.923. T sweep: ours highest at every T in all six cells, recall above T at every point. Vary k
@@ -114,9 +120,11 @@ and scaling; a test of an automatic serving search list):**
   connections) until the container has read 32 GB (twice its memory), then 200 timed requests spread over the stream.
   pg25 (4 GB shared buffers): SPACEV 11.7 / 16.6 ms (Zipf 0.99 / 0.6), vs 15.7 / 19.5 ms at 128 kB. TriviaQA Zipf 0.6 had no pgvector
   answers (the container was restarted for the MedRAG build while they were computed, 11-28 23:48; the monitor hid the failure):
+  recomputed in the host deployment (`pg_answers.py --ladder-from 1000`).
 - **pgvector replays (stage P):** host deployment all 20 cells; aker / pg25 only SPACEV. The disk-bound cells (TriviaQA, LAION,
+  MedRAG in the 16 GB container: seconds per search) cannot be replayed with 20,000 requests.
 
-**11-30 (monitoring loop ends; every planned run done):**
+**11-30 (every planned run done):**
 - **E, DiskANN steady-state throughput** (v8, last 10,000 requests per stream; `results/latest/throughput.png`, `_table.md`): ours
   fastest in 14 of 15 cells (e.g. MedRAG 0.3% 5.76x vs 1.25x, LAION 10% 3.73x vs 1.47x, TriviaQA 0.99 10% 5.29x vs 2.98x, SPACEV 0.99
   10% 2.44x vs 1.96x). The exception, TriviaQA 0.99 1%: QVCache 2.79x vs ours 2.62x (QVCache's hits rise from 52.6% early in the
@@ -128,6 +136,10 @@ and scaling; a test of an automatic serving search list):**
   16 GB container (SPACEV only): ours fastest in 6 / 8 (aker) and 7 / 8 (pg25), ties at Zipf 0.99 1%. Host (data in memory): ours
   fastest in only 10 / 20: wherever it loses, its QPS equals 1,000 / (its mean cache-path ms), i.e. the replay's single cache thread is
   the bottleneck (cache path 0.8 ms per request on SPACEV 10%, 8.9-10.1 ms on LAION / TriviaQA 10%, mostly serving a hit over all
+  cached vectors at ef2 512; pgvector alone does 170-1,190 QPS with 8 connections). Options: model a parallel cache (as
+  many cache workers as backend connections) and / or a cheaper serving search for large caches. Aker's 128 kB shared buffers cannot
+  serve 8 concurrent scans ("no unpinned buffers available"): the replay now retries such statements. MedRAG host was redone: its
+  first no-cache arm ran on a still-warming cache (the 196 GB barely fit), so a second no-cache arm at the end is the one used.
 - **pgvector host MedRAG latency redone in memory:** 8.4 ms (151 ms under memory pressure). Composed host speedups for MedRAG: ours
   1.59-5.41x, Aker / Proximity+ 1.00-1.02x.
 - Paper: design.tex updated locally (no known-change hold; damage budget scaled with the spread of hits' recall), unpushed.
@@ -176,7 +188,7 @@ ablations, scaling) and `run_late_stages.sh` (pgvector latency in three deployme
 then the DiskANN drift and steady-state replays pinned to physical cores 0-15 with CPU jobs elsewhere, then pgvector replays).
 
 **11-28 evening decisions:** the known-change hold is DROPPED (informed data changes: debt technique only; data_v7 `debt`
-variant, 2 seeds, is the default). Audited-hit candidates stay dropped. Noise-scaled debt budget approved for testing
+variant, 2 seeds, is the default). Audited-hit candidates stay dropped. Noise-scaled debt budget to be tested
 (`--debt-auto`, CUSUM stop level from the in-control mean and spread of hit retention; `auto_test/`, 48 untimed runs: vary k,
 data changes, drift, six 1% cells). Serving: covering balls are rare (share of hits whose best ball covers the query, saved
 states: SPACEV 10% 8.6%, TriviaQA 0.6 10% 4.8%, LAION 10% 5.2%; median rho / r 0.97-0.98 in high dimensions), so certified serving
@@ -198,6 +210,9 @@ shared buffers (8 GB, prewarmed): SPACEV 7.96 / 9.64 ms per search (Zipf 0.99 / 
   0.8, 0.870 at 0.85, 0.956 at 0.95). Data changes, seed 1 (hit % / max true damage): SPACEV burst hold + debt 18.3 / 1.5, debt only
   19.0 / 10.2, recalibration only 19.5 / 21.1, frozen 21.4 / 119; TriviaQA burst 27.4 / 1.2, 28.2 / 35.5, 29.1 / 96.7, 34.8 / 824;
   gradual debt only SPACEV 20.3 / 1.7, TriviaQA 30.6 / 2.1. So debt only stays under the budget (60) after a 22% burst in both seeds.
+- **Hold rule (open):** the burst changes 22% of the database in one batch, the gradual stream 0.28% per batch. Any
+  threshold between them (e.g. 1%) gives exactly the existing runs: burst = hold + debt, gradual = debt only. Without the hold (debt
+  only) the largest true damage is 35.5 (TriviaQA burst), at +0.6-0.8 points of hit rate.
 - **Ablations (seed 0, six 1% cells, hit-rate change vs the default):** mini cache -0.2, no debt +1.2 (recall 0.908-0.918), no
   admission into free memory 0.0, no shell sample -1.3 (TriviaQA 0.6 -5.1, LAION -4.0, SPACEV 0.6 +0.8), entries of 20 vectors
   (no larger balls) -2.5, no recalibration -2.3.
@@ -250,6 +265,7 @@ shared buffers (8 GB, prewarmed): SPACEV 7.96 / 9.64 ms per search (Zipf 0.99 / 
 - **Problem found: the known-change hold under gradual updates.** The gradual shell stream changes ~0.28% of the database every batch,
   above the hold's 0.1% threshold, so the hold fires every batch and the cache serves nothing (hold + debt: 0.2-0.3% hits). Debt only:
   21.9 / 4 (SPACEV), 31.0 / 16 (TriviaQA). The hold rule needs a decision (e.g. a larger threshold, or bursts relative to the recent
+  change rate).
 - Costs (CPU seconds, v7 SPACEV / TriviaQA 1%): maintenance (greedy exchange, Python) 4.6 / 14.7 s per 1,000 queries (the oracle
   diagnostic 0.05 s); applying the burst 31.7 / 263 us per event; the real search for affected entries (probe: distances from each
   insert to 4,066 / 2,948 centers, brute force) 83 / 92 us CPU per insert. Aker: 25-94 us per insert, 1-2 us per delete.
@@ -343,7 +359,7 @@ Status: DONE / RUNNING / TODO / LATER.
 8. **Postgres / pgvector latency and throughput** (as in the Aker paper): TODO. Aker's repo has docker scaffolding (PG 16.2 +
    pgvector 0.8.0, Aker-integrated images); QVCache has a pgvector backend. Arms: vanilla pgvector, Aker and Proximity+ (server
    side), ours and QVCache (client side), equal-memory shared_buffers. DiskANN stays the backend of the microbenchmarks.
-9. **Scaling with dataset size** (disk approved): TODO. SPACEV subsets 1M / 3M / 10M (cheap), then a 30-100M point (first N vectors
+9. **Scaling with dataset size**: TODO. SPACEV subsets 1M / 3M / 10M (cheap), then a 30-100M point (first N vectors
    of SPACEV1B). Fixed cache fraction and fixed absolute cache size.
 10. **Vary k** (1, 5, 10, 20, 50, 100): TODO. SPACEV / TriviaQA at 1% and 10%, MedRAG 100K at 0.1%; DiskANN search list per k;
     baselines retuned per k (QVCache initializes thresholds only for k in {1, 5, 10, 100}).
@@ -398,6 +414,29 @@ Status: DONE / RUNNING / TODO / LATER.
     RUNNING round 3: the whole headline with the current core,
     split vs full credit vs age-aware split credit, seeds 0 and 1 (`final_split/`, `final_credfull/`, `final_agesplit/`; slowest
     cells first: TriviaQA 0.6 at 3% takes ~10 h). Both candidates also on the four drift streams (`drift_v5/<w>/<stream>/
+    {credfull,agesplit}[_debt]_s0`, queued after the debt runs).
+    First round-3 results (08:40, seed 0, hit % / last-quarter hit %; `sweep_table.py`): age-aware split credit is the best variant
+    in every finished cell and fixes the collapse: TriviaQA 0.6 0.3% 9.1 -> 16.8, 1% 15 -> 27.3, 3% 22.0 -> 38.3 (baselines
+    27-28%), 10% unchanged (57); MedRAG 0.01% 32-34 -> 40.9, 0.03% 52.8 -> 58.4, 0.1% 78.4 -> 80.1; LAION 0.3% 20.7 -> 26.7;
+    TriviaQA 0.99 3% 70.7 -> 73.5; all with retention >= 0.9. Full credit is close but below it everywhere. The fixed runs are
+    also 4-8x faster (TriviaQA 0.6 3%: ~1.3 h instead of ~10 h: the collapse made every batch's maintenance slow).
+    Queued 11-27 08:50 so they are ready if adopted (separate folders, nothing overwritten; `v6_jobs.py`): timed headline
+    cells (`final_agesplit/<w>/b<b>/timed`), drift timed seed 0 + untimed seed 1 without / with the debt technique
+    (`drift_v6_timed`, `drift_v6`), oracle (`drift_v6/<w>/oracle`), steady-state debt cost (`final_check_agesplit[_debt]`), shell
+    burst data runs (`data_v6`).
+    v6 results so far (seed 0): drift, hit % / true damage, current default -> age-aware, without / with the debt technique:
+    TriviaQA shift 23.0/10 -> 33.2/15, with debt 32.0/4; LAION 35.2/108 -> 40.9/186, with debt 38.8/24; MedRAG 79.1/26 -> 82.8/22,
+    with debt 81.0/8; SPACEV 16.4/4 -> 18.4/7, with debt 18.0/9. Steady state (six final_check cells), split / age / age + debt:
+    MedRAG 0.1% 78.5 / 80.1 / 78.3; LAION 1% 38.9 / 43.4 / 40.5; SPACEV 0.6 1% 18.6 / 20.1 / 19.7, 10% 46.6 / 46.6 / 45.2;
+    SPACEV 0.99 1% 56.0 / 56.4 / 55.4; TriviaQA 0.99 1% 64.6 / 66.9 / 65.6. So age-aware credit + the debt technique beats the
+    current default's hit rate in most cells and adds the damage bound. Also queued: headline with age-aware credit + debt
+    (`final_agesplit_debt`, seeds 0 / 1) and its timed runs (`final_agesplit/<w>/b<b>/timed_debt`).
+    11:00: seed 1 of age-aware credit repeats seed 0 within 1 point in every finished cell (e.g. TriviaQA 0.6 1% 27.3 / 26.5, 3%
+    38.3 / 38.1, MedRAG 0.01% 40.9 / 40.1, LAION 0.3% 26.7 / 26.1). With the debt technique added (seed 0, 10 cells so far) the
+    headline costs 0-1.8 points, except MedRAG 0.3% (96.7 -> 93.5): one needless stop at query 92K (the measured debt crossed the
+    stop line inside a batch while the true damage never exceeded 11), after which calibration restarts on few labels and serves
+    less for the rest of the run (last quarter 89.9 vs 96.3). Served hits' retention there: mean 0.917, sd 0.161, 4.8% of hits at
+    0.5 or below.
 
 LATER: why LRU beats ours at TriviaQA 0.6 10% (memory full, entries 2.3x LRU's); audited hits in the score; a longer final phase in
 the multishift stream; concurrent lookups (the replay has one cache thread).
