@@ -16,11 +16,13 @@ STATUS_RULES = [
     (r"^r\d\d", "legacy"),
     (r"^(d\d\d|c\d\d)", "dry"),
     (r"^(m\d\d|e\d\d|v\d\d)", "experiment"),
-    (r"^f\d\d", "final"),
+    (r"^p\d\d", "final"),
 ]
 PHASES = {
-    "f01": "latency", "f02": "headline", "f03": "k and threshold sweeps", "f04": "ablations", "f05": "drift and updates",
-    "f06": "lance", "f07": "baselines", "f08": "scaling",
+    "p01": "latency", "p02": "headline", "p03": "baselines", "p04": "baselines", "p05": "baselines", "p06": "latency",
+    "p07": "k and threshold sweeps", "p08": "k and threshold sweeps", "p09": "k and threshold sweeps", "p10": "ablations",
+    "p11": "drift and updates", "p12": "drift and updates", "p13": "lance", "p16": "scaling", "p17": "scaling",
+    "p18": "scaling", "p19": "scaling",
 }
 
 

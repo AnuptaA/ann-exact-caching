@@ -1,4 +1,4 @@
-"""Logical bytes of Aker's cache (round f07-aker sizing rule, local plan items 18-19).
+"""Logical bytes of Aker's cache (round p03-aker sizing rule, local plan items 18-19).
 
 Per pooled object: pool slot, pool map node, vector at native precision. Per physical cache entry: entry struct, neighbor
 pointers, lookup node, query slot and vector, and its filter share. Per alias (virtual entry): the entry created by every

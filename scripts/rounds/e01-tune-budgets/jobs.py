@@ -1,6 +1,6 @@
 """e01-tune-budgets (not published until the plan says so): the tuned search list core_ef1 at every budget of the plan.
 
-r01a-tune tuned the decision budget of each cell. f01-latency and f02-headline need core_ef1 at every budget they run, so this
+r01a-tune tuned the decision budget of each cell. p01-latency and p02-headline need core_ef1 at every budget they run, so this
 round adds the missing tuning_core/<cell>/b<budget>_<variant>.json for the final accounting variant (the one r04-deeplist names):
 the cold-start state under bytes accounting at that budget, then tune_core.py on it. Existing files are kept, never recomputed.
 Budgets: spacev and triviaqa 1%, 10%; laion 0.3, 1, 3, 10%; medrag 0.03, 0.1, 0.3%."""
