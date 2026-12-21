@@ -34,7 +34,7 @@ def test_probe_sizes_each_configuration_at_its_own_count(tmp_path, monkeypatch):
 
     cell_dir = tmp_path / "w" / "b0.01"
     (cell_dir / "runs").mkdir(parents=True)
-    cell = dict(budget_bytes=10_000_000, native_coord_bytes=1, dim=100, budget_frac=0.01, n_db=10_000_000, budget=3000)
+    cell = dict(budget_bytes=50_000_000, native_coord_bytes=1, dim=100, budget_frac=0.01, n_db=10_000_000, budget=3000)
     (cell_dir / "cell.json").write_text(json.dumps(cell))
     monkeypatch.setattr(probe, "RES", tmp_path)
     monkeypatch.setattr(sys, "argv", ["probe", "w:0.01", "--workers", "1"])
@@ -55,5 +55,5 @@ def test_probe_sizes_each_configuration_at_its_own_count(tmp_path, monkeypatch):
     assert by[(16, 5000, None)]["regions"] == 5000
     assert by[(16, 5000, None)]["capacity"] > by[(16, 0, None)]["capacity"]
     assert by[(16, 0, "vector-only")]["capacity"] == 100000
-    assert by[(16, 0, None)]["capacity"] == qv_bytes.capacity(10_000_000, 100, 1, 16, 28000)
+    assert by[(16, 0, None)]["capacity"] == qv_bytes.capacity(50_000_000, 100, 1, 16, 28000)
     assert (cell_dir / "regions_probe.md").exists()

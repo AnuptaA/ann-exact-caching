@@ -61,7 +61,8 @@ def pipeline(dataset, cell, budget, k):
     grid = json.dumps(bs.qv_grid()[:2] if common.DRY else bs.qv_grid())
     w = workers(dataset)
     return [
-        (f"{key}_cell", f"{SETTINGS} qv-cell {cell} {budget:g} {k}", str(d / "cell.json"), []),
+        (f"{key}_cell", f"{SETTINGS} qv-cell {cell} {budget:g} {k} && touch {bs.qv_cell_marker(cell, budget, k)}",
+         bs.qv_cell_marker(cell, budget, k), []),
         (f"{key}_tune", f"{tune_env} QV_GRID_JSON='{grid}' {SIM}/qv_det_tune.py {c} --workers {w} --max-queries {bs.qv_prefix()}",
          str(d / "runs" / "TUNED"), []),
         (f"{key}_refine", f"{tune_env} {SIM}/qv_det_refine.py {c} --workers {w} --target {bs.T0 - bs.QV_TOL:g}",

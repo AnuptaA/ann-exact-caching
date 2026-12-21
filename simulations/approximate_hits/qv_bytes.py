@@ -21,7 +21,22 @@ def fixed_bytes(d: int, dims: int, regions: int = QV_REGIONS_ALLOWANCE) -> int:
     return (dims * d + d + 2 * dims) * QV_STATE_COORD_BYTES + region_bytes(dims, regions)
 
 
-def capacity(budget_bytes: float, d: int, coord: int, dims: int, regions: int = QV_REGIONS_ALLOWANCE) -> int:
-    """Cached points whose vectors, graphs, PCA state and region records fit budget_bytes; a multiple of the mini-index count."""
-    points = int((budget_bytes - fixed_bytes(d, dims, regions)) // point_bytes(d, coord))
-    return max(QV_N_MINI, points // QV_N_MINI * QV_N_MINI)
+class InfeasibleBudget(ValueError):
+    """The fixed bytes (PCA state, region records) leave no room for QV_N_MINI cached points."""
+
+    def __init__(self, cell: str, budget_bytes: float, fixed: int, dims: int, regions: int):
+        self.cell, self.budget_bytes, self.fixed, self.dims, self.regions = cell, budget_bytes, fixed, dims, regions
+        super().__init__(
+            f"QVCache infeasible for {cell or 'cell'}: fixed {fixed} B (dims {dims}, regions {regions}) "
+            f"leaves no room for {QV_N_MINI} points in budget {int(budget_bytes)} B"
+        )
+
+
+def capacity(budget_bytes: float, d: int, coord: int, dims: int, regions: int = QV_REGIONS_ALLOWANCE, cell: str = "") -> int:
+    """Cached points whose vectors, graphs, PCA state and region records fit budget_bytes; a multiple of the mini-index count.
+    Raises InfeasibleBudget when fewer than QV_N_MINI points fit."""
+    fixed = fixed_bytes(d, dims, regions)
+    points = int((budget_bytes - fixed) // point_bytes(d, coord))
+    if points < QV_N_MINI:
+        raise InfeasibleBudget(cell, budget_bytes, fixed, dims, regions)
+    return points // QV_N_MINI * QV_N_MINI

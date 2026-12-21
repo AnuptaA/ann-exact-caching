@@ -85,7 +85,8 @@ def qv_steps(dataset, cell, budget):
     names = [f"mem_r{dims}x{buckets}" for dims, buckets in ((16, 8), (32, 16))]
     keep = [str(d / "runs" / f"{n}{tail}.json") for n in names for tail in ("", "_mem")]
     run = f"{bs.qv_env(10, bs.QV_TUNE_CPUSET)} {SIM}/qv_mem.py {cell}:{budget:g} --max-queries {queries}"
-    return [(f"{cell}_qvcell", f"{SETTINGS} qv-cell {cell} {budget:g} 10", str(d / "cell.json"), []),
+    return [(f"{cell}_qvcell", f"{SETTINGS} qv-cell {cell} {budget:g} 10 && touch {bs.qv_cell_marker(cell, budget, 10)}",
+             bs.qv_cell_marker(cell, budget, 10), []),
             (f"{cell}_qvcache", run, str(d / "runs" / f"{names[-1]}.json"), keep)]
 
 

@@ -1278,6 +1278,7 @@ def main():
            # the simulator's (and the guarantee's) retention: share of DiskANN's answer cached
            "retention_sim_hits": float(np.nanmean(ret_sim[hits])) if has_sim and hits.any() else None,
            "cache_memory_bytes": int(mem0),
+           "aker_final_status": m.ak.status() if hasattr(m, "ak") and hasattr(m.ak, "status") else None,
            "background_rebuild_s": float(getattr(m, "rebuild_s", 0.0)),
            "background_maintenance_s_timed": float(maint),
            # audits (doc 9af): not in any request's latency; their own cost, over the timed requests

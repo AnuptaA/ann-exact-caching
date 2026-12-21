@@ -66,7 +66,7 @@ def main():
                 continue
             seen.add(charged)
             configs.append(dict(dims=g[0], buckets=g[1], cap=cap, regions=charged,
-                                capacity=qv_bytes.capacity(budget_bytes, d, coord, g[0], charged)))
+                                capacity=qv_bytes.capacity(budget_bytes, d, coord, g[0], charged, cell=a.cell)))
         configs.append(dict(dims=g[0], buckets=g[1], cap=0, regions=counts[g], capacity=int(cell["budget_frac"] * cell["n_db"]) // 4 * 4, rule="vector-only"))
     jobs = []
     for c in configs:

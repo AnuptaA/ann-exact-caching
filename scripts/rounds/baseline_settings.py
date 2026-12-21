@@ -21,13 +21,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+import baseline_stamp
 import common
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "simulations" / "approximate_hits" / "aker_real"))
 import aker_series  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "simulations" / "approximate_hits"))
+import aker_bytes  # noqa: E402
 import qv_bytes  # noqa: E402
+from aker_bytes import (AKER_ENTRY_BYTES, AKER_FILTER_IDMAP_BYTES, AKER_FILTER_M, AKER_MAP_NODE_BYTES,  # noqa: E402,F401
+                        AKER_NEIGHBOR_PTR_BYTES, AKER_SLOT_BYTES, faiss_hnsw_bytes)
 from qv_bytes import (QV_REGION_BASE_BYTES, QV_REGIONS_ALLOWANCE, QV_N_MINI, QV_ROW_HEADER_BYTES,  # noqa: E402,F401
                       QV_STATE_COORD_BYTES, QV_TAG_MAP_BYTES)
 
@@ -53,10 +57,9 @@ QV_PCA_RATES = [100, 1]                     # PCA sample checks at the final set
 #   pooled object: VectorSlot 56 (vptr, header 16, data ptr, 2 aux, state, distance) + pool map node 32 + coord d vector
 #   entry: ANNSCacheEntry 80 + neighbors_list 8 k + lookup-table node 32 + query VectorSlot 56 + coord d query vector
 #          + filter: coord d vector, faiss HNSW (levels 4, offsets 8, links 4 (2 M + M / (M - 1))), IDMap id 8, reg_map node 32
-AKER_SLOT_BYTES, AKER_MAP_NODE_BYTES, AKER_ENTRY_BYTES, AKER_NEIGHBOR_PTR_BYTES = 56, 32, 80, 8
-AKER_FILTER_M, AKER_FILTER_IDMAP_BYTES = 4, 8
-# pooled objects per entry in the pool at capacity: m01 saw 8.65 (SPACEV 0.6) and 5.28 (LAION); 5 never under-charges those cells
-AKER_OBJECTS_PER_ENTRY = 5.0
+#   alias (virtual entry, one per approximate hit, Aker build only): ANNSCacheEntry 80 + query VectorSlot 56 + coord d query vector
+#          + lookup-table node 32; no neighbor list, pool slot or filter entry
+# Entries and aliases per pooled object are measured per cell, budget and K on the tuning prefix (aker_calibrate.py).
 # QVCache (the python binding is float only, charged at native precision; create_memory_index passes aligned_dim as the graph
 # degree R, not the R argument):
 #   per point: coord d vector, 4 a graph row (a = d rounded up to 8, max degree a) + 24 row header, tag maps 12
@@ -146,8 +149,77 @@ def qv_env(k=10, cpuset=None):
     return env + (f" QV_CPUSET={cpuset}" if cpuset else "")
 
 
+INFEASIBLE_FILE = "infeasible.json"
+
+
+def qv_infeasible(cell, budget, k=10):
+    """The infeasible record of a QVCache cell (fixed bytes exceed the budget), None when the cell is feasible; plots mark it hollow."""
+    f = qv_cell_dir(cell, budget, k) / INFEASIBLE_FILE
+    return json.loads(f.read_text()) if f.exists() else None
+
+
+def write_infeasible(out, cell, budget, k, err):
+    (Path(out) / INFEASIBLE_FILE).write_text(json.dumps(
+        dict(cell=cell, budget_frac=budget, k=k, budget_bytes=int(err.budget_bytes), fixed_bytes=err.fixed, dims=err.dims,
+             regions=err.regions, reason=str(err)), indent=1))
+
+
 def qv_cell_dir(cell, budget, k=10):
     return Path(common.RES) / qv_res(k) / cell / f"b{budget:g}"
+
+
+def model_digest():
+    """Digest of the byte-model constants, so a changed model never reuses a pool size or a tuning."""
+    consts = {n: getattr(aker_bytes, n) for n in dir(aker_bytes) if n.startswith("AKER_")}
+    consts.update({n: getattr(qv_bytes, n) for n in dir(qv_bytes) if n.startswith("QV_")})
+    return baseline_stamp.digest(consts)
+
+
+def aker_stamp(cell, budget, k=10):
+    """What an Aker tuning folder must have been made with to be reused (the T sweep shares it)."""
+    dry = common.DRY
+    return dict(kind="aker", cell=cell, budget=budget, k=k, labels=LABELS, dry=dry,
+                prefix=AKER_PREFIX_DRY if dry else AKER_PREFIX, max_requests=common.DRY_QUERIES if dry else None,
+                prox=DRY_AKER["prox"] if dry else PROX_GRID, init=DRY_AKER["init"] if dry else INIT_GRID,
+                alpha_t=DRY_AKER["alpha_t"] if dry else ALPHA_T, model=model_digest())
+
+
+def qv_stamp(cell, budget, k=10):
+    dry = common.DRY
+    return dict(kind="qvcache", cell=cell, budget=budget, k=k, labels=LABELS, dry=dry, max_queries=common.DRY_QUERIES if dry else None,
+                prefix=qv_prefix(), regions=QV_REGIONS, grid=baseline_stamp.digest(qv_grid()), model=model_digest())
+
+
+def aker_tune_marker(cell, budget, T=T0, k=10):
+    """Done marker of an Aker tuning: its name carries the stamp digest, so a marker of another round, grid or budget never matches."""
+    return f"{calib_dir(cell, budget, k)}/TUNED_T{T:g}_{baseline_stamp.digest(aker_stamp(cell, budget, k))}"
+
+
+def qv_cell_marker(cell, budget, k=10):
+    return f"{qv_cell_dir(cell, budget, k)}/CELL_{baseline_stamp.digest(qv_stamp(cell, budget, k))}"
+
+
+def aker_build_marker():
+    """Done marker of the Aker build: named by the digest of the sources it builds."""
+    real = common.REPO / "simulations" / "approximate_hits" / "aker_real"
+    files = [real / n for n in ("patch_filter_ef.py", "build.sh", "build_init.sh", "aker_shim.cc")]
+    files.append(Path(__file__).parent / "baseline_build_aker.sh")
+    dig = baseline_stamp.digest([f.read_text() if f.exists() else "" for f in files])
+    return f"simulations/approximate_hits/aker_real/aker_filter_ef.{dig}.built"
+
+
+def quarantine_tuned(kind, cell, budget, k):
+    """Renames the tuned-setting files of this cell, budget and K aside (their tuning folder was stale)."""
+    folder = common.REPO / tuned_path(kind, cell, budget, T0, k).parent
+    for f in sorted(folder.glob(f"{kind}_{cell}_b{budget:g}_T*_k{k}.json")):
+        f.rename(f.with_name(f.name + ".stale"))
+
+
+def ensure_aker_dir(cell, budget, k=10):
+    kept = baseline_stamp.ensure_dir(common.REPO / calib_dir(cell, budget, k), aker_stamp(cell, budget, k))
+    if not kept:
+        quarantine_tuned("aker", cell, budget, k)
+    return kept
 
 
 def merge_tuned(cell, budget, **parts):
@@ -188,7 +260,8 @@ def aker_tune_cmd(cell, budget, T=T0, k=10):
     if dry:
         env += f"AKER_MAX_REQUESTS={common.DRY_QUERIES} "
     pool = f"{aker_tune_dir(k)}/{cell}/trace_b{budget:g}/POOL_FRAC"
-    cmd = (f"export AKER_POOL_FRAC=$({common.PY} scripts/rounds/baseline_settings.py pool-frac {cell} {budget:g} {k}) && "
+    cmd = (f"{common.PY} scripts/rounds/baseline_settings.py stamp-aker {cell} {budget:g} {k} && "
+           f"export AKER_POOL_FRAC=$({common.PY} scripts/rounds/baseline_settings.py pool-frac {cell} {budget:g} {k}) && "
            f"test -n \"$AKER_POOL_FRAC\" && mkdir -p $(dirname {pool}) && echo $AKER_POOL_FRAC > {pool} && "
            f"{env}{common.PY} simulations/approximate_hits/aker_real/aker_tune.py {cell}:{budget:g} --workers {TUNE_WORKERS.get(fam, 8)} "
            f"--no-pin --target {T - AKER_TOL:g} --rounds {rounds} --k {k} --prox-grid {' '.join(map(str, prox))} "
@@ -213,29 +286,32 @@ def cell_geometry(cell):
     return n_db, d, 1 if cell.startswith("spacev") else 4
 
 
-def faiss_hnsw_bytes(m):
-    """Bytes per element of a faiss HNSW graph without the vector: levels, offsets, level-0 links (2 m) and the upper levels
-    (a node reaches level l with probability m^-l, m links each)."""
-    return 4 + 8 + 4 * (2 * m + m / (m - 1))
-
-
 def aker_object_bytes(d, coord):
     """One pooled neighbor: slot, pool map node and the vector at native precision."""
-    return AKER_SLOT_BYTES + AKER_MAP_NODE_BYTES + coord * d
+    return aker_bytes.object_bytes(d, coord)
 
 
 def aker_entry_bytes(d, coord, k=10):
     """One cache entry: entry struct, neighbor pointer list, lookup node, query slot and vector, and its share of the filter."""
-    filt = coord * d + faiss_hnsw_bytes(AKER_FILTER_M) + AKER_FILTER_IDMAP_BYTES + AKER_MAP_NODE_BYTES
-    return (AKER_ENTRY_BYTES + AKER_NEIGHBOR_PTR_BYTES * k + AKER_MAP_NODE_BYTES + AKER_SLOT_BYTES
-            + coord * d + filt)
+    return aker_bytes.entry_bytes(d, coord, k)
 
 
-def aker_pool_slots(budget, n_db, d, coord, k=10):
-    """Pool slots of Aker (and Proximity+) whose full cache, entries and filter included, costs M (coord: bytes of the native
-    coordinate that M is made of)."""
-    per_slot = aker_object_bytes(d, coord) + aker_entry_bytes(d, coord, k) / AKER_OBJECTS_PER_ENTRY
-    return max(1, int(budget * n_db * d * coord / per_slot))
+def aker_alias_bytes(d, coord):
+    """One alias: the entry an approximate hit creates and links to its root (Aker build only)."""
+    return aker_bytes.alias_bytes(d, coord)
+
+
+def aker_pool_slots(budget, n_db, d, coord, k, ratios, aker=True):
+    """Pool slots whose full cache, entries, aliases and filter included, costs M (coord: bytes of the native coordinate that
+    M is made of). ratios: measured entries and aliases per pooled object (aker_bytes.ratios_of)."""
+    return aker_bytes.pool_slots(budget * n_db * d * coord, d, coord, k, ratios, aker)
+
+
+def aker_bytes_check(status_text, d, coord, k, budget_bytes, aker=True, tol=0.05):
+    """Logical bytes of a finished run's cache against M: charged bytes, ratio and whether they are within tol above M."""
+    charged = aker_bytes.bytes_of(aker_bytes.parse_status(status_text), d, coord, k, aker)
+    return dict(charged_bytes=int(charged), budget_bytes=int(budget_bytes), ratio=charged / budget_bytes, tol=tol,
+                within=charged <= budget_bytes * (1 + tol))
 
 
 def qv_point_bytes(d, coord):
@@ -250,11 +326,11 @@ def qv_fixed_bytes(d, dims, regions=QV_REGIONS_ALLOWANCE):
     return qv_bytes.fixed_bytes(d, dims, regions)
 
 
-def qv_points(budget, n_db, d, coord, regions=QV_REGIONS_ALLOWANCE):
+def qv_points(budget, n_db, d, coord, regions=QV_REGIONS_ALLOWANCE, cell=""):
     """Cell capacity for the prefix stage and the audit tables: QV_REGIONS_ALLOWANCE region records at the grid's largest PCA
     dimension. The final stage re-sizes each configuration at its own measured region count (qv_det_final.py)."""
     dims = max(x[0] for x in QV_REGIONS)
-    return qv_bytes.capacity(budget * n_db * d * coord, d, coord, dims, regions)
+    return qv_bytes.capacity(budget * n_db * d * coord, d, coord, dims, regions, cell=cell)
 
 
 def aker_pool_slots_old(budget, n_db, d, coord, k=10):
@@ -284,10 +360,43 @@ def qv_points_vec(budget, n_db, d, coord):
     return max(QV_N_MINI, int(budget * n_db) // QV_N_MINI * QV_N_MINI)
 
 
+NOMINAL_RATIOS = dict(entries_per_object=0.2, aliases_per_object=0.0)   # pool of the calibration run only
+
+
+def calib_dir(cell, budget, k=10):
+    return aker_tune_dir(k) / cell / f"trace_b{budget:g}"
+
+
+def calib_stamp(cell, budget, k, n_db):
+    prefix = common.DRY_QUERIES if common.DRY else AKER_PREFIX
+    return dict(cell=cell, budget=budget, k=k, n_db=n_db, prefix=prefix, labels=LABELS, model=model_digest())
+
+
+def calibrated_ratios(cell, budget, k=10):
+    """Entries and aliases per pooled object of the cell at this K: the stored calibration when its stamp matches, else a new
+    prefix run at a nominal pool."""
+    import aker_calibrate
+    ensure_aker_dir(cell, budget, k)
+    n_db, d, coord = cell_geometry(cell)
+    out = common.REPO / calib_dir(cell, budget, k)
+    stamp = calib_stamp(cell, budget, k, n_db)
+    found = aker_calibrate.load(out, stamp)
+    if found is not None:
+        return found
+    nominal = aker_pool_slots(budget, n_db, d, coord, k, NOMINAL_RATIOS) / n_db
+    prefix = stamp["prefix"]
+    cmd = aker_calibrate.eval_cmd(common.PY, common.REPO, f"simulations/approximate_hits/results/online/{cell}", budget, k,
+                                  out / "calib_run.json", nominal, prefix, backend_file(cell) if LABELS == "diskann" else None)
+    return aker_calibrate.calibrate(stamp, out, cmd, aker_calibrate.eval_env(os.environ.get("TP", TP), common.REPO), common.REPO)
+
+
 def pool_frac(cell, budget, k=10, old=False, vec=False):
     n_db, d, coord = cell_geometry(cell)
-    slots = aker_pool_slots_vec if vec else aker_pool_slots_old if old else aker_pool_slots
-    return slots(budget, n_db, d, coord, k) / n_db
+    if vec:
+        return aker_pool_slots_vec(budget, n_db, d, coord, k) / n_db
+    if old:
+        return aker_pool_slots_old(budget, n_db, d, coord, k) / n_db
+    return aker_pool_slots(budget, n_db, d, coord, k, calibrated_ratios(cell, budget, k)) / n_db
 
 
 def select_aker(cell, budget, T=T0, k=10):
@@ -309,7 +418,7 @@ def select_aker(cell, budget, T=T0, k=10):
     if frac is None and not common.DRY:
         raise SystemExit(f"{pool_file} missing: the tuning did not record its pool size")
     out = dict(cell=cell, budget=budget, T=T, k=k, labels=LABELS, tol=AKER_TOL, pool_frac=frac,
-               runs={m: len(c) for m, c in cand.items()})
+               stamp=baseline_stamp.digest(aker_stamp(cell, budget, k)), runs={m: len(c) for m, c in cand.items()})
     for mode, cs in cand.items():
         ok = [c for c in cs if c["ret"] >= T - AKER_TOL]
         if cs:
@@ -330,6 +439,8 @@ def select_aker(cell, budget, T=T0, k=10):
 def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False, vector_only=False):
     """One timed run of Aker or Proximity+ at the tuned setting: the cache path timed, misses charged DiskANN's measured latency."""
     data = json.loads((common.REPO / tuned_path("aker", cell, budget, T, k)).read_text())
+    if data.get("stamp") != baseline_stamp.digest(aker_stamp(cell, budget, k)):
+        raise SystemExit(f"{tuned_path('aker', cell, budget, T, k)} is not stamped for this grid and budget: rerun its tuning")
     tuned = data[mode]
     sets = ["preset=final"] + common.base_sets(cell, budget, out, None, 1, seed=0)
     lat = f"{common.RES}/timing_v6/{cell}/backend_s50_lat.npy"
@@ -358,7 +469,25 @@ def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False, 
     cmd = common.run_command(sets).replace("PYTHONPATH=. ", f"PYTHONPATH=. {env} ", 1)
     Path(out).mkdir(parents=True, exist_ok=True)
     print(cmd, flush=True)
-    return subprocess.run(cmd, shell=True, cwd=common.REPO).returncode
+    rc = subprocess.run(cmd, shell=True, cwd=common.REPO).returncode
+    if rc == 0 and not (old_budget or vector_only) and (Path(out) / "aker.json").exists():
+        write_bytes_check(cell, budget, k, mode, Path(out))
+    return rc
+
+
+def write_bytes_check(cell, budget, k, mode, out):
+    """bytes_check.json next to aker.json: the logical bytes of the cache at the end of the stream against M. The pool was sized
+    from prefix ratios, so a cache above M by more than the tolerance is flagged, not silently trusted."""
+    run = json.loads((out / "aker.json").read_text())
+    status = run.get("aker_final_status")
+    n_db, d, coord = cell_geometry(cell)
+    if status is None:
+        check = dict(error="no final status in aker.json")
+    else:
+        check = aker_bytes_check(status, d, coord, k, budget * n_db * d * coord, aker=mode == "aker")
+    (out / "bytes_check.json").write_text(json.dumps(dict(cell=cell, budget=budget, k=k, mode=mode, **check), indent=1))
+    if not check.get("within", False):
+        print(f"WARNING bytes check {cell} b{budget:g} k{k} {mode}: {check}", flush=True)
 
 
 def qv_cell(cell, budget, k=10, out=None):
@@ -374,7 +503,8 @@ def qv_cell(cell, budget, k=10, out=None):
     p = AKER / WORKLOADS[meta["trace"]]["base"]
     db = p.with_name(p.stem + "-f32.npy")
     out = out or qv_cell_dir(cell, budget, k)
-    out.mkdir(parents=True, exist_ok=True)
+    if not baseline_stamp.ensure_dir(out, qv_stamp(cell, budget, k)):
+        quarantine_tuned("qvcache", cell, budget, k)
     if LABELS == "diskann":
         np.save(out / "top.npy", np.load(backend_file(cell))["answer_0.95"])
         top = out / "top.npy"
@@ -389,7 +519,13 @@ def qv_cell(cell, budget, k=10, out=None):
     n_db = int(meta.get("n_db_prefix") or np.load(db, mmap_mode="r").shape[0])
     d_dim = int(np.load(prep / "q.npy", mmap_mode="r").shape[1])
     coord = 1 if cell.startswith("spacev") else 4
-    capacity = qv_points(budget, n_db, d_dim, coord)
+    infeasible = out / INFEASIBLE_FILE
+    infeasible.unlink(missing_ok=True)
+    try:
+        capacity = qv_points(budget, n_db, d_dim, coord, cell=f"{cell}:b{budget:g}")
+    except qv_bytes.InfeasibleBudget as e:
+        write_infeasible(out, cell, budget, k, e)
+        raise SystemExit(str(e))
     rel = lambda path: f"/ann/{os.path.relpath(path, common.REPO)}" if Path(path).is_absolute() else f"/ann/{path}"
     cell_json = dict(workload=cell, budget_frac=budget, db=rel(db), q=rel(prep / "q.npy"), top=rel(top), stream="/out/stream.npy",
                      warmup=min(20000, len(stream) // 5), budget=capacity, k=k, n_db=n_db,
@@ -461,6 +597,8 @@ def main(argv):
         return timed_aker(a[0], a[1], float(a[2]), float(a[3]), int(a[4]), a[5], "trace", old_budget=True)
     elif cmd == "timed-aker-vec":
         return timed_aker(a[0], a[1], float(a[2]), float(a[3]), int(a[4]), a[5], "trace", vector_only=True)
+    elif cmd == "stamp-aker":
+        print("kept" if ensure_aker_dir(a[0], float(a[1]), int(a[2])) else "fresh")
     elif cmd == "pool-frac":
         print(f"{pool_frac(a[0], float(a[1]), int(a[2])):.8f}")
     elif cmd == "qv-cell-old":
