@@ -179,16 +179,22 @@ def model_digest():
 def aker_stamp(cell, budget, k=10):
     """What an Aker tuning folder must have been made with to be reused (the T sweep shares it)."""
     dry = common.DRY
-    return dict(kind="aker", cell=cell, budget=budget, k=k, labels=LABELS, dry=dry,
+    stamp = dict(kind="aker", cell=cell, budget=budget, k=k, labels=LABELS, dry=dry,
                 prefix=AKER_PREFIX_DRY if dry else AKER_PREFIX, max_requests=common.DRY_QUERIES if dry else None,
                 prox=DRY_AKER["prox"] if dry else PROX_GRID, init=DRY_AKER["init"] if dry else INIT_GRID,
                 alpha_t=DRY_AKER["alpha_t"] if dry else ALPHA_T, model=model_digest())
+    if k == 100:
+        stamp["backend"] = "k100"
+    return stamp
 
 
 def qv_stamp(cell, budget, k=10):
     dry = common.DRY
-    return dict(kind="qvcache", cell=cell, budget=budget, k=k, labels=LABELS, dry=dry, max_queries=common.DRY_QUERIES if dry else None,
+    stamp = dict(kind="qvcache", cell=cell, budget=budget, k=k, labels=LABELS, dry=dry, max_queries=common.DRY_QUERIES if dry else None,
                 prefix=qv_prefix(), regions=QV_REGIONS, grid=baseline_stamp.digest(qv_grid()), model=model_digest())
+    if k == 100:
+        stamp["backend"] = "k100"
+    return stamp
 
 
 def aker_tune_marker(cell, budget, T=T0, k=10):
@@ -242,8 +248,9 @@ def merge_tuned(cell, budget, **parts):
     tmp.replace(path)
 
 
-def backend_file(cell):
-    return f"{common.RES}/backends/{cell}/diskann.npz"
+def backend_file(cell, k=10):
+    """DiskANN answers used as labels. k = 100 reads the deep k = 100 file (k = 1 and 5 reuse the k = 10 one, as p09-vark)."""
+    return f"{common.RES}/backends/{cell}{'-k100' if k == 100 else ''}/diskann.npz"
 
 
 def qv_grid():
@@ -275,7 +282,7 @@ def aker_tune_cmd(cell, budget, T=T0, k=10):
            f"--no-pin --target {T - AKER_TOL:g} --rounds {rounds} --k {k} --prox-grid {' '.join(map(str, prox))} "
            f"--init-grid {' '.join(map(str, init))} --alpha-t {' '.join(map(str, at))}")
     if LABELS == "diskann":
-        cmd += f" --backend-file {backend_file(cell)} --backend-target 0.95"
+        cmd += f" --backend-file {backend_file(cell, k)} --backend-target 0.95"
     return cmd
 
 
@@ -394,7 +401,7 @@ def calibrated_ratios(cell, budget, k=10):
     nominal = aker_pool_slots(budget, n_db, d, coord, k, NOMINAL_RATIOS) / n_db
     prefix = stamp["prefix"]
     cmd = aker_calibrate.eval_cmd(common.PY, common.REPO, f"simulations/approximate_hits/results/online/{cell}", budget, k,
-                                  out / "calib_run.json", nominal, prefix, backend_file(cell) if LABELS == "diskann" else None)
+                                  out / "calib_run.json", nominal, prefix, backend_file(cell, k) if LABELS == "diskann" else None)
     return aker_calibrate.calibrate(stamp, out, cmd, aker_calibrate.eval_env(os.environ.get("TP", TP), common.REPO), common.REPO)
 
 
@@ -458,7 +465,7 @@ def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False, 
     sets += ["method=aker", "aker_real=True", "aker_real_delta=0", "mini_cache_share=0", "debt_budget=none", f"k={k}",
              f"timing_compose={lat}", f"stream={stream}"]
     if k == 100:           # DiskANN at its k = 100 search list: answers and latency
-        sets += [f"backend_file={common.RES}/backends/{cell}-k100/diskann.npz",
+        sets += [f"backend_file={backend_file(cell, 100)}",
                  f"timing_compose={common.RES}/timing_v6/{cell}-k100/backend_s50_lat.npy"]
     tp = os.environ.get("TP", str(TP))
     boost = f"{tp}/boost-install/lib:{tp}/faiss-install/lib64"
@@ -514,7 +521,7 @@ def qv_cell(cell, budget, k=10, out=None):
     if not baseline_stamp.ensure_dir(out, qv_stamp(cell, budget, k)):
         quarantine_tuned("qvcache", cell, budget, k)
     if LABELS == "diskann":
-        np.save(out / "top.npy", np.load(backend_file(cell))["answer_0.95"])
+        np.save(out / "top.npy", np.load(backend_file(cell, k))["answer_0.95"])
         top = out / "top.npy"
     else:
         top = prep / "top500.npy" if (prep / "top500.npy").exists() else prep / "top128.npy"

@@ -281,3 +281,26 @@ def test_robustness_steps_only_on_the_robust_cells():
         for cell, budget in [("spacev-aker-0.6", 0.01), ("spacev-aker-0.99", 0.01), ("rc-diffusiondb", 0.01), ("triviaqa-ip-0.6", 0.01)]:
             names = [s[0] for s in mod.post("x", cell, budget, 1)]
             assert any(n.endswith("oldbudget") for n in names) == ((cell, budget) in bs.ROBUST)
+
+
+def test_k100_tuning_reads_deep_labels(monkeypatch):
+    monkeypatch.setattr(common, "DRY", False)
+    cell = "spacev-aker-0.99"
+    assert bs.backend_file(cell).endswith(f"backends/{cell}/diskann.npz")
+    assert bs.backend_file(cell, 5) == bs.backend_file(cell)
+    assert bs.backend_file(cell, 100).endswith(f"backends/{cell}-k100/diskann.npz")
+    assert f"--backend-file {bs.backend_file(cell, 100)} " in bs.aker_tune_cmd(cell, 0.01, 0.9, 100)
+    assert f"--backend-file {bs.backend_file(cell)} " in bs.aker_tune_cmd(cell, 0.01, 0.9, 10)
+    assert bs.aker_stamp(cell, 0.01, 100) != dict(bs.aker_stamp(cell, 0.01, 100), backend=None)
+    assert "backend" not in bs.aker_stamp(cell, 0.01, 10)
+
+
+def test_p03b_redoes_only_k100(monkeypatch):
+    monkeypatch.setattr(common, "DRY", False)
+    mod = load("p03b-aker-k100")
+    assert mod.cells("laion") == []
+    assert mod.cells("spacev") == [("spacev-aker-0.99", 0.01)]
+    names = [s[0] for s in mod.post("spacev", "spacev-aker-0.99", 0.01, 1)]
+    assert names == ["build_aker", "spacev-aker-0.99_b0.01_tune_k100", "spacev-aker-0.99_b0.01_select_k100",
+                     "spacev-aker-0.99_b0.01_aker_timed_k100", "spacev-aker-0.99_b0.01_prox_timed_k100"]
+    assert all(e.endswith("_k100.json") or "_k100/" in e for e in mod.expected("spacev", "spacev-aker-0.99", 0.01))
