@@ -4,8 +4,8 @@ Per cell and budget (all steps serial, on an idle instance, every arm in one ses
   <cell>_base                  DiskANN alone at its base node cache: single client latency, 1 and 16 client throughput
   <cell>_b<b>_node             DiskANN with the base cache plus the budget's memory as nodes (phi = 0), same measurements
   <cell>_b<b>_ours             ReCal timed (final preset, every request, composed with the base latency), phi = 1
-  <cell>_b<b>_replay_node      16 client replay of the node-cache arm
-  <cell>_replay_ours           one replay per cell: arms none and ours@<b> for every budget (one backend start)
+  <cell>_replay_ours           one replay per cell: arms none, node@<b> (equal-memory node cache) and ours@<b> for every budget,
+                               all in one invocation, so the throughput ratios compare one session
 At the decision budget also the phi sweep, phi in 0.2 .. 0.8 (ReCal gets phi * b, the node cache the rest):
   <cell>_b<b>_phi<p>_node / _ours / _replay
 Last step per cell: <cell>_stop_rule, stop.json at the decision budget (node cache not behind ReCal: "stop": true).
@@ -13,7 +13,8 @@ Baseline arms (aker, proximity, qvcache) are replayed in f01b-replay, after thei
 
 Inputs (all under RECAL_RES, as for the other rounds): online/<cell> prep, backends/<cell>/diskann.npz and node_cache.json,
 the cell's DiskANN index and PQ folder, tuning_core/<cell>/b<decision budget>_<variant>.json (its core_ef1 is used at every
-budget). RECAL_F01_SAMPLE (default 5000) sizes the node-cache sample of the index links folder (0: the index's own sample);
+budget). RECAL_F01_SAMPLE (default 5000) is the first node-cache sample size tried (0: the index's own sample); the <cell>_nodes_check
+step raises it (x4, x16, the index's own) until DiskANN loads as many nodes as are charged at every count, and fails if it never does;
 RECAL_F01_TIMING_EVERY (default 1: the replay needs every request) and RECAL_F01_REPLAY_N (default all)."""
 import importlib.util
 import os
@@ -76,9 +77,21 @@ def drv(*args):
     return f"{common.PY} {DRIVER} " + " ".join(str(a) for a in args)
 
 
+def check_path(dataset, cell):
+    return root(dataset) / f"{cell}_nodes_check" / "nodes_check.json"
+
+
+def check_step(dataset, cell):
+    """Every node count of the cell (base, each budget at phi 0, the phi sweep) must load in full; the sample is raised until it does."""
+    out = check_path(dataset, cell)
+    args = ["check", "--cell", cell, "--out", out, "--budget-list", *[f"{b:g}" for b in run_budgets(dataset, cell)],
+            "--phi-budget", f"{decision(dataset, cell):g}", "--phi-list", *[f"{p:g}" for p in phis()]]
+    return (f"{cell}_nodes_check", drv(*args), str(out), [])
+
+
 def point_step(dataset, name, cell, budget, phi=None):
     out = root(dataset) / name
-    args = ["point", "--cell", cell, "--out", out]
+    args = ["point", "--cell", cell, "--out", out, "--check", check_path(dataset, cell)]
     if budget is not None:
         args += ["--budget", budget]
     if phi is not None:
@@ -95,13 +108,15 @@ def ours_step(dataset, name, cell, budget_run, lat_file, threads):
     return (name, common.run_command(["preset=final"] + sets), str(run_dir / "ogreedy.json"), [])
 
 
-def replay_step(dataset, name, cell, arms, budget=None, phi=None):
+def replay_step(dataset, name, cell, arms, budget=None, phi=None, node_budgets=()):
     out = root(dataset) / name / "replay.json"
-    args = ["replay", "--cell", cell, "--out", out]
+    args = ["replay", "--cell", cell, "--out", out, "--check", check_path(dataset, cell)]
     if budget is not None:
         args += ["--budget", budget]
     if phi is not None:
         args += ["--phi", phi]
+    for b in node_budgets:
+        args += ["--node-budget", f"{b:g}"]
     for arm in arms:
         args += ["--arm", arm]
     return (name, drv(*args), str(out), [])
@@ -111,9 +126,13 @@ def is_last_budget(dataset, cell, budget):
     return common.DRY or budget == budgets(dataset, cell)[-1]
 
 
+def run_budgets(dataset, cell):
+    return budgets(dataset, cell)[:1] if common.DRY else budgets(dataset, cell)
+
+
 def multi_arms(dataset, cell, extra=None):
     """none plus ours@<b> for every budget run in this call of the round (the dry run has one)."""
-    bs = budgets(dataset, cell)[:1] if common.DRY else budgets(dataset, cell)
+    bs = run_budgets(dataset, cell)
     arms = ["none"]
     for b in bs:
         arms.append(f"ours@{b:g}={root(dataset) / f'{cell}_b{b:g}_ours' / 'ogreedy.json'}")
@@ -124,10 +143,9 @@ def multi_arms(dataset, cell, extra=None):
 
 def post(dataset, cell, budget, threads):
     base_lat = root(dataset) / f"{cell}_base" / "backend_s50_lat.npy"
-    steps = [point_step(dataset, f"{cell}_base", cell, None)]
+    steps = [check_step(dataset, cell), point_step(dataset, f"{cell}_base", cell, None)]
     steps.append(point_step(dataset, f"{cell}_b{budget:g}_node", cell, budget, 0.0))
     steps.append(ours_step(dataset, f"{cell}_b{budget:g}_ours", cell, budget, base_lat, threads))
-    steps.append(replay_step(dataset, f"{cell}_b{budget:g}_replay_node", cell, ["none"], budget, 0.0))
     if budget == decision(dataset, cell):
         for phi in phis():
             tag = f"{cell}_b{budget:g}_phi{phi:g}"
@@ -137,7 +155,8 @@ def post(dataset, cell, budget, threads):
             ours = root(dataset) / f"{tag}_ours" / "ogreedy.json"
             steps.append(replay_step(dataset, f"{tag}_replay", cell, ["none", f"ours_phi{phi:g}={ours}"], budget, phi))
     if is_last_budget(dataset, cell, budget):
-        steps.append(replay_step(dataset, f"{cell}_replay_ours", cell, multi_arms(dataset, cell)))
+        steps.append(replay_step(dataset, f"{cell}_replay_ours", cell, multi_arms(dataset, cell),
+                                 node_budgets=run_budgets(dataset, cell)))
         steps.append(stop_rule_step(dataset, cell))
     return steps
 
@@ -154,10 +173,10 @@ POINT_FILES = ("backend_s50.json", "backend_s50_lat.npy", "throughput.json", "no
 
 def expected(dataset, cell, budget):
     """Files (relative to RUNS/f01-latency/<dataset>/) a complete call of the round must leave for this cell and budget."""
-    files = [f"{cell}_base/{f}" for f in POINT_FILES]
+    files = [f"{cell}_nodes_check/{f}" for f in ("nodes_check.json", "DONE")]
+    files += [f"{cell}_base/{f}" for f in POINT_FILES]
     files += [f"{cell}_b{budget:g}_node/{f}" for f in POINT_FILES]
     files += [f"{cell}_b{budget:g}_ours/{f}" for f in ("ogreedy.json", "DONE")]
-    files += [f"{cell}_b{budget:g}_replay_node/{f}" for f in ("replay.json", "DONE")]
     if budget == decision(dataset, cell):
         for phi in phis():
             tag = f"{cell}_b{budget:g}_phi{phi:g}"

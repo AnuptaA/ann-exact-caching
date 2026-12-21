@@ -1,9 +1,13 @@
 """Helpers for the f01-latency steps: node counts of the equal-memory node cache, DiskANN-alone points, replays.
 
   driver.py nodes --cell C --budget B [--phi P]          print the node count (base cache + (1 - phi) * M / node bytes)
+  driver.py check --cell C --budget-list B.. [--phi-budget B --phi-list P..] --out F   nodes_check.json (see below)
   driver.py point --cell C --budget B [--phi P] --out D  alone (1 client) and 1/16-client throughput at that node count
-  driver.py replay --cell C --out F [--budget B --phi P] [--arm name=path ...]   closed-loop replay (16 clients, 8 DiskANN processes)
+  driver.py replay --cell C --out F [--budget B --phi P] [--arm name=path ...] [--node-budget B ...]
+      closed-loop replay (16 clients, 8 DiskANN processes); each --node-budget adds a node@B arm (phi = 0) to the same invocation
 
+check opens the index at every node count the cell uses (the sample raised until the largest count loads in full) and exits
+nonzero when DiskANN loads fewer nodes than charged; point and replay (--check F) refuse a count the check did not find loaded.
 --phi omitted: the base node cache only. Dry run (RECAL_DRY=1): fewer timed queries and replayed requests.
 Run from the repository root with PYTHONPATH=. (the round runner does)."""
 import argparse
@@ -17,7 +21,8 @@ from simulations.approximate_hits.node_bytes import max_degree_of, node_bytes
 
 RES = Path(os.environ.get("RECAL_RES", "simulations/approximate_hits/results"))
 DRY = os.environ.get("RECAL_DRY") == "1"
-SAMPLE = int(os.environ.get("RECAL_F01_SAMPLE", 5000))      # DiskANN node-cache sample queries; 0 = the index's own sample
+SAMPLE = int(os.environ.get("RECAL_F01_SAMPLE", 5000))      # first node-cache sample size tried; 0 = the index's own sample
+SAMPLE_STEPS = (1, 4, 16)                                   # multiples of SAMPLE tried until every charged node is loaded
 CLIENTS = 16
 PROCS = 8
 N_REPLAY = int(os.environ.get("RECAL_F01_REPLAY_N", 2000 if DRY else 1000000))
@@ -31,15 +36,27 @@ def family(cell):
     return "spacev" if cell.startswith("spacev") else "triviaqa" if cell.startswith("triviaqa") else cell
 
 
-def index_dir(cell):
-    """The index folder every arm of the round opens: the _tp5k links folder (a smaller node-cache sample), made on first use."""
+def link_dir(cell, sample):
+    """The index folder with the first `sample` sample points (a links folder, made on first use); 0: the index's own folder."""
     base = RES / INDEX[family(cell)]
-    if not SAMPLE:
+    if not sample:
         return base
-    link = base.with_name(f"{base.name}_tp{SAMPLE // 1000}k")
+    link = base.with_name(f"{base.name}_tp{sample // 1000}k")
     if not (link / "ann_sample_data.bin").exists():
-        subprocess.run([sys.executable, "simulations/approximate_hits/make_tp_index_dirs.py", "--n", str(SAMPLE), str(base)], check=True)
+        subprocess.run([sys.executable, "simulations/approximate_hits/make_tp_index_dirs.py", "--n", str(sample), str(base)], check=True)
     return link
+
+
+def verified(check_path, nodes):
+    """(index folder, sample, loaded) for a node count the check step found fully loaded; exits otherwise."""
+    path = Path(check_path)
+    if not path.exists():
+        sys.exit(f"node cache check missing: {path} (the nodes_check step must run first)")
+    rec = json.loads(path.read_text())
+    got = next((c["loaded"] for c in rec["checks"] if c["requested"] == nodes), None)
+    if got != nodes:
+        sys.exit(f"node cache: {nodes} nodes charged, {got} loaded (check {path})")
+    return link_dir(rec["cell"], rec["sample"]), rec["sample"], got
 
 
 def memory(cell, budget):
@@ -50,7 +67,7 @@ def memory(cell, budget):
     db = load_prep(RES / "online" / w.prep, native=True)[0]
     n, dim = db.shape
     item = db.dtype.itemsize
-    degree = max_degree_of(index_dir(cell), dim, item)
+    degree = max_degree_of(RES / INDEX[family(cell)], dim, item)
     return budget * n * dim * item, node_bytes(dim, item, degree), w.node_cache()
 
 
@@ -68,22 +85,58 @@ def run(cmd):
     subprocess.run(cmd, check=True, env=dict(os.environ, PYTHONPATH="."))
 
 
+def probe(index, nodes):
+    """Nodes DiskANN loads when it opens `index` asking for `nodes`, from a fresh process."""
+    cmd = [sys.executable, "simulations/approximate_hits/node_cache_check.py", "--index-dir", str(index), "--nodes", str(nodes)]
+    res = subprocess.run(cmd, check=False, capture_output=True, text=True, env=dict(os.environ, PYTHONPATH="."))
+    if res.returncode:
+        sys.exit(f"node cache probe failed for {index} nodes {nodes}:\n{res.stderr}")
+    return json.loads(res.stdout.strip().splitlines()[-1])["loaded"]
+
+
+def check(a):
+    """Raise the sample until the largest node count of the cell loads in full, then probe every count the cell uses.
+
+    Writes nodes_check.json (sample, requested and loaded per count); exits when a count still loads short."""
+    counts = {node_count(a.cell, None, None)}
+    counts |= {node_count(a.cell, b, 0.0) for b in a.budget_list}
+    counts |= {node_count(a.cell, a.phi_budget, p) for p in a.phi_list}
+    counts = sorted(counts)
+    samples = [SAMPLE * m for m in SAMPLE_STEPS] + [0] if SAMPLE else [0]
+    for sample in samples:
+        index = link_dir(a.cell, sample)
+        top = probe(index, counts[-1])
+        print(f"sample {sample or 'own'}: requested {counts[-1]}, loaded {top}", flush=True)
+        if top >= counts[-1]:
+            break
+    checks = [{"requested": n, "loaded": probe(index, n)} for n in counts]
+    out = Path(a.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({"cell": a.cell, "sample": sample, "checks": checks}, indent=1))
+    short = [c for c in checks if c["loaded"] != c["requested"]]
+    if short:
+        sys.exit(f"node cache loads fewer nodes than charged at sample {sample or 'own'}: {short}")
+
+
 def point(a):
     nodes = node_count(a.cell, a.budget, a.phi)
+    idx, sample, loaded = verified(a.check, nodes)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    idx = str(index_dir(a.cell))
+    idx = str(idx)
     prep = str(RES / "online" / a.cell)
     py = sys.executable
     run([py, "scripts/prep/alone.py", "--prep", prep, "--stream", "trace", "--nodes", str(nodes), "--index-dir", idx,
          "--sample-every", str(SAMPLE_EVERY), "--out", str(out / "backend_s50.json")])
     run([py, "simulations/approximate_hits/throughput_backend.py", "--workload", a.cell, "--nodes", str(nodes), "--index-dir", idx,
          "--threads", "1", str(CLIENTS), "--n", "400" if DRY else "4000", "--out", str(out / "throughput.json")])
-    (out / "nodes.json").write_text(json.dumps({"cell": a.cell, "budget": a.budget, "phi": a.phi, "nodes": nodes}))
+    (out / "nodes.json").write_text(json.dumps({"cell": a.cell, "budget": a.budget, "phi": a.phi, "nodes": nodes,
+                                         "requested": nodes, "loaded": loaded, "sample": sample}))
 
 
 def replay(a):
     nodes = node_count(a.cell, a.budget, a.phi)
+    idx, _, _ = verified(a.check, nodes)
     cmd = [sys.executable, "simulations/approximate_hits/throughput_replay.py", "--workload", a.cell]
     warm = None
     for arm in a.arm:
@@ -92,22 +145,33 @@ def replay(a):
             warm = json.loads(Path(arm.split("=", 1)[1]).read_text())["args"]["warmup"]
     if warm is not None:
         cmd += ["--warm", str(warm)]       # the recorded runs' warm-up (a dry run's shorter stream gives a smaller one)
+    for b in a.node_budget:
+        count = node_count(a.cell, b, 0.0)
+        verified(a.check, count)
+        cmd += ["--node-arm", f"node@{b:g}={count}"]
     cmd += ["--nodes", str(nodes), "--clients", str(CLIENTS), "--backend-procs", str(PROCS), "--n", str(N_REPLAY), "--io-complete",
-            "--k-deep", str(K_DEEP), "--index-dir", str(index_dir(a.cell)), "--out", a.out]
+            "--k-deep", str(K_DEEP), "--index-dir", str(idx), "--out", a.out]
     run(cmd)
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["nodes", "point", "replay"])
+    ap.add_argument("what", choices=["nodes", "check", "point", "replay"])
     ap.add_argument("--cell", required=True)
     ap.add_argument("--budget", type=float, default=None)
     ap.add_argument("--phi", type=float, default=None)
     ap.add_argument("--out", default=None)
     ap.add_argument("--arm", action="append", default=[])
+    ap.add_argument("--node-budget", type=float, action="append", default=[])
+    ap.add_argument("--check", default=None, help="nodes_check.json of the cell (point, replay)")
+    ap.add_argument("--budget-list", type=float, nargs="*", default=[], help="check: every budget of the cell")
+    ap.add_argument("--phi-budget", type=float, default=None, help="check: the budget of the phi sweep")
+    ap.add_argument("--phi-list", type=float, nargs="*", default=[], help="check: the phi sweep's phi values")
     a = ap.parse_args()
     if a.what == "nodes":
         print(node_count(a.cell, a.budget, a.phi))
+    elif a.what == "check":
+        check(a)
     elif a.what == "point":
         point(a)
     else:
