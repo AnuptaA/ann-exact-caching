@@ -34,7 +34,7 @@ behind each; Section 7 (`sections/evaluation.tex`) is the evaluation plan. Figur
 
 ## Running now
 
-Logs in `/tmp/mx/` (a symlink to `~/mx-state`) and `/dev/shm/lance-logs/`.
+Logs in `/tmp/mx/` and `/dev/shm/lance-logs/`.
 
 - `/tmp/mx/run_cpu_p6.sh`: re-times QVCache's three k = 100 cells on cores 28-31 (their first timed runs shared cores with other
   timed runs; old files kept as `*.shared_cores`). SPACEV and MedRAG done; TriviaQA was at 75000 of about 80000 queries at 18:40.

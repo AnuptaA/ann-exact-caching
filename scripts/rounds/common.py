@@ -87,7 +87,7 @@ DEEP_R = 100     # deep list asked on every miss (r07/r07b: the best value that 
 
 
 def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=True, variant=None):
-    """Every option of a run that the v9 preset does not set: the cell's data, size and labels."""
+    """Every option of a run that the final preset does not set: the cell's data, size and labels."""
     fam = family(cell)
     R = min(DEEP_R, L[fam])
     kmax = 500 if R >= 500 else 100 if R >= 128 else 50
