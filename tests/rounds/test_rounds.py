@@ -80,10 +80,16 @@ def test_publish_ready_is_per_dataset_and_never_overwrites(monkeypatch):
             uploads.append(key)
             store.add(key)
 
-    done = publish.publish_ready(FakeS3(), "r00-smoke", ["spacev", "laion", "medrag"])
+        def put_object(self, Bucket, Key, Body):
+            assert Body.decode().splitlines()[1] == "PIN=" + "a" * 40
+            uploads.append(Key)
+            store.add(Key)
+
+    pin = "a" * 40
+    done = publish.publish_ready(FakeS3(), "r00-smoke", ["spacev", "laion", "medrag"], pin)
     assert done == ["laion"]
     assert uploads == ["ops/rounds/r00-smoke/BRANCH", "ops/rounds/r00-smoke/laion.sh"]
-    assert publish.publish_ready(FakeS3(), "r00-smoke", ["laion", "medrag"]) == []
+    assert publish.publish_ready(FakeS3(), "r00-smoke", ["laion", "medrag"], pin) == []
 
 
 def test_update_jobs_use_the_exact_backend():
