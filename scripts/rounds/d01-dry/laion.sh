@@ -3,7 +3,7 @@
 DS=laion
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
 PY="${RECAL_PY:-.venv-core/bin/python}"
-export RECAL_DRY=1 RECAL_RUNS=/data/runs/dry RECAL_LOGS=/data/logs/dry RECAL_S3=s3://recal-eval-aa/runs/dry
+export RECAL_DRY=1 RECAL_RUNS=/data/runs/dry RECAL_LOGS=/data/logs/dry RECAL_S3=s3://${RECAL_BUCKET:?set RECAL_BUCKET}/runs/dry
 OUT=/data/runs/dry/d01-dry/$DS
 mkdir -p "$OUT"
 bash scripts/rounds/d01-dry/probe.sh > "$OUT/probe.txt" 2>&1
@@ -16,5 +16,5 @@ for r in $ROUNDS; do
   printf "%s\t%s\t%s\n" "$r" "$rc" "$(($(date +%s) - t0))" >> "$OUT/phases.tsv"
   PYTHONPATH=. "$PY" scripts/rounds/check_outputs.py "$r" "$DS" > "$OUT/$r.check.json" 2>&1
 done
-aws s3 sync "$OUT" "s3://recal-eval-aa/runs/final/d01-dry/$DS" --only-show-errors
+aws s3 sync "$OUT" "s3://${RECAL_BUCKET:?set RECAL_BUCKET}/runs/final/d01-dry/$DS" --only-show-errors
 exit 0

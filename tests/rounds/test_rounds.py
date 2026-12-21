@@ -637,3 +637,13 @@ def test_dry_trim_keeps_first_cell_and_one_job_per_kind():
     got_cells, got = common.dry_trim(cells, lambda cell, budget: jobs[cell])
     assert got_cells == [("c1", 0.01)] and [n for n, _ in got] == ["c1_pq_s0", "c1_own_s0"]
     assert common.job_kind("c1", "c1_R100_pq_s2") == "R100_pq"
+
+
+def test_a_round_refuses_to_start_without_a_results_bucket(monkeypatch):
+    monkeypatch.setattr(common, "S3", None)
+    try:
+        common.main("p01-latency", "spacev")
+    except SystemExit as e:
+        assert "RECAL_BUCKET" in str(e)
+    else:
+        raise AssertionError("main ran without a bucket")

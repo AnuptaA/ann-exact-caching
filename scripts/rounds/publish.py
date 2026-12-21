@@ -1,4 +1,4 @@
-"""Publish a round to s3://recal-eval-aa/ops/rounds/<round>/ (BRANCH and the four dataset scripts) from the laptop.
+"""Publish a round to s3://$RECAL_BUCKET/ops/rounds/<round>/ (BRANCH and the four dataset scripts) from the laptop.
 
   python scripts/rounds/publish.py <round> [--when-ready]
 
@@ -14,6 +14,7 @@ Every script is pinned to a commit: --pin SHA (default: origin/recal, which must
 The uploaded script starts by checking out that commit detached and exits if it cannot, and restores branch recal on exit.
 BRANCH stays the branch name because the waiter's handling of a SHA there is not known."""
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -22,7 +23,7 @@ from pathlib import Path
 
 import boto3
 
-BUCKET = "recal-eval-aa"
+BUCKET = os.environ.get("RECAL_BUCKET") or sys.exit("set RECAL_BUCKET to the results bucket name")
 DATASETS = ("spacev", "triviaqa", "laion", "medrag")
 HERE = Path(__file__).parent
 REPO = HERE.parent.parent

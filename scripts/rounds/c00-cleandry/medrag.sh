@@ -10,5 +10,5 @@ RES="${RECAL_RES:-simulations/approximate_hits/results}"
 cat "$OUT/listed.txt"
 "$PY" scripts/rounds/c00-cleandry/clean.py --res "$RES" --delete > "$OUT/removed.txt" 2>&1 || exit 1
 "$PY" scripts/rounds/c00-cleandry/clean.py --res "$RES" > "$OUT/after.txt" 2>&1
-aws s3 sync "$OUT" "s3://recal-eval-aa/runs/final/c00-cleandry/$DS" --only-show-errors
+aws s3 sync "$OUT" "s3://${RECAL_BUCKET:?set RECAL_BUCKET}/runs/final/c00-cleandry/$DS" --only-show-errors
 exit 0

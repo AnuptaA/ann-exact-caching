@@ -1,6 +1,7 @@
 """p16-scale-prep: the SPACEV prefix preps of the scaling study (Phase 8): the exact top-500 over the first N vectors of the base,
 same queries and streams as the 10M prep. 1M and 3M: scale_prep.py; 30M and 100M: scale_big_prep.py (the 100M float32 base from the
-SPACEV1B pieces, a check against the 10M base, then the prep; the first three SPACEV1B pieces are fetched from s3://recal-eval-aa/inputs/spacev1b/base/). The 10M point is the headline run of Phase 2. Instance: the spacev instance, after its other phases (names sort after f07)."""
+SPACEV1B pieces, a check against the 10M base, then the prep; the first three SPACEV1B pieces are fetched from s3://$RECAL_BUCKET/inputs/spacev1b/base/). The 10M point is the headline run of Phase 2. Instance: the spacev instance, after its other phases (names sort after f07)."""
+import os
 import sys
 from pathlib import Path
 
@@ -14,7 +15,7 @@ SIM = f"{common.PY} simulations/approximate_hits"
 BIG = 3_000_000       # prefixes above this one come from scale_big_prep.py
 BASE = "datasets/aker/spacev1b/spacev-100m-f32.npy"
 PIECES = "datasets/aker/spacev1b/base"
-PIECES_S3 = "s3://recal-eval-aa/inputs/spacev1b/base/"
+PIECES_S3 = f"s3://{os.environ.get('RECAL_BUCKET', '$RECAL_BUCKET')}/inputs/spacev1b/base/"
 SINGLE = "OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1"
 PREP_WORKERS_MAX = 20  # about 3.5 GB per worker at 500K-vector blocks; 123 GB RAM
 

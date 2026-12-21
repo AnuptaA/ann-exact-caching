@@ -1,6 +1,7 @@
 """r15-lancebg: does a background deep-list fetch slow the foreground normal queries? Order-balanced rerun of r14 (warm-up pass, then 3 alone and with-deep pairs).
 LanceDB, TriviaQA Zipf 0.6, on an idle instance: foreground normal queries alone, then with a deep query (R 100) started on a background pool by the share of queries that
 would miss (1 - final-preset hit rate, r09 seeds 0,1,2 mean 0.296 -> 0.704), 1 and 4 foreground clients."""
+import os
 import sys
 from pathlib import Path
 
@@ -11,7 +12,8 @@ import common
 RUN = "r15-lancebg"
 CELL = "triviaqa-ip-0.6"
 MISS_SHARE = 0.704
-LANCE_ENV = ("LANCE_INSTANCE_ROLE=1 LANCE_BUCKET=recal-eval-aa LANCE_PREFIX=lance/triviaqa LANCE_REGION=us-east-1 "
+BUCKET = os.environ.get("RECAL_BUCKET", "$RECAL_BUCKET")
+LANCE_ENV = (f"LANCE_INSTANCE_ROLE=1 LANCE_BUCKET={BUCKET} LANCE_PREFIX=lance/triviaqa LANCE_REGION=us-east-1 "
              "TMPDIR=/dev/shm/lance-tmp")
 LANCE_PY = "/dev/shm/venv-lance/bin/python"
 

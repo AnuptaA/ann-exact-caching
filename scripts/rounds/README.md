@@ -13,12 +13,12 @@ A round is a folder `scripts/rounds/<round>/` that holds one set of experiment j
 
 `common.py` runs the jobs of a dataset in order (`run_job`), skips a job whose result already exists, runs the post steps
 (`run_post`, skipped when their marker file exists) and writes one `job.json` per run. Results go to
-`s3://recal-eval-aa/runs/final/<round>/<dataset>/`.
+`s3://$RECAL_BUCKET/runs/final/<round>/<dataset>/`.
 
 ## Publishing and pinning
 
 `python scripts/rounds/publish.py <round> --per-dataset --datasets <names> [--pin SHA]` writes `BRANCH` once and the dataset
-scripts to `s3://recal-eval-aa/ops/rounds/<round>/`. A published script is never overwritten. With a pin the script checks out
+scripts to `s3://$RECAL_BUCKET/ops/rounds/<round>/`. A published script is never overwritten. With a pin the script checks out
 that commit detached before it starts and returns to `recal` when it ends. Every final round is pinned to a tested commit.
 
 On an instance a waiter polls the rounds folder every 5 minutes, runs the rounds one at a time in name order and fetches the

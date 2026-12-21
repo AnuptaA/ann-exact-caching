@@ -3,7 +3,7 @@
 A round is scripts/rounds/<round>/ with BRANCH, jobs.py (jobs(dataset) -> [(name, sets)]) and one <dataset>.sh per dataset.
 Environment: RECAL_REPO (/data/thesis), RECAL_PY (.venv-core/bin/python), RECAL_RES (results folder, relative to the repo),
 RECAL_RUNS (/data/runs/final), RECAL_LOGS (/data/logs), RECAL_PAR (jobs at once), RECAL_JOB_TIMEOUT (seconds), RECAL_S3
-(s3://recal-eval-aa/runs/final)."""
+(s3://$RECAL_BUCKET/runs/final)."""
 import hashlib
 import importlib.util
 import json
@@ -28,7 +28,8 @@ PY = os.environ.get("RECAL_PY", ".venv-core/bin/python")
 RES = os.environ.get("RECAL_RES", "simulations/approximate_hits/results")
 RUNS = Path(os.environ.get("RECAL_RUNS", "/data/runs/final"))
 LOGS = Path(os.environ.get("RECAL_LOGS", "/data/logs"))
-S3 = os.environ.get("RECAL_S3", "s3://recal-eval-aa/runs/final")
+BUCKET = os.environ.get("RECAL_BUCKET")
+S3 = os.environ.get("RECAL_S3") or (f"s3://{BUCKET}/runs/final" if BUCKET else None)
 PRESET = "final"
 # Dry run (RECAL_DRY=1): one cell per dataset, one job of each kind, short streams; the same scripts, so crashes, paths and
 # arguments are exercised without the matrix.
@@ -439,6 +440,8 @@ def working_state_report(run_dir):
 
 
 def main(rnd, dataset):
+    if not S3:
+        raise SystemExit("set RECAL_BUCKET (the results bucket name) or RECAL_S3 (s3://bucket/prefix) before running a round")
     spec = importlib.util.spec_from_file_location("jobs", REPO / "scripts" / "rounds" / rnd / "jobs.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
