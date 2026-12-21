@@ -1,4 +1,4 @@
-"""Table of the v04-graphbytes steps: commit -> p, cached vectors, entries, hit rate, recall and charged graph bytes per element.
+"""Table of the v05-graphbytes steps: commit -> p, cached vectors, entries, hit rate, recall and charged graph bytes per element.
 
   report.py ROOT [--out FILE]
 

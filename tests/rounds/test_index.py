@@ -16,7 +16,7 @@ def test_status_and_phase_from_the_round_name():
     assert index.status("r09-diskannpq") == "legacy"
     assert index.status("d05-dry") == "dry"
     assert index.status("c00-cleandry") == "dry"
-    assert index.status("v04-graphbytes") == "experiment"
+    assert index.status("v05-graphbytes") == "experiment"
     assert index.status("p01-latency") == "final"
     assert index.status("zz-new") == "other"
     assert index.phase("p01-latency") == "latency"

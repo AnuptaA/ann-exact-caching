@@ -1,4 +1,4 @@
-"""v04-graphbytes: why p moved from 0.55 (r09) to 1.0 (v02) on SPACEV 0.6, and the 36-byte graph charge on a rebuilt core.
+"""v05-graphbytes: why p moved from 0.55 (r09) to 1.0 (v02) on SPACEV 0.6, and the 36-byte graph charge on a rebuilt core.
 v02 ran on a stale compiled core (the logged graph charge was 144 bytes per element in both runs). Every step is the r09 job of
 a SPACEV cell (seed 0) run with the code of one commit and a core built from that commit's cachecore.cpp (see step.py); report.py
 lists p, cached vectors, entries, hit rate, recall and graph bytes per element per step."""
@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import common
 
-RUN = "v04-graphbytes"
+RUN = "v05-graphbytes"
 DATASETS = ("spacev",)
 CELL = "spacev-aker-0.6"
 CELL_99 = "spacev-aker-0.99"

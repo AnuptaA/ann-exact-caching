@@ -1,4 +1,4 @@
-"""One step of v04-graphbytes: the r09 job of a SPACEV cell (seed 0) run with the code of one commit.
+"""One step of v05-graphbytes: the r09 job of a SPACEV cell (seed 0) run with the code of one commit.
 
   step.py --label LABEL --rev REV --cell CELL --out DIR [--oldcore SHA]
 
@@ -19,6 +19,7 @@ import numpy as np
 
 CORE_DIR = "simulations/approximate_hits/cachecore"
 RESULTS = "simulations/approximate_hits/results"
+LINKED = (RESULTS, "datasets")
 R = 100
 SNIPPET = """
 import importlib.util, sys
@@ -58,13 +59,16 @@ def worktree(repo, rev, name):
 
 
 def link_results(repo, tree):
-    """Links every untracked entry of the repo's results folder into the worktree's. The folder itself exists in a worktree
-    (it holds tracked files), so linking the folder as a whole would never happen."""
-    source, target = (repo / RESULTS).resolve(), tree / RESULTS
-    target.mkdir(parents=True, exist_ok=True)
-    for entry in source.iterdir():
-        if not (target / entry.name).exists():
-            (target / entry.name).symlink_to(entry)
+    """Links every entry of the repo's untracked data folders (results, datasets) that the worktree lacks. The folders exist in a
+    worktree (they hold tracked files), so linking each folder as a whole would never happen."""
+    for rel in LINKED:
+        source, target = (repo / rel).resolve(), tree / rel
+        if not source.exists():
+            continue
+        target.mkdir(parents=True, exist_ok=True)
+        for entry in source.iterdir():
+            if not (target / entry.name).exists():
+                (target / entry.name).symlink_to(entry)
 
 
 def build_core(tree, py):

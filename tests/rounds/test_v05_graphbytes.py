@@ -5,12 +5,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-ROUND = ROOT / "scripts/rounds/v04-graphbytes"
+ROUND = ROOT / "scripts/rounds/v05-graphbytes"
 sys.path.insert(0, str(ROOT / "scripts/rounds"))
 
 
 def _load(name):
-    spec = importlib.util.spec_from_file_location(f"v04_{name}", ROUND / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(f"v05_{name}", ROUND / f"{name}.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -18,7 +18,7 @@ def _load(name):
 
 def test_spacev_script_parses_and_names_the_round():
     assert subprocess.run(["bash", "-n", str(ROUND / "spacev.sh")]).returncode == 0
-    assert "v04-graphbytes spacev" in (ROUND / "spacev.sh").read_text()
+    assert "v05-graphbytes spacev" in (ROUND / "spacev.sh").read_text()
     assert (ROUND / "BRANCH").read_text().strip() == "recal"
 
 
@@ -35,7 +35,7 @@ def test_steps_cover_the_bisect_and_the_old_core_check():
     assert "--oldcore dfaef5a" in by_name["head_oldcore_0.6"][1]
     assert "--cell spacev-aker-0.99" in by_name["head_0.99"][1]
     for name, cmd, marker, keep in steps:
-        assert "v04-graphbytes" in marker
+        assert "v05-graphbytes" in marker
         assert Path(marker).is_absolute()
 
 
@@ -78,3 +78,13 @@ def test_results_entries_are_linked_into_a_worktree_that_has_the_folder(tmp_path
     step.link_results(repo, tree)
     assert (tree / step.RESULTS / "tuning_core" / "x.json").exists()
     assert (tree / step.RESULTS / "latest").is_dir() and not (tree / step.RESULTS / "latest").is_symlink()
+
+
+def test_datasets_entries_are_linked_too(tmp_path):
+    step = _load("step")
+    repo, tree = tmp_path / "repo", tmp_path / "tree"
+    (repo / "datasets" / "aker").mkdir(parents=True)
+    (repo / "datasets" / "aker" / "base.npy").write_text("x")
+    (tree / "datasets" / "esci").mkdir(parents=True)
+    step.link_results(repo, tree)
+    assert (tree / "datasets" / "aker" / "base.npy").exists()
