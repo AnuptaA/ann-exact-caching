@@ -30,7 +30,27 @@ def test_rss_child_reports_delta_for_zero_nodes(monkeypatch, capsys):
     from simulations.approximate_hits import node_cache_check as c
     sizes = iter([100, 160])
     monkeypatch.setattr(c, "rss_kb", lambda: next(sizes))
-    monkeypatch.setattr(c, "open_captured", lambda *args: "")
+    monkeypatch.setattr(c, "open_captured", lambda *args: ("", object()))
     monkeypatch.setattr(c.sys, "argv", ["x", "--index-dir", "d", "--nodes", "0", "--rss-child"])
     assert c.main() == 0
     assert '"delta_kb": 60' in capsys.readouterr().out
+
+
+def test_index_stays_open_while_memory_is_read(monkeypatch, capsys):
+    from simulations.approximate_hits import node_cache_check as c
+    state = {"freed": False}
+
+    class Index:
+        def __del__(self):
+            state["freed"] = True
+
+    seen = []
+
+    def fake_rss():
+        seen.append(state["freed"])
+        return 100
+
+    monkeypatch.setattr(c, "rss_kb", fake_rss)
+    monkeypatch.setattr(c, "open_captured", lambda *args: ("", Index()))
+    c.rss_child("d", 10, 1)
+    assert seen == [False, False]

@@ -39,7 +39,7 @@ def test_every_budget_reads_its_own_tuned_ef1_and_a_missing_file_stops(monkeypat
 
 
 def test_e01_covers_every_budget_of_f01_and_f02():
-    f01 = lib.load_jobs("p01d-latency")
+    f01 = lib.load_jobs("p01e-latency")
     f02 = lib.load_jobs("p02-headline")
     e01 = lib.load_jobs("e01-tune-budgets")
     for dataset in common.CELLS:
@@ -61,7 +61,7 @@ def test_e01_tunes_only_missing_budgets_with_the_final_variant(monkeypatch, tmp_
     assert a.budget == 0.1 and a.pool_dtype == "native" and a.graph_m == 16 and a.max_queries == 21000
     (step, cmd, out, keep), = e01.post("spacev", "spacev-aker-0.6", 0.1, 4)
     assert "--budget 0.1" in cmd and "--graph-m 16" in cmd and out == common.tuning_file("spacev-aker-0.6", 0.1, name)
-    assert "e01-tune-budgets" < "p01d-latency"
+    assert "e01-tune-budgets" < "p01e-latency"
 
 
 def test_dry_mode_and_expected_files(monkeypatch, tmp_path):

@@ -438,6 +438,21 @@ def working_state_report(run_dir):
     return dict(parts, total=total, budget_bytes=charged or None, share_of_budget=total / charged if charged else None)
 
 
+ROUND_LOCK = "/tmp/recal_round.lock"
+
+
+def hold_round_lock(path: str = ROUND_LOCK):
+    """Exclusive lock for the life of the process: two rounds on one instance would share cores and disk, and a timed step
+    must run alone. Returns the open file (keep it), or exits when another round holds the lock."""
+    import fcntl
+    lock = open(path, "a")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        raise SystemExit(f"another round is running on this instance (lock {path}); not starting")
+    return lock
+
+
 def main(rnd, dataset):
     spec = importlib.util.spec_from_file_location("jobs", REPO / "scripts" / "rounds" / rnd / "jobs.py")
     mod = importlib.util.module_from_spec(spec)
@@ -445,6 +460,7 @@ def main(rnd, dataset):
     workers = int(os.environ.get("RECAL_PAR", PARALLEL[dataset]))
     threads = max(1, (os.cpu_count() or 32) // workers)
     cells = mod.cells(dataset) if hasattr(mod, "cells") else [CELLS[dataset]]
+    lock = None if DRY else hold_round_lock()
     ensure_packages()
     ensure_core()
     if DRY and cells:
@@ -452,10 +468,11 @@ def main(rnd, dataset):
     else:
         jobs = [j for cell, budget in cells for j in mod.jobs(dataset, cell, budget, threads)]
     timeout = int(os.environ.get("RECAL_JOB_TIMEOUT", 6 * 3600))
-    print(f"{rnd} {dataset}: {len(jobs)} jobs, {workers} at once, {threads} threads each", flush=True)
+    print(f"{rnd} {dataset}: {len(jobs)} jobs" + (f", {workers} at once, {threads} threads each" if jobs else ""), flush=True)
     with ThreadPoolExecutor(workers) as pool:
         results = list(pool.map(lambda j: run_job(rnd, dataset, j[0], j[1], timeout), jobs))
     if hasattr(mod, "post"):
+        stopped = False
         for cell, budget in cells:
             steps = mod.post(dataset, cell, budget, max(1, (os.cpu_count() or 32) // 2)) or []
             steps = [steps] if isinstance(steps, tuple) else steps
@@ -463,6 +480,11 @@ def main(rnd, dataset):
                 steps = [st for i, st in enumerate(steps) if job_kind(cell, st[0]) not in {job_kind(cell, x[0]) for x in steps[:i]}]
             for step in steps:
                 results.append(run_post(rnd, dataset, *step))
+                if getattr(mod, "STOP_ON_FAILURE", False) and results[-1][1] not in ("ok", "skipped"):
+                    stopped = True
+                    break
+            if stopped:
+                break
     for name, status in results:
         print(f"{name}: {status}", flush=True)
     (LOGS / rnd).mkdir(parents=True, exist_ok=True)

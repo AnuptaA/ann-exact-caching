@@ -6,7 +6,7 @@ FINAL = sorted(d.name for d in ROOT.glob("p[0-9][0-9]*-*") if d.is_dir())
 
 # round: rounds whose outputs or images it needs
 NEEDS = {
-    "p06-replay": ["p01d-latency", "p03-aker", "p04-qvcache"],
+    "p06-replay": ["p01e-latency", "p03-aker", "p04-qvcache"],
     "p07-tsweep": ["p02-headline", "p03-aker", "p04-qvcache"],
     "p09-vark": ["p02-headline", "p08-k100prep"],
     "p10-ablations": ["p02-headline"],

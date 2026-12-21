@@ -39,7 +39,8 @@ def parse_loaded(text: str) -> int | None:
     return found
 
 
-def open_captured(index_dir: str, nodes: int, threads: int) -> str:
+def open_captured(index_dir: str, nodes: int, threads: int):
+    """(captured output, index). The caller keeps the index while it measures memory: freeing it releases the cache."""
     from simulations.approximate_hits.diskann_aio import open_disk_index
     sys.stdout.flush()
     sys.stderr.flush()
@@ -48,7 +49,7 @@ def open_captured(index_dir: str, nodes: int, threads: int) -> str:
         os.dup2(tmp.fileno(), 1)
         os.dup2(tmp.fileno(), 2)
         try:
-            open_disk_index(max_wait=3600, index_directory=index_dir, num_threads=threads, num_nodes_to_cache=nodes,
+            index = open_disk_index(max_wait=3600, index_directory=index_dir, num_threads=threads, num_nodes_to_cache=nodes,
                             cache_mechanism=1 if nodes else 0, index_prefix="ann")
         finally:
             os.dup2(saved[0], 1)
@@ -56,7 +57,7 @@ def open_captured(index_dir: str, nodes: int, threads: int) -> str:
             os.close(saved[0])
             os.close(saved[1])
         tmp.seek(0)
-        return tmp.read().decode(errors="replace")
+        return tmp.read().decode(errors="replace"), index
 
 
 MIN_KB_PER_NODE = 0.2     # a cached node holds at least its vector and its neighbor list
@@ -70,8 +71,10 @@ def rss_kb() -> int:
 def rss_child(index_dir: str, nodes: int, threads: int) -> int:
     """Child process: memory the index takes with `nodes` cached, in kB, printed as JSON."""
     before = rss_kb()
-    open_captured(index_dir, nodes, threads)
-    print(json.dumps({"delta_kb": rss_kb() - before}))
+    _, index = open_captured(index_dir, nodes, threads)
+    delta = rss_kb() - before
+    print(json.dumps({"delta_kb": delta}))
+    del index
     return 0
 
 
@@ -110,7 +113,7 @@ def main() -> int:
     if a.nodes == 0:
         print(json.dumps({"requested": 0, "loaded": 0}))
         return 0
-    text = open_captured(a.index_dir, a.nodes, a.threads)
+    text, _ = open_captured(a.index_dir, a.nodes, a.threads)
     loaded = parse_loaded(text)
     if loaded is not None:
         print(json.dumps({"requested": a.nodes, "loaded": loaded, "method": "message"}))

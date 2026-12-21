@@ -637,3 +637,13 @@ def test_dry_trim_keeps_first_cell_and_one_job_per_kind():
     got_cells, got = common.dry_trim(cells, lambda cell, budget: jobs[cell])
     assert got_cells == [("c1", 0.01)] and [n for n, _ in got] == ["c1_pq_s0", "c1_own_s0"]
     assert common.job_kind("c1", "c1_R100_pq_s2") == "R100_pq"
+
+
+def test_second_round_is_refused_while_the_lock_is_held(tmp_path):
+    import pytest
+    path = str(tmp_path / "round.lock")
+    first = common.hold_round_lock(path)
+    with pytest.raises(SystemExit):
+        common.hold_round_lock(path)
+    first.close()
+    common.hold_round_lock(path).close()
