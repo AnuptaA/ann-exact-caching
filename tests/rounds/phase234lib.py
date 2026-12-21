@@ -22,7 +22,8 @@ def load_jobs(rnd):
 
 
 def tuned_repo(tmp_path, monkeypatch, extra_variants=("_k100",)):
-    """A repo folder with the tuned ef1 of every decision cell (and the k = 100 variant)."""
+    """A repo folder with the tuned ef1 of every decision cell (and the k = 100 variant), and of every other budget of the plan
+    (final variant only)."""
     monkeypatch.setattr(common, "REPO", tmp_path)
     tune = load_jobs("r01a-tune")
     deep = load_jobs("r04-deeplist")
@@ -33,6 +34,12 @@ def tuned_repo(tmp_path, monkeypatch, extra_variants=("_k100",)):
                 f = tmp_path / common.tuning_file(cell, budget, name or None)
                 f.parent.mkdir(parents=True, exist_ok=True)
                 f.write_text(json.dumps({"stage1": {"ef": 16}}))
+    plan = load_jobs("e01-tune-budgets")
+    for dataset in common.CELLS:
+        for cell, budget in plan.cells(dataset):
+            f = tmp_path / common.tuning_file(cell, budget, deep.variant(dataset))
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps({"stage1": {"ef": 16}}))
 
 
 def parse(command):

@@ -432,6 +432,9 @@ def main():
     ap.add_argument("--out", default=None)
     ap.add_argument("--nodes", type=int, default=None, help="backend node cache (default: the workload's base node cache)")
     ap.add_argument("--device", default=None, help="block device the backend reads (default: the device of the DiskANN index file)")
+    ap.add_argument("--node-arm", action="append", default=[], metavar="NAME=NODES",
+                    help="a no-cache backend arm with NODES cached nodes, replayed in this same invocation (own backend processes, "
+                         "started after the arms of the default node count, same clients and requests)")
     ap.add_argument("--index-dir", default=None, help="DiskANN index folder (default: the workload's); a folder of links to the "
                     "index with a shorter ann_sample_data.bin makes the node-cache list generation (8 processes, one after "
                     "another) take minutes instead of an hour")
@@ -489,6 +492,10 @@ def main():
     warm = a.warm if a.warm is not None else min(20000, len(stream) // 5)
     post = stream[warm + a.skip:]
     arms = []
+    node_arms = {}
+    for spec in a.node_arm:
+        label, count = spec.split("=", 1)
+        node_arms[label] = int(count)
     for spec in a.arm:
         if spec == "none":
             arms.append(("none", None))
@@ -517,6 +524,8 @@ def main():
                     at_, m_ = t["reread_at"]
                     t["reread_at"] = (np.asarray(at_) - a.skip, m_)
             arms.append((name, t))
+    for label in node_arms:
+        arms.append((label, None))
     n = min(a.n, len(post), *[len(t["hit"]) for _, t in arms if t])
     qids = post[:n]
     if a.backend == "pgvector" and a.pg_prewarm:
@@ -527,107 +536,114 @@ def main():
             nb = c.execute(f"SELECT pg_prewarm('{info['table']}_hnsw')").fetchone()[0]
             nh = c.execute(f"SELECT pg_prewarm('{info['table']}', 'read')").fetchone()[0]
             logger.info(f"prewarmed {nb} index blocks (shared buffers) and {nh} table blocks (OS cache) in {time.time() - t0:.0f} s")
-    ctx = mp.get_context("fork")
-    jobs, done = ctx.Queue(), ctx.Queue()
-    procs = [ctx.Process(target=worker, args=(info, str(query_file(w)), jobs, done, np.int8 if w.name.startswith("spacev") else np.float32), daemon=True)
-             for _ in range(a.backend_procs)]
-    for p in procs:
-        p.start()
-    for _ in procs:
-        done.get(timeout=3600)
-    creq, cprocs = None, []
-    if a.cache_workers > 0:
-        creq = ctx.Queue()
-        cprocs = [ctx.Process(target=cache_worker, args=(creq, jobs, done), daemon=True) for _ in range(a.cache_workers)]
-        for p in cprocs:
-            p.start()
-    logger.info(f"{w.name}: {a.backend_procs} backend processes ready; L {info['L']} beam {info['W']}; {n} requests; "
-                f"{a.cache_workers or 'one (main process)'} cache worker(s)")
     import os
     flag = os.environ.get("QUIET_FLAG")      # doc 9at: the arms need a quiet machine (quiet_tp.sh pauses other jobs once set)
     if flag:
         Path(flag).touch()
         time.sleep(15)
-    n_warm = min(300, n)
-    for i in range(n_warm):                                    # warm the page cache with real misses
-        jobs.put((-1, int(qids[i]), 10))
-    for i in range(n_warm):
-        done.get(timeout=600)
+    groups = [(info["nodes"], [x for x in arms if x[0] not in node_arms])]
+    for label in node_arms:
+        groups.append((node_arms[label], [x for x in arms if x[0] == label]))
     device = a.device or device_of(Path(info["index_dir"]) / "ann_disk.index")
     logger.info(f"disk share measured on {device}")
-    disk = DiskShare(pids=[] if a.backend in ("pgvector", "s3v", "lance") else [p.pid for p in procs],
-                     container="pgv" if a.backend == "pgvector" else None, dev=device)
     out = []
-    for c in a.clients:
-        for name, t in arms:
-            hit = np.zeros(n, bool) if t is None else np.asarray(t["hit"][:n], bool)
-            dt = np.zeros(n) if t is None else np.asarray(t["dt_ms"][:n]) / 1e3
-            if t is not None and (dt > 1.0).any():
-                # a recording paused (SIGSTOP by quiet_tp.sh) inside a timed lookup records the pause: replace any
-                # cache-path time above 1 s by the median (11-23: MedRAG 0.03% QVCache, one request of 8,709 s)
-                logger.info(f"{name}: {int((dt > 1.0).sum())} cache-path times > 1 s replaced by the median")
-                dt = np.where(dt > 1.0, np.median(dt), dt)
-            aud = None
-            if t is not None and "audit_post" in t:
-                aud = np.zeros(n, bool)
-                ap_ = t["audit_post"]
-                aud[ap_[(ap_ >= 0) & (ap_ < n)]] = True
-            km = a.k_deep if (a.io_complete and name.startswith("ours")) else 10
-            fe = None
-            if t is not None and "reread_at" in t:
-                fe = np.zeros(n, np.int64)
-                at, m = t["reread_at"]
-                if a.pace_rereads:
-                    # each batch's re-reads spread over the requests up to the next batch end (as evenly as integers allow)
-                    ends = np.sort(np.asarray(at))
-                    gap = int(np.median(np.diff(ends))) if len(ends) > 1 else 1000
-                    for p_, m_ in zip(at, m):
-                        nxt = ends[ends > p_]
-                        lo = int(p_) + 1
-                        hi = int(nxt[0]) + 1 if len(nxt) else lo + gap
-                        if m_ <= 0 or lo >= n or lo < 0:
-                            continue
-                        width = hi - lo
-                        q_, r_ = divmod(int(m_), width)
-                        seg = np.full(width, q_, np.int64)
-                        seg[:r_] += 1
-                        hi_c = min(hi, n)
-                        fe[lo:hi_c] += seg[:hi_c - lo]
+    for group_nodes, group_arms in groups:
+        info = dict(info, nodes=group_nodes)
+        ctx = mp.get_context("fork")
+        jobs, done = ctx.Queue(), ctx.Queue()
+        procs = [ctx.Process(target=worker, args=(info, str(query_file(w)), jobs, done, np.int8 if w.name.startswith("spacev") else np.float32), daemon=True)
+                 for _ in range(a.backend_procs)]
+        for p in procs:
+            p.start()
+        for _ in procs:
+            done.get(timeout=3600)
+        creq, cprocs = None, []
+        if a.cache_workers > 0:
+            creq = ctx.Queue()
+            cprocs = [ctx.Process(target=cache_worker, args=(creq, jobs, done), daemon=True) for _ in range(a.cache_workers)]
+            for p in cprocs:
+                p.start()
+        logger.info(f"{w.name}: {a.backend_procs} backend processes ready; L {info['L']} beam {info['W']}; {n} requests; "
+                    f"{a.cache_workers or 'one (main process)'} cache worker(s)")
+        n_warm = min(300, n)
+        for i in range(n_warm):                                    # warm the page cache with real misses
+            jobs.put((-1, int(qids[i]), 10))
+        for i in range(n_warm):
+            done.get(timeout=600)
+        disk = DiskShare(pids=[] if a.backend in ("pgvector", "s3v", "lance") else [p.pid for p in procs],
+                         container="pgv" if a.backend == "pgvector" else None, dev=device)
+        for c in a.clients:
+            for name, t in group_arms:
+                hit = np.zeros(n, bool) if t is None else np.asarray(t["hit"][:n], bool)
+                dt = np.zeros(n) if t is None else np.asarray(t["dt_ms"][:n]) / 1e3
+                if t is not None and (dt > 1.0).any():
+                    # a recording paused (SIGSTOP by quiet_tp.sh) inside a timed lookup records the pause: replace any
+                    # cache-path time above 1 s by the median (11-23: MedRAG 0.03% QVCache, one request of 8,709 s)
+                    logger.info(f"{name}: {int((dt > 1.0).sum())} cache-path times > 1 s replaced by the median")
+                    dt = np.where(dt > 1.0, np.median(dt), dt)
+                aud = None
+                if t is not None and "audit_post" in t:
+                    aud = np.zeros(n, bool)
+                    ap_ = t["audit_post"]
+                    aud[ap_[(ap_ >= 0) & (ap_ < n)]] = True
+                km = a.k_deep if (a.io_complete and name.startswith("ours")) else 10
+                fe = None
+                if t is not None and "reread_at" in t:
+                    fe = np.zeros(n, np.int64)
+                    at, m = t["reread_at"]
+                    if a.pace_rereads:
+                        # each batch's re-reads spread over the requests up to the next batch end (as evenly as integers allow)
+                        ends = np.sort(np.asarray(at))
+                        gap = int(np.median(np.diff(ends))) if len(ends) > 1 else 1000
+                        for p_, m_ in zip(at, m):
+                            nxt = ends[ends > p_]
+                            lo = int(p_) + 1
+                            hi = int(nxt[0]) + 1 if len(nxt) else lo + gap
+                            if m_ <= 0 or lo >= n or lo < 0:
+                                continue
+                            width = hi - lo
+                            q_, r_ = divmod(int(m_), width)
+                            seg = np.full(width, q_, np.int64)
+                            seg[:r_] += 1
+                            hi_c = min(hi, n)
+                            fe[lo:hi_c] += seg[:hi_c - lo]
+                    else:
+                        keep = (at >= 0) & (at < n)
+                        np.add.at(fe, at[keep], m[keep])
+                if t is not None and a.fetch_reads and "fetched" in t:
+                    ff = np.asarray(t["fetched"][:n], np.int64)
+                    fe = (np.zeros(n, np.int64) if fe is None else fe)
+                    fe[:len(ff)] += ff
+                for attempt in range(1, SHARE_ATTEMPTS + 1):
+                    io0 = disk.read()
+                    if a.cache_workers > 0:
+                        r = run_arm_workers(name, hit, dt, qids, c, jobs, done, creq, a.cache_workers, audit=aud, k_miss=km, fetch=fe,
+                                            per_batch=a.per_batch)
+                    else:
+                        r = run_arm(name, hit, dt, qids, c, jobs, done, audit=aud, k_miss=km, fetch=fe, per_batch=a.per_batch)
+                        r.update(cache_workers=0, cache_cpu_s=float(np.sum(dt)), cache_util=float(np.sum(dt)) / r["wall_s"])
+                    r["io"] = disk.delta(io0)
+                    r["nodes"] = info["nodes"]
+                    r["backend"] = a.backend
+                    r["io_attempts"] = attempt
+                    if share_is_valid(r["io"]):
+                        break
+                    logger.warning(f"{name}: backend read {100 * r['io']['backend_share']:.0f}% of the disk's bytes (attempt {attempt}); "
+                                   f"{'rerunning' if attempt < SHARE_ATTEMPTS else 'giving up'}")
                 else:
-                    keep = (at >= 0) & (at < n)
-                    np.add.at(fe, at[keep], m[keep])
-            if t is not None and a.fetch_reads and "fetched" in t:
-                ff = np.asarray(t["fetched"][:n], np.int64)
-                fe = (np.zeros(n, np.int64) if fe is None else fe)
-                fe[:len(ff)] += ff
-            for attempt in range(1, SHARE_ATTEMPTS + 1):
-                io0 = disk.read()
-                if a.cache_workers > 0:
-                    r = run_arm_workers(name, hit, dt, qids, c, jobs, done, creq, a.cache_workers, audit=aud, k_miss=km, fetch=fe,
-                                        per_batch=a.per_batch)
-                else:
-                    r = run_arm(name, hit, dt, qids, c, jobs, done, audit=aud, k_miss=km, fetch=fe, per_batch=a.per_batch)
-                    r.update(cache_workers=0, cache_cpu_s=float(np.sum(dt)), cache_util=float(np.sum(dt)) / r["wall_s"])
-                r["io"] = disk.delta(io0)
-                r["nodes"] = info["nodes"]
-                r["backend"] = a.backend
-                r["io_attempts"] = attempt
-                if share_is_valid(r["io"]):
-                    break
-                logger.warning(f"{name}: backend read {100 * r['io']['backend_share']:.0f}% of the disk's bytes (attempt {attempt}); "
-                               f"{'rerunning' if attempt < SHARE_ATTEMPTS else 'giving up'}")
-            else:
-                raise SystemExit(f"{name}: backend share below {MIN_BACKEND_SHARE} in {SHARE_ATTEMPTS} attempts; other processes use the disk")
-            out.append(r)
-            logger.info(f"clients {c:3d} {name:12s} hit {100 * r['hit_rate']:5.1f}% audits {r['audits']} rereads {r['vector_rereads']} k {km}  {r['qps']:7.1f} QPS  "
-                        f"mean {r['mean_ms']:.1f} ms  p50 {r['p50_ms']:.1f}  p99 {r['p99_ms']:.1f}  cache util {r['cache_util']:.2f} "
-                        f"(W {r['cache_workers']})  disk {r['io']}")
+                    raise SystemExit(f"{name}: backend share below {MIN_BACKEND_SHARE} in {SHARE_ATTEMPTS} attempts; other processes use the disk")
+                out.append(r)
+                logger.info(f"clients {c:3d} {name:12s} hit {100 * r['hit_rate']:5.1f}% audits {r['audits']} rereads {r['vector_rereads']} k {km}  {r['qps']:7.1f} QPS  "
+                            f"mean {r['mean_ms']:.1f} ms  p50 {r['p50_ms']:.1f}  p99 {r['p99_ms']:.1f}  cache util {r['cache_util']:.2f} "
+                            f"(W {r['cache_workers']})  disk {r['io']}")
+        for _ in cprocs:
+            creq.put(None)
+        for _ in procs:
+            jobs.put(None)
+        for p_ in procs:
+            p_.join(timeout=120)
     if flag:
         Path(flag).unlink(missing_ok=True)
-    for _ in cprocs:
-        creq.put(None)
-    for _ in procs:
-        jobs.put(None)
     path = Path(a.out or RES / "throughput" / f"replay_{w.name}.json")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(out, indent=1))

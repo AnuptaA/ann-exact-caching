@@ -3,8 +3,8 @@ labels) at every budget of the plan, full streams, seeds 0 and 1. Each run's log
 working state; common.main writes working_state.json. Windows below T come from the logs (served_retention_exact_sum).
 
 Budgets: spacev and triviaqa 1% and 10%; laion 0.3, 1, 3, 10%; medrag 0.03, 0.1, 0.3%. The decision budget comes first (it is
-the one dry runs use). The tuned search list core_ef1 exists only at the decision budget (r01a-tune); the other budgets use the
-design value of common.EF1_DESIGN."""
+the one dry runs use). The tuned search list core_ef1 is read per cell and budget (r01a-tune at the decision budget,
+e01-tune-budgets at the others); a missing file stops the round."""
 import importlib.util
 import sys
 from pathlib import Path
@@ -46,12 +46,6 @@ def cells(dataset):
     return out
 
 
-def variant_for(dataset, cell, budget):
-    """The accounting variant whose tuning file exists: only the decision budget is tuned."""
-    tuned = (common.REPO / common.tuning_input(cell, budget, DEEP.variant(dataset))).exists()
-    return DEEP.variant(dataset) if tuned else None
-
-
 def run_name(cell, budget, seed):
     return f"{cell}_b{budget:g}_s{seed}"
 
@@ -61,7 +55,7 @@ def jobs(dataset, cell, budget, threads):
     for seed in SEEDS:
         name = run_name(cell, budget, seed)
         sets = common.base_sets(cell, budget, common.RUNS / RUN / dataset / name, None, threads, seed=seed,
-                                variant=variant_for(dataset, cell, budget))
+                                variant=DEEP.variant(dataset))
         out.append((name, ["preset=final"] + sets))
     return out
 

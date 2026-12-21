@@ -33,9 +33,9 @@ def f01(monkeypatch, tmp_path):
     monkeypatch.setattr(common, "RUNS", tmp_path / "runs")
     for dataset in common.CELLS:
         for cell, b in mod.cells(dataset):
-            f = tmp_path / common.tuning_file(cell, mod.decision(dataset, cell), mod.DEEP.variant(dataset))
+            f = tmp_path / common.tuning_file(cell, b, mod.DEEP.variant(dataset))
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(json.dumps({"stage1": {"ef": 16}}))
+            f.write_text(json.dumps({"stage1": {"ef": 16 * (1 + int(b * 100))}}))
     return mod
 
 
@@ -79,16 +79,18 @@ def test_ours_commands_parse_and_compose_the_right_latency(f01):
     steps = {s[0]: s for s in f01.post("medrag", "medrag-ip-100k", 0.001, 8)}
     a = parse(steps["medrag-ip-100k_b0.001_ours"][1])
     assert a.budget == 0.001 and a.timing_every == 1 and a.log_served and a.seed == 0 and a.R == 100 and a.max_ball_k == 50
-    assert a.timing_compose.endswith("medrag-ip-100k_base/backend_s50_lat.npy") and a.core_shell_code == "pq"
+    assert a.timing_compose.endswith("medrag-ip-100k_base/backend_deep_lat.npy") and a.core_shell_code == "pq"
     b = parse(steps["medrag-ip-100k_b0.001_phi0.4_ours"][1])
-    assert abs(b.budget - 0.0004) < 1e-12 and b.timing_compose.endswith("medrag-ip-100k_b0.001_phi0.4_node/backend_s50_lat.npy")
+    assert abs(b.budget - 0.0004) < 1e-12 and b.timing_compose.endswith("medrag-ip-100k_b0.001_phi0.4_node/backend_deep_lat.npy")
+    assert a.timing_compose_every == 50 and b.timing_compose_every == 50
 
 
 def test_replay_commands(f01):
     steps = {s[0]: s for s in f01.post("spacev", "spacev-aker-0.6", 0.1, 8)}
     assert "--arm ours@0.01=" in steps["spacev-aker-0.6_replay_ours"][1] and "--arm ours@0.1=" in steps["spacev-aker-0.6_replay_ours"][1]
-    node = steps["spacev-aker-0.6_b0.1_replay_node"][1]
-    assert "--phi 0.0" in node and "--budget 0.1" in node and "--arm none" in node
+    cmd = steps["spacev-aker-0.6_replay_ours"][1]
+    assert "--node-budget 0.01" in cmd and "--node-budget 0.1" in cmd and "--arm none" in cmd
+    assert not any(n.endswith("_replay_node") for n in steps)
 
 
 def test_dry_mode_one_cell_with_one_phi(f01, monkeypatch):
@@ -136,25 +138,27 @@ def test_summary_tables_and_flags(tmp_path, capsys):
     def point(name, ms, qps):
         d = tmp_path / name
         d.mkdir()
+        (d / "DONE").write_text("rc 0\n")
         (d / "backend_s50.json").write_text(json.dumps({"backend": {"mean_ms": ms}}))
         (d / "throughput.json").write_text(json.dumps({"runs": [{"threads": 1, "qps": 1.0}, {"threads": 16, "qps": qps}]}))
 
     def ours(name, ms, hit):
         d = tmp_path / name
         d.mkdir()
+        (d / "DONE").write_text("rc 0\n")
         (d / "ogreedy.json").write_text(json.dumps({"timing": {"lat_ms": [ms] * 4, "hit": [True] * int(4 * hit) + [False] * (4 - int(4 * hit))}}))
 
     def replay(name, arms):
         d = tmp_path / name
         d.mkdir()
+        (d / "DONE").write_text("rc 0\n")
         (d / "replay.json").write_text(json.dumps(arms))
 
     point("c_base", 10.0, 100.0)
     point("c_b0.01_node", 9.0, 105.0)
     ours("c_b0.01_ours", 5.0, 0.5)
-    replay("c_replay_ours", [{"arm": "none", "qps": 100.0}, {"arm": "ours@0.01", "qps": 190.0,
-                                                          "io": {"device_gb": 1.0, "backend_share": 0.8}}])
-    replay("c_b0.01_replay_node", [{"arm": "none", "qps": 104.0}])
+    replay("c_replay_ours", [{"arm": "none", "qps": 100.0}, {"arm": "node@0.01", "qps": 104.0},
+                             {"arm": "ours@0.01", "qps": 190.0, "io": {"device_gb": 1.0, "backend_share": 0.8}}])
     point("c_b0.01_phi0.4_node", 9.5, 102.0)
     ours("c_b0.01_phi0.4_ours", 6.0, 0.4)
     replay("c_b0.01_phi0.4_replay", [{"arm": "none", "qps": 101.0}, {"arm": "ours_phi0.4", "qps": 150.0}])
@@ -175,28 +179,176 @@ def test_node_bytes_charges_vector_neighbors_and_map_entries(tmp_path):
     assert max_degree_of(tmp_path, 100, 1) == 64
 
 
+def stop_rule_tree(tmp_path, node_ms=5.0, ours_ms=8.0, arms=None, done=True):
+    def folder(name, files):
+        d = tmp_path / name
+        d.mkdir(exist_ok=True)
+        for f, content in files.items():
+            (d / f).write_text(json.dumps(content))
+        if done:
+            (d / "DONE").write_text("rc 0\n")
+
+    folder("c_base", {"backend_s50.json": {"backend": {"mean_ms": 10.0}}})
+    folder("c_b0.01_node", {"backend_s50.json": {"backend": {"mean_ms": node_ms}}})
+    folder("c_b0.01_ours", {"ogreedy.json": {"timing": {"lat_ms": [ours_ms], "hit": [1.0]}}})
+    arms = arms if arms is not None else [{"arm": "none", "qps": 100.0}, {"arm": "node@0.01", "qps": 120.0},
+                                          {"arm": "ours@0.01", "qps": 150.0}]
+    folder("c_replay_ours", {"replay.json": arms})
+
+
 def test_stop_rule_step_and_check(f01, tmp_path):
-    import numpy as np
     import summary
     steps = f01.post("medrag", "medrag-ip-100k", 0.003, 8)
     last = steps[-1]
     assert last[0] == "medrag-ip-100k_stop_rule" and "--stop-rule medrag-ip-100k 0.001 " in last[1]
     assert f"medrag-ip-100k_stop_rule/stop.json" in f01.expected("medrag", "medrag-ip-100k", 0.003)
-
-    def point(name, ms):
-        d = tmp_path / name
-        d.mkdir()
-        (d / "backend_s50.json").write_text(json.dumps({"backend": {"mean_ms": ms}}))
-
-    point("c_base", 10.0)
-    point("c_b0.01_node", 5.0)
-    d = tmp_path / "c_b0.01_ours"
-    d.mkdir()
-    (d / "ogreedy.json").write_text(json.dumps({"timing": {"lat_ms": [8.0], "hit": [1.0]}}))
+    stop_rule_tree(tmp_path)
     res = summary.write_stop_rule(tmp_path, "c", 0.01, tmp_path / "s" / "stop.json")
-    assert res["stop"] is True and json.loads((tmp_path / "s" / "stop.json").read_text())["node_lat_x"] == 2.0
-    (d / "ogreedy.json").write_text(json.dumps({"timing": {"lat_ms": [2.0], "hit": [1.0]}}))
-    assert summary.decision_check(tmp_path, "c", 0.01)["stop"] is False
+    assert res["stop"] is True and res["status"] == "complete"
+    assert json.loads((tmp_path / "s" / "stop.json").read_text())["node_lat_x"] == 2.0
+    stop_rule_tree(tmp_path, ours_ms=2.0)
+    res = summary.decision_check(tmp_path, "c", 0.01)
+    assert res["stop"] is False and res["node_qps_x"] == 1.2 and res["ours_qps_x"] == 1.5
+
+
+def test_stop_rule_uses_the_throughput_or_branch(tmp_path):
+    import summary
+    arms = [{"arm": "none", "qps": 100.0}, {"arm": "node@0.01", "qps": 160.0}, {"arm": "ours@0.01", "qps": 150.0}]
+    stop_rule_tree(tmp_path, node_ms=9.0, ours_ms=2.0, arms=arms)
+    assert summary.decision_check(tmp_path, "c", 0.01)["stop"] is True
+
+
+@pytest.mark.parametrize("drop", ["c_base", "c_b0.01_node", "c_b0.01_ours", "c_replay_ours"])
+def test_stop_rule_fails_loudly_when_a_step_is_missing(tmp_path, capsys, drop):
+    import shutil
+    import summary
+    stop_rule_tree(tmp_path)
+    shutil.rmtree(tmp_path / drop)
+    out = tmp_path / "s" / "stop.json"
+    assert summary.main(["--stop-rule", "c", "0.01", str(out), str(tmp_path)]) != 0
+    rec = json.loads(out.read_text())
+    assert rec["status"] == "incomplete" and rec["stop"] is None and rec["missing"]
+    assert "INCOMPLETE" in capsys.readouterr().err
+
+
+def test_stop_rule_fails_when_a_step_failed_or_an_arm_is_absent(tmp_path):
+    import summary
+    stop_rule_tree(tmp_path)
+    (tmp_path / "c_b0.01_node" / "DONE").unlink()
+    (tmp_path / "c_b0.01_node" / "FAILED").write_text("rc 1\n")
+    assert "step_c_b0.01_node" in summary.decision_check(tmp_path, "c", 0.01)["missing"]
+    stop_rule_tree(tmp_path, arms=[{"arm": "none", "qps": 100.0}, {"arm": "ours@0.01", "qps": 150.0}])
+    (tmp_path / "c_b0.01_node" / "DONE").write_text("rc 0\n")
+    assert summary.decision_check(tmp_path, "c", 0.01)["missing"] == ["node_qps"]
+
+
+def test_node_cache_message_parser():
+    from simulations.approximate_hits.node_cache_check import parse_loaded
+    assert parse_loaded("Loading index\nCaching 1,234 nodes from sample queries\ndone") == 1234
+    assert parse_loaded("node cache: 99 nodes cached\n") == 99
+    assert parse_loaded("cache list size 42\n") == 42
+    assert parse_loaded("Loading PQ\nno such line\n") is None
+
+
+def _check_args(tmp_path):
+    from types import SimpleNamespace
+    return SimpleNamespace(cell="c", budget_list=[0.01, 0.1], phi_budget=0.01, phi_list=[0.4], out=str(tmp_path / "nc" / "nodes_check.json"))
+
+
+def _fake_counts(monkeypatch, driver, cap_by_sample):
+    monkeypatch.setattr(driver, "SAMPLE", 5000)
+    monkeypatch.setattr(driver, "node_count", lambda cell, b, phi: 100 if b is None else int(1000 * b * 100 * (1 - (phi or 0.0)) + 100))
+    monkeypatch.setattr(driver, "link_dir", lambda cell, sample: sample)
+    monkeypatch.setattr(driver, "probe", lambda index, n: min(n, cap_by_sample[index]))
+
+
+def test_node_check_raises_the_sample_until_every_count_loads(monkeypatch, tmp_path):
+    import driver
+    _fake_counts(monkeypatch, driver, {5000: 500, 20000: 12000, 80000: 10 ** 9, 0: 10 ** 9})
+    driver.check(_check_args(tmp_path))
+    rec = json.loads((tmp_path / "nc" / "nodes_check.json").read_text())
+    assert rec["sample"] == 20000 and all(c["loaded"] == c["requested"] for c in rec["checks"])
+    assert [c["requested"] for c in rec["checks"]] == sorted(c["requested"] for c in rec["checks"])
+    path = tmp_path / "nc" / "nodes_check.json"
+    assert driver.verified(path, 1100)[1:] == (20000, 1100)
+
+
+def test_node_check_fails_when_no_sample_loads_the_requested_count(monkeypatch, tmp_path):
+    import driver
+    _fake_counts(monkeypatch, driver, {5000: 500, 20000: 500, 80000: 500, 0: 500})
+    with pytest.raises(SystemExit):
+        driver.check(_check_args(tmp_path))
+    rec = json.loads((tmp_path / "nc" / "nodes_check.json").read_text())
+    assert any(c["loaded"] != c["requested"] for c in rec["checks"])
+    with pytest.raises(SystemExit):
+        driver.verified(tmp_path / "nc" / "nodes_check.json", 10100)
+    with pytest.raises(SystemExit):
+        driver.verified(tmp_path / "absent.json", 100)
+
+
+def test_check_step_comes_first_and_every_point_names_it(f01):
+    steps = f01.post("laion", "rc-diffusiondb", 0.01, 8)
+    assert steps[0][0] == "rc-diffusiondb_nodes_check"
+    assert "--budget-list 0.01 0.003 0.03 0.1" in steps[0][1] and "--phi-budget 0.01 --phi-list 0.2 0.4 0.6 0.8" in steps[0][1]
+    for name, cmd, _, _ in steps[1:]:
+        if " point " in cmd or " replay " in cmd:
+            assert "--check" in cmd and "nodes_check.json" in cmd
+    assert "rc-diffusiondb_nodes_check/nodes_check.json" in f01.expected("laion", "rc-diffusiondb", 0.01)
+
+
+def test_ours_runs_use_the_ef1_tuned_for_their_budget(f01):
+    steps = {s[0]: s for s in f01.post("laion", "rc-diffusiondb", 0.03, 8)}
+    a = parse(steps["rc-diffusiondb_b0.03_ours"][1])
+    assert a.budget == 0.03 and a.core_ef1 == 16 * (1 + 3)
+    dec = {s[0]: s for s in f01.post("laion", "rc-diffusiondb", 0.01, 8)}
+    assert parse(dec["rc-diffusiondb_b0.01_ours"][1]).core_ef1 == 32
+    phi = parse(dec["rc-diffusiondb_b0.01_phi0.4_ours"][1])
+    assert phi.budget == 0.004 and phi.core_ef1 == 32
+
+
+def test_f01_stops_when_a_budgets_tuning_is_missing(f01, tmp_path):
+    (tmp_path / common.tuning_file("rc-diffusiondb", 0.03, f01.DEEP.variant("laion"))).unlink()
+    with pytest.raises(SystemExit):
+        f01.post("laion", "rc-diffusiondb", 0.03, 8)
+
+
+def test_dry_run_composes_with_the_dry_sampling_spacing(f01, monkeypatch):
+    monkeypatch.setattr(common, "DRY", True)
+    steps = {s[0]: s for s in f01.post("medrag", "medrag-ip-100k", 0.001, 8)}
+    assert parse(steps["medrag-ip-100k_b0.001_ours"][1]).timing_compose_every == 500
+
+
+def test_compose_indexing_takes_the_entry_of_the_requests_block():
+    from types import SimpleNamespace
+    import numpy as np
+    from simulations.approximate_hits.online_sim import Sim
+    sim = SimpleNamespace(timing={"compose": np.array([1.0, 2.0, 3.0]), "compose_every": 50})
+    ms = lambda pos: Sim._compose_ms(sim, pos)
+    assert (ms(0), ms(49), ms(50), ms(149)) == (1.0, 1.0, 2.0, 3.0)
+    assert ms(150) == 2.0 and ms(10 ** 6) == 2.0
+
+
+def test_miss_fetch_step_and_record(f01, tmp_path):
+    import numpy as np
+    import summary
+    steps = {s[0]: s for s in f01.post("medrag", "medrag-ip-100k", 0.003, 8)}
+    assert "--miss-fetch medrag-ip-100k " in steps["medrag-ip-100k_miss_fetch"][1]
+    assert "medrag-ip-100k_miss_fetch/miss_fetch.json" in f01.expected("medrag", "medrag-ip-100k", 0.003)
+    base = tmp_path / "c_base"
+    base.mkdir()
+    out = tmp_path / "mf" / "miss_fetch.json"
+    assert summary.main(["--miss-fetch", "c", str(out), str(tmp_path)]) == 1 and not out.exists()
+    (base / "backend_s50.json").write_text(json.dumps({"backend": {"mean_ms": 5.0},
+                                                        "deep": {"k": 100, "complexity": 100, "mean_ms": 6.0}}))
+    assert summary.main(["--miss-fetch", "c", str(out), str(tmp_path)]) == 1
+    np.save(base / "backend_deep_lat.npy", np.ones(3))
+    assert summary.main(["--miss-fetch", "c", str(out), str(tmp_path)]) == 0
+    rec = json.loads(out.read_text())
+    assert rec["rule"] == "background" and rec["applied"] == "sync" and rec["deep_ms"] == 6.0
+    (base / "backend_s50.json").write_text(json.dumps({"backend": {"mean_ms": 7.0},
+                                                        "deep": {"k": 100, "complexity": 100, "mean_ms": 6.0}}))
+    summary.main(["--miss-fetch", "c", str(out), str(tmp_path)])
+    assert json.loads(out.read_text())["rule"] == "sync"
 
 
 def test_post_runs_the_base_point_once_per_cell(f01):
@@ -209,7 +361,7 @@ def test_post_runs_the_base_point_once_per_cell(f01):
 def test_ours_step_is_pinned_to_the_recal_block(f01):
     dataset = "spacev"
     cell, b = f01.cells(dataset)[0]
-    name, cmd, _, _ = f01.ours_step(dataset, "x", cell, b, "lat.json", 16)
+    name, cmd, _, _ = f01.ours_step(dataset, "x", cell, b, "lat.json", 16, b)
     assert "taskset -c 0-3 " in cmd
     assert "--core-threads 4" in cmd
 
