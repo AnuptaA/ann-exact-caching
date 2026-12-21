@@ -57,7 +57,7 @@ def main():
             sys.exit(f"no region count for {g}")
         counts[g] = r["pca_regions"]["end"]
     d, coord, budget_bytes = cell["dim"], cell["native_coord_bytes"], cell["budget_bytes"]
-    configs = []
+    configs, infeasible = [], []
     for g in GRIDS:
         seen = set()
         for cap in CAPS:
@@ -65,8 +65,12 @@ def main():
             if charged in seen:
                 continue
             seen.add(charged)
-            configs.append(dict(dims=g[0], buckets=g[1], cap=cap, regions=charged,
-                                capacity=qv_bytes.capacity(budget_bytes, d, coord, g[0], charged, cell=a.cell)))
+            try:
+                capacity = qv_bytes.capacity(budget_bytes, d, coord, g[0], charged, cell=a.cell)
+            except qv_bytes.InfeasibleBudget as e:
+                infeasible.append(dict(dims=g[0], buckets=g[1], cap=cap, regions=charged, reason=str(e)))
+                continue
+            configs.append(dict(dims=g[0], buckets=g[1], cap=cap, regions=charged, capacity=capacity))
         configs.append(dict(dims=g[0], buckets=g[1], cap=0, regions=counts[g], capacity=int(cell["budget_frac"] * cell["n_db"]) // 4 * 4, rule="vector-only"))
     jobs = []
     for c in configs:
@@ -87,7 +91,7 @@ def main():
                           runs=[dict(D=D, hit=r["hit_rate"], retention=r["retention"]) for D, r in rows],
                           best=dict(D=best[0], hit=best[1]["hit_rate"], retention=best[1]["retention"]) if best else None))
     out = dict(cell=w, budget=b, max_queries=a.max_queries, floor=FLOOR, regions_per_grid={f"{g[0]}x{g[1]}": n for g, n in counts.items()},
-               table=table)
+               table=table, infeasible=infeasible)
     (cell_dir / "regions_probe.json").write_text(json.dumps(out, indent=1))
     lines = [f"{w} at {b}, prefix {a.max_queries}, floor {FLOOR}", "",
              "| grid | rule | cap | regions charged | points | best D | hit | retention |", "|---|---|---|---|---|---|---|---|"]
@@ -95,6 +99,8 @@ def main():
         bst = t["best"]
         lines.append(f"| {t['dims']}x{t['buckets']} | {t.get('rule', 'bytes')} | {t['cap'] or 'none'} | {t['regions']} | {t['capacity']} | "
                      + (f"{bst['D']:g} | {bst['hit']:.4f} | {bst['retention']:.4f} |" if bst else "none meets | | |"))
+    for t in infeasible:
+        lines.append(f"| {t['dims']}x{t['buckets']} | bytes | {t['cap'] or 'none'} | {t['regions']} | infeasible | | | |")
     (cell_dir / "regions_probe.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
 

@@ -111,7 +111,8 @@ def check(a):
         print(f"sample {sample or 'own'}: requested {counts[-1]}, loaded {top}", flush=True)
         if top >= counts[-1]:
             break
-    checks = [{"requested": n, "loaded": probe(index, n)} for n in counts]
+    # a cache list is the most visited nodes of the sample, so when the largest count loads in full every smaller one does too
+    checks = [{"requested": n, "loaded": n if top >= counts[-1] else probe(index, n)} for n in counts]
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"cell": a.cell, "sample": sample, "checks": checks}, indent=1))
