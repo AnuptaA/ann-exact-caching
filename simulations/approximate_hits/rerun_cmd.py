@@ -23,7 +23,7 @@ def command(args, python=".venv-core/bin/python"):
     OLD_DEFAULTS = {"og_credit_age": False}
     for k_, v_ in OLD_DEFAULTS.items():
         args.setdefault(k_, v_)
-    out = []
+    out = ["--preset none"]      # the listed options are relative to the parser's own defaults
     for act in p._actions:
         if not act.option_strings or act.dest == "help" or act.dest == "preset" or act.dest not in args:
             continue

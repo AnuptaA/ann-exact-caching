@@ -2915,13 +2915,16 @@ def load(prep, args):
     return D, streams
 
 
+DEFAULT_PRESET = "final"
+
+
 class PresetParser(argparse.ArgumentParser):
     """--preset NAME sets the parser's defaults from presets.py before the options are parsed, so every caller of
     make_parser() gets it and explicit options still win."""
 
     def parse_known_args(self, args=None, namespace=None):
         argv = list(sys.argv[1:] if args is None else args)
-        name = None
+        name = DEFAULT_PRESET
         for i, tok in enumerate(argv):
             if tok == "--preset" and i + 1 < len(argv):
                 name = argv[i + 1]
@@ -2939,8 +2942,9 @@ def make_parser():
     """The simulator's options (also used by eval_timing_online.py's drift-handling ours, which
     runs this simulator's controller live)."""
     ap = PresetParser(formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    ap.add_argument("--preset", choices=sorted(PRESETS), default=None,
-                    help="presets.py: the options that define a design (v9: DESIGN.md); options given explicitly override it")
+    ap.add_argument("--preset", choices=sorted(PRESETS) + ["none"], default=DEFAULT_PRESET,
+                    help="presets.py: the options that define a design (v9 is the legacy design, none keeps the parser defaults); "
+                         "options given explicitly override it")
     ap.add_argument("--prep", type=str, default="simulations/approximate_hits/results/online/esci1m")
     ap.add_argument("--og-evict", choices=["utility", "lru"], default="utility",
                     help="ogreedy: victims by credit per vector (only when below the candidate's gain "
@@ -3119,7 +3123,7 @@ def make_parser():
                          "share of the backend's top-k that is cached (the same with an exact backend)")
     ap.add_argument("--budget", type=float, default=0.1, help="memory, fraction of database")
     ap.add_argument("--f", type=float, default=0.85, help="share of budget for the cache")
-    ap.add_argument("--R", type=int, default=500)
+    ap.add_argument("--R", type=int, default=100)
     ap.add_argument("--bits", type=int, default=4)
     ap.add_argument("--batch", type=int, default=1000)
     ap.add_argument("--warmup", type=int, default=None,
@@ -3151,8 +3155,8 @@ def make_parser():
     ap.add_argument("--oracle-score", type=int, nargs=2, default=None, metavar=("START", "END"),
                     help="ORACLE probe: the warm-up cache is chosen by greedy on the requests "
                          "stream[START:END] (later than the warm-up); candidates are 60%% of the warm-up")
-    ap.add_argument("--max-ball-k", type=int, default=None,
-                    help="largest ball size K greedy may choose (default: 500; sizes are 10 20 50 100 200 500)")
+    ap.add_argument("--max-ball-k", type=int, default=50,
+                    help="largest ball size K greedy may choose (sizes are 10 20 50 100 200 500)")
     ap.add_argument("--shell-p-cap", type=float, default=1.0,
                     help="11-27: largest shell sampling rate (core cache). With PQ shells p would reach 1 and the intruder count scan "
                          "every shell vector of the 10 best-fitting entries; a cap trades estimate noise for decide time")

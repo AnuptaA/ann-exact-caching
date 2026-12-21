@@ -275,3 +275,24 @@ def test_final_preset_uses_pq_shells_and_auto_miss_fetch():
 
     args = make_parser().parse_args(["--preset", "final"] + fx.CELL)
     assert (args.core_shell_code, args.f, args.miss_fetch) == ("pq", 0.99, "auto")
+
+
+def test_final_is_the_default_preset():
+    from simulations.approximate_hits.online_sim import make_parser
+    from simulations.approximate_hits.presets import FINAL
+    args = vars(make_parser().parse_args([]))
+    assert args["preset"] == "final" and all(args[k] == v for k, v in FINAL.items())
+    assert args["R"] == 100 and args["max_ball_k"] == 50
+    legacy = vars(make_parser().parse_args(["--preset", "v9"]))
+    assert legacy["graph_m"] != FINAL["graph_m"]
+
+
+def test_run_command_is_independent_of_the_default_preset():
+    from simulations.approximate_hits.rerun_cmd import command
+    from simulations.approximate_hits.online_sim import make_parser
+    base = vars(make_parser().parse_args(["--preset", "v9"]))
+    cmd = command(base)
+    assert "--preset none" in cmd
+    import shlex
+    toks = shlex.split(cmd.split("online_sim.py", 1)[1])
+    assert vars(make_parser().parse_args(toks))["debt_auto"] == base["debt_auto"]

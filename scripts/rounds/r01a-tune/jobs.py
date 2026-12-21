@@ -39,7 +39,7 @@ def jobs(dataset, cell, budget, threads):
         if (common.REPO / common.tuning_file(cell, budget, name)).exists():
             continue
         run_dir = common.RUNS / RUN / dataset / f"state_{cell}_{name}"
-        sets = common.base_sets(cell, budget, run_dir, COLD_START_QUERIES, threads)
+        sets = ["preset=v9"] + common.base_sets(cell, budget, run_dir, COLD_START_QUERIES, threads)
         sets += accounting_sets(m, pool) + [f"save_state={common.state_file(cell, budget, name)}"]
         out.append((f"state_{cell}_{name}", sets))
     return out

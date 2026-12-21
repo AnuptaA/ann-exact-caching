@@ -33,7 +33,7 @@ def test_preset_equals_explicit_options():
     from simulations.approximate_hits import online_sim as osim
     cell = ["--R", "100", "--budget", "0.1", "--batch", "500", "--cal-span", "2000"]
     a = vars(osim.make_parser().parse_args(["--preset", "v9"] + cell))
-    b = vars(osim.make_parser().parse_args(fx.V9_CLI + cell))
+    b = vars(osim.make_parser().parse_args(["--preset", "none"] + fx.V9_CLI + cell))
     a.pop("preset")
     b.pop("preset")
     assert a == b
