@@ -15,7 +15,7 @@ SETTINGS = f"{common.PY} scripts/rounds/baseline_settings.py"
 
 
 def cells(dataset):
-    return bs.scale_cells() if dataset == "scale" else []
+    return bs.scale_cells() if dataset == "spacev" else []
 
 
 def jobs(dataset, cell, budget, threads):

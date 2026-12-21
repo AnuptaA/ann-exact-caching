@@ -35,7 +35,7 @@ def dry(monkeypatch):
 def test_round_files(rnd):
     d = REPO / "scripts" / "rounds" / rnd
     assert (d / "BRANCH").read_text().strip() == "recal"
-    names = ["scale"] if "scale" in rnd else ["spacev", "triviaqa", "laion", "medrag"]
+    names = ["spacev"] if "scale" in rnd else ["spacev", "triviaqa", "laion", "medrag"]
     for n in names:
         assert f"run.py {rnd} {n}" in (d / f"{n}.sh").read_text()
 
@@ -116,22 +116,26 @@ def test_scale_rounds(dry):
     assert bs.scale_cells()[0] == ("spacev-aker-0.6-n1000000", 0.01) and len(bs.scale_cells()) == 16
     assert bs.scale_split("spacev-aker-0.99-n30000000") == ("0.99", 30000000)
     prep = load("f08a-scale-prep")
-    assert [s[0] for s in prep.post("scale", "spacev-aker-0.6-n30000000", 0.01, 8)] == [
-        "base_100m", "spacev-aker-0.6_check", "spacev-aker-0.6-n30000000_prep"]
+    assert [s[0] for s in prep.post("spacev", "spacev-aker-0.6-n30000000", 0.01, 8)] == [
+        "fetch_spacev1b", "base_100m", "spacev-aker-0.6_check", "spacev-aker-0.6-n30000000_prep"]
     ours = load("f08b-scale-ours")
-    (name, sets), = [j for j in ours.jobs("scale", "spacev-aker-0.6-n1000000", 0.01, 8) if j[0].endswith("_s0")]
+    (name, sets), = [j for j in ours.jobs("spacev", "spacev-aker-0.6-n1000000", 0.01, 8) if j[0].endswith("_s0")]
     cmd = common.run_command(sets)
     assert "--core-shell-code sq" in cmd and "--backend-file" not in cmd and "--max-queries 30000" in cmd
     assert "online/spacev-aker-0.6-n1000000" in cmd
     for rnd in ("f08c-scale-aker", "f08d-scale-qvcache"):
-        steps = load(rnd).post("scale", "spacev-aker-0.6-n1000000", 0.01, 8)
+        steps = load(rnd).post("spacev", "spacev-aker-0.6-n1000000", 0.01, 8)
         assert any(s[0].endswith("select") or s[0].endswith("tuned") for s in steps)
-    assert common.PARALLEL["scale"] == 4
+    assert [mod.cells("scale") for mod in (prep, ours)] == [[], []]
+    assert len(prep.cells("spacev")) == 16
+    assert all(not (REPO / "scripts/rounds" / r / "scale.sh").exists() and (REPO / "scripts/rounds" / r / "spacev.sh").exists()
+               for r in ("f08a-scale-prep", "f08b-scale-ours", "f08c-scale-aker", "f08d-scale-qvcache"))
+    assert all("f07" < r for r in ("f08a-scale-prep", "f08b-scale-ours", "f08c-scale-aker", "f08d-scale-qvcache"))
 
 
 def test_dry_trim_picks_the_smallest_scale_prefix(dry):
     mod = load("f08b-scale-ours")
-    cells, js = common.dry_trim(mod.cells("scale"), lambda c, b: mod.jobs("scale", c, b, 8))
+    cells, js = common.dry_trim(mod.cells("spacev"), lambda c, b: mod.jobs("spacev", c, b, 8))
     assert cells == [("spacev-aker-0.6-n1000000", 0.01)] and len(js) == 1
 
 

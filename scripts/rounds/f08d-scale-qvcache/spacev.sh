@@ -1,4 +1,4 @@
 #!/bin/bash
-# f08d-scale-qvcache: scale
+# f08d-scale-qvcache: spacev
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
-exec "${RECAL_PY:-.venv-core/bin/python}" scripts/rounds/run.py f08d-scale-qvcache scale
+exec "${RECAL_PY:-.venv-core/bin/python}" scripts/rounds/run.py f08d-scale-qvcache spacev

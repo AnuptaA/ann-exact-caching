@@ -25,7 +25,7 @@ QV = _module("f07-qvcache")
 
 
 def cells(dataset):
-    return bs.scale_cells() if dataset == "scale" else []
+    return bs.scale_cells() if dataset == "spacev" else []
 
 
 def jobs(dataset, cell, budget, threads):
