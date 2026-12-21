@@ -62,6 +62,17 @@ def old_budget_step(dataset, cell, budget, mode):
             str(out / "aker.json"), [])
 
 
+def vec_out(dataset, cell, budget, mode):
+    return common.RUNS / RUN / dataset / f"{cell}_b{budget:g}_{mode}_vectoronly" / "out"
+
+
+def vec_step(dataset, cell, budget, mode):
+    """Robustness line: the audited run's tuned setting on the full stream under the vector-only rule (pool = budget x N)."""
+    out = vec_out(dataset, cell, budget, mode)
+    return (f"{cell}_b{budget:g}_{mode}_vectoronly", f"{SETTINGS} timed-aker-vec {mode} {cell} {budget:g} {bs.T0:g} 10 {out}",
+            str(out / "aker.json"), [])
+
+
 def tune_steps(cell, budget, T, k):
     tail = ("" if T == bs.T0 else f"_T{T:g}") + ("" if k == 10 else f"_k{k}")
     marker = tune_marker(cell, budget, T, k)
@@ -81,6 +92,8 @@ def post(dataset, cell, budget, threads):
         steps += [timed_step(dataset, cell, budget, bs.T0, 10, mode, st) for mode in ("aker", "prox")]
     if (cell, budget) in bs.ROBUST:
         steps += [old_budget_step(dataset, cell, budget, mode) for mode in ("aker", "prox")]
+    if (cell, budget) in bs.DECISION:
+        steps += [vec_step(dataset, cell, budget, mode) for mode in ("aker", "prox")]
     return steps
 
 
@@ -94,4 +107,6 @@ def expected(dataset, cell, budget):
         out += [str(out_dir(dataset, cell, budget, bs.T0, 10, mode, bs.DRIFT[cell]) / "aker.json") for mode in ("aker", "prox")]
     if (cell, budget) in bs.ROBUST:
         out += [str(old_budget_out(dataset, cell, budget, mode) / "aker.json") for mode in ("aker", "prox")]
+    if (cell, budget) in bs.DECISION:
+        out += [str(vec_out(dataset, cell, budget, mode) / "aker.json") for mode in ("aker", "prox")]
     return out

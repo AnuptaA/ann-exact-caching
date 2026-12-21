@@ -108,6 +108,8 @@ def post(dataset, cell, budget, threads):
                       str(d / "pca_check.json"), [str(d / "pca_check.json")]))
     if (cell, budget) in bs.ROBUST:
         steps += old_budget_steps(cell, budget)
+    if (cell, budget) in bs.DECISION:
+        steps += vec_steps(cell, budget)
     steps.append((f"{cell}_b{budget:g}_untuned", f"{SETTINGS} qv-untuned {cell} {budget:g} 10",
                   str(bs.qv_cell_dir(cell, budget) / "untuned.json"), [str(bs.qv_cell_dir(cell, budget) / "untuned.json")]))
     return steps
@@ -122,6 +124,15 @@ def old_budget_steps(cell, budget):
              str(d / "old_budget.json"), [str(d / "old_budget.json")])]
 
 
+def vec_steps(cell, budget):
+    """Robustness line: the tuned setting on the full stream under the vector-only rule; vector_only.json next to final.json."""
+    d = bs.qv_cell_dir(cell, budget)
+    key = f"{cell}_b{budget:g}"
+    return [(f"{key}_veccell", f"{SETTINGS} qv-cell-vec {cell} {budget:g} 10", f"{d}_vectoronly/cell.json", []),
+            (f"{key}_vecbudget", f"{bs.qv_env(10, bs.QV_TIMED_CPUSET)} {SIM}/qv_det_old.py {cell}:{budget:g} vectoronly",
+             str(d / "vector_only.json"), [str(d / "vector_only.json")])]
+
+
 def expected(dataset, cell, budget):
     out = []
     for T, k in [(bs.T0, 10)] + variants(cell, budget):
@@ -132,4 +143,6 @@ def expected(dataset, cell, budget):
         out.append(str(bs.qv_cell_dir(cell, budget) / "pca_check.json"))
     if (cell, budget) in bs.ROBUST:
         out.append(str(bs.qv_cell_dir(cell, budget) / "old_budget.json"))
+    if (cell, budget) in bs.DECISION:
+        out.append(str(bs.qv_cell_dir(cell, budget) / "vector_only.json"))
     return out

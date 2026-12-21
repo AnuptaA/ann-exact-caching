@@ -79,6 +79,7 @@ def main():
     ap.add_argument("--capacity", type=int, default=0, help="cached points; 0: the cell's budget (qv_det_final.py sizes each "
                     "configuration at its own region count)")
     ap.add_argument("--regions-charged", type=int, default=0, help="region records the capacity was sized for (recorded only)")
+    ap.add_argument("--max-regions", type=int, default=0, help="upstream max_regions: FIFO eviction of learned region thresholds above this count; 0: unlimited (upstream default and the authors' evaluation)")
     ap.add_argument("--settle-ms", type=float, default=0.0, help="wait after a miss so the async insert can finish")
     ap.add_argument("--det", action="store_true", help="deterministic: insert and theta updates synchronous and in order "
                     "(1 insert thread, no lazy theta updates, wait for the background work after every miss); needs the "
@@ -111,11 +112,11 @@ def main():
         import mem_probe
         mem_probe.snapshot(a.mem_report, "before_cache")
     cache = qvc.QVCache(str(base), str(Path(a.out).with_suffix(".pca")), a.R, a.memory_L, 8, 8, 1.2, a.threads, a.threads, False,
-                        a.p, a.D, capacity, 2, bool(a.regional), a.pca_dim, a.buckets, 2 ** 63,
+                        a.p, a.D, capacity, 2, bool(a.regional), a.pca_dim, a.buckets, a.max_regions or 2 ** 63,
                         a.insert_threads, not a.det, a.mini, False, 32, qvc.Metric.L2 if hasattr(qvc, "Metric") else None, backend) \
         if hasattr(qvc, "Metric") else qvc.QVCache(str(base), str(Path(a.out).with_suffix(".pca")), a.R, a.memory_L, 8, 8, 1.2,
                                                     a.threads, a.threads, False, a.p, a.D, capacity, 2,
-                                                    bool(a.regional), a.pca_dim, a.buckets, 2 ** 63, a.insert_threads, not a.det,
+                                                    bool(a.regional), a.pca_dim, a.buckets, a.max_regions or 2 ** 63, a.insert_threads, not a.det,
                                                     a.mini, False, 32, backend=backend)
     if a.mem_report:
         mem_probe.snapshot(a.mem_report, "after_init", vectors=int(cache.get_number_of_vectors_in_memory_index()),

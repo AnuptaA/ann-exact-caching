@@ -77,6 +77,7 @@ ROBUST = {("spacev-aker-0.6", 0.01), ("rc-diffusiondb", 0.01)}
 T0 = 0.9
 AKER_ROUNDS, AKER_ROUNDS_OTHER_T = 3, 4
 QV_PREFIX = 40000
+E00_RES = "qvcache_det_diskann_e00"        # round e00-qvregions (region-count experiment)
 TSWEEP_T = (0.8, 0.85, 0.95)
 VARYK_K = (1, 5, 100)
 TUNE_WORKERS = {"spacev": 8, "triviaqa": 8, "laion": 8, "medrag": 8, "scale": 8}
@@ -273,9 +274,19 @@ def qv_points_old(budget, n_db, d, coord):
     return max(QV_N_MINI, points // QV_N_MINI * QV_N_MINI)
 
 
-def pool_frac(cell, budget, k=10, old=False):
+def aker_pool_slots_vec(budget, n_db, d, coord, k=10):
+    """Pool slots under the vector-only rule (jd's: one native vector per slot, no structure bytes; robustness line)."""
+    return max(1, int(budget * n_db))
+
+
+def qv_points_vec(budget, n_db, d, coord):
+    """QVCache points under the vector-only rule: the budget in native vectors (the paper's own sizing)."""
+    return max(QV_N_MINI, int(budget * n_db) // QV_N_MINI * QV_N_MINI)
+
+
+def pool_frac(cell, budget, k=10, old=False, vec=False):
     n_db, d, coord = cell_geometry(cell)
-    slots = aker_pool_slots_old if old else aker_pool_slots
+    slots = aker_pool_slots_vec if vec else aker_pool_slots_old if old else aker_pool_slots
     return slots(budget, n_db, d, coord, k) / n_db
 
 
@@ -316,7 +327,7 @@ def select_aker(cell, budget, T=T0, k=10):
     return out
 
 
-def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False):
+def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False, vector_only=False):
     """One timed run of Aker or Proximity+ at the tuned setting: the cache path timed, misses charged DiskANN's measured latency."""
     data = json.loads((common.REPO / tuned_path("aker", cell, budget, T, k)).read_text())
     tuned = data[mode]
@@ -334,7 +345,7 @@ def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False):
     boost = f"{tp}/boost-install/lib:{tp}/faiss-install/lib64"
     sp = aker_series.parse(tuned["series"])
     filt = "".join(f" {k_}={v}" for k_, v in aker_series.env(tuned["series"]).items())
-    frac = pool_frac(cell, budget, k, old=True) if old_budget else data.get("pool_frac")
+    frac = pool_frac(cell, budget, k, old=old_budget, vec=vector_only) if old_budget or vector_only else data.get("pool_frac")
     if frac is not None:
         sets += [f"aker_real_pool_frac={frac}"]
     if mode == "prox":
@@ -350,7 +361,7 @@ def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False):
     return subprocess.run(cmd, shell=True, cwd=common.REPO).returncode
 
 
-def qv_cell(cell, budget, k=10):
+def qv_cell(cell, budget, k=10, out=None):
     """cell.json of qv_real.py under results/<qv_res>/<cell>/b<budget>: stream, labels, budget in vectors (cache points whose vectors,
     graphs and PCA state cost the byte budget, qv_points); dry: a short stream."""
     import numpy as np
@@ -362,7 +373,7 @@ def qv_cell(cell, budget, k=10):
     meta = json.loads((prep / "meta.json").read_text())
     p = AKER / WORKLOADS[meta["trace"]]["base"]
     db = p.with_name(p.stem + "-f32.npy")
-    out = qv_cell_dir(cell, budget, k)
+    out = out or qv_cell_dir(cell, budget, k)
     out.mkdir(parents=True, exist_ok=True)
     if LABELS == "diskann":
         np.save(out / "top.npy", np.load(backend_file(cell))["answer_0.95"])
@@ -387,20 +398,28 @@ def qv_cell(cell, budget, k=10):
     print(cell, budget, cell_json["budget"], "vectors,", len(stream), "requests, warm-up", cell_json["warmup"])
 
 
-def qv_cell_old(cell, budget, k=10):
-    """Cell folder b<budget>_oldbudget: the audited cell's stream and labels at the pre-audit point count (robustness line)."""
+def qv_cell_variant(cell, budget, k, suffix, points):
+    """Cell folder b<budget><suffix>: the audited cell's stream and labels at another point count (robustness lines)."""
     import shutil
     src = common.REPO / qv_cell_dir(cell, budget, k)
-    dst = src.with_name(src.name + "_oldbudget")
+    dst = src.with_name(src.name + suffix)
     dst.mkdir(parents=True, exist_ok=True)
     cfg = json.loads((src / "cell.json").read_text())
     n_db, d, coord = cell_geometry(cell)
-    cfg["budget"] = qv_points_old(budget, n_db, d, coord)
+    cfg["budget"] = points(budget, n_db, d, coord)
     for name in ("stream.npy", "top.npy"):
         if (src / name).exists():
             shutil.copyfile(src / name, dst / name)
     (dst / "cell.json").write_text(json.dumps(cfg, indent=1))
-    print(cell, budget, "old budget", cfg["budget"], "points")
+    print(cell, budget, suffix.strip("_"), cfg["budget"], "points")
+
+
+def qv_cell_old(cell, budget, k=10):
+    qv_cell_variant(cell, budget, k, "_oldbudget", qv_points_old)
+
+
+def qv_cell_vec(cell, budget, k=10):
+    qv_cell_variant(cell, budget, k, "_vectoronly", qv_points_vec)
 
 
 def qv_untuned(cell, budget, k=10):
@@ -440,10 +459,16 @@ def main(argv):
         return timed_aker(a[0], a[1], float(a[2]), float(a[3]), int(a[4]), a[5], a[6] if len(a) > 6 else "trace")
     elif cmd == "timed-aker-old":
         return timed_aker(a[0], a[1], float(a[2]), float(a[3]), int(a[4]), a[5], "trace", old_budget=True)
+    elif cmd == "timed-aker-vec":
+        return timed_aker(a[0], a[1], float(a[2]), float(a[3]), int(a[4]), a[5], "trace", vector_only=True)
     elif cmd == "pool-frac":
         print(f"{pool_frac(a[0], float(a[1]), int(a[2])):.8f}")
     elif cmd == "qv-cell-old":
         qv_cell_old(a[0], float(a[1]), int(a[2]))
+    elif cmd == "qv-cell-e00":
+        qv_cell(a[0], float(a[1]), 10, Path(common.RES) / E00_RES / a[0] / f"b{float(a[1]):g}")
+    elif cmd == "qv-cell-vec":
+        qv_cell_vec(a[0], float(a[1]), int(a[2]))
     elif cmd == "qv-cell":
         qv_cell(a[0], float(a[1]), int(a[2]))
     elif cmd == "qv-untuned":

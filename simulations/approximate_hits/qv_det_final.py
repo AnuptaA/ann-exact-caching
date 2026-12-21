@@ -28,6 +28,7 @@ def load(f):
 
 def extra_of(args, more=()):
     sized = ["--capacity", str(args["capacity"]), "--regions-charged", str(args.get("regions_charged", 0))] if args.get("capacity") else []
+    sized += ["--max-regions", str(args["max_regions"])] if args.get("max_regions") else []
     return ["--D", str(args["D"]), "--mini", str(args["mini"]), "--p", str(args["p"]), "--pca-dim", str(args["pca_dim"]),
             "--buckets", str(args["buckets"]), "--memory-L", str(args.get("memory_L", 128)),
             "--strategy", args.get("strategy", "SEQUENTIAL_LRU_ADAPTIVE"), "--det", *sized, *more]
@@ -42,6 +43,8 @@ def sized_args(w, b, args, regions):
     """args with the capacity that fits the byte budget at this configuration's PCA dimension and region count."""
     cell = load(RES / w / f"b{b}" / "cell.json")
     d = cell.get("dim") or int(__import__("numpy").load(cell["q"].replace("/ann", str(REPO)), mmap_mode="r").shape[1])
+    if args.get("max_regions"):
+        regions = min(regions, args["max_regions"])
     cap = qv_bytes.capacity(cell["budget_bytes"], d, cell["native_coord_bytes"], args["pca_dim"], regions)
     return dict(args, capacity=cap, regions_charged=regions)
 
