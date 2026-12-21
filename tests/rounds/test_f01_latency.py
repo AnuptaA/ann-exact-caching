@@ -197,3 +197,10 @@ def test_stop_rule_step_and_check(f01, tmp_path):
     assert res["stop"] is True and json.loads((tmp_path / "s" / "stop.json").read_text())["node_lat_x"] == 2.0
     (d / "ogreedy.json").write_text(json.dumps({"timing": {"lat_ms": [2.0], "hit": [1.0]}}))
     assert summary.decision_check(tmp_path, "c", 0.01)["stop"] is False
+
+
+def test_post_runs_the_base_point_once_per_cell(f01):
+    for dataset in ("spacev", "triviaqa", "laion", "medrag"):
+        for cell, budgets in f01.CELLS[dataset]:
+            names = [s[0] for b in budgets for s in f01.post(dataset, cell, b, 4)]
+            assert names.count(f"{cell}_base") == 1

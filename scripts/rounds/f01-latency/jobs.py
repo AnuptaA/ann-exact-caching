@@ -124,7 +124,9 @@ def multi_arms(dataset, cell, extra=None):
 
 def post(dataset, cell, budget, threads):
     base_lat = root(dataset) / f"{cell}_base" / "backend_s50_lat.npy"
-    steps = [point_step(dataset, f"{cell}_base", cell, None)]
+    steps = []
+    if budget == budgets(dataset, cell)[0]:
+        steps.append(point_step(dataset, f"{cell}_base", cell, None))
     steps.append(point_step(dataset, f"{cell}_b{budget:g}_node", cell, budget, 0.0))
     steps.append(ours_step(dataset, f"{cell}_b{budget:g}_ours", cell, budget, base_lat, threads))
     steps.append(replay_step(dataset, f"{cell}_b{budget:g}_replay_node", cell, ["none"], budget, 0.0))
