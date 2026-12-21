@@ -54,6 +54,9 @@ def qv_drift(a):
     extra = ["--D", str(args["D"]), "--mini", str(args["mini"]), "--p", str(args["p"]), "--pca-dim", str(args["pca_dim"]),
              "--buckets", str(args["buckets"]), "--memory-L", str(args.get("memory_L", 128)),
              "--strategy", args.get("strategy", "SEQUENTIAL_LRU_ADAPTIVE"), "--det", "--timed"]
+    for key in ("max_regions", "capacity", "regions_charged"):
+        if args.get(key):
+            extra += [f"--{key.replace('_', '-')}", str(args[key])]
     if a.max_queries:
         extra += ["--max-queries", str(a.max_queries)]
     cmd = ["docker", "run", "--rm", "--cpuset-cpus", QV_CPUSET, "-e", "QV_PCA_SAMPLE_RATE=10", "--network", "none",

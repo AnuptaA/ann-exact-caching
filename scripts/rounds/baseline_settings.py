@@ -48,6 +48,7 @@ QV_D = [0.0, 0.05, 0.15, 0.3]
 QV_MINI = [2, 4]
 QV_P = [0.5, 0.9]                           # 0.9 is the paper's alpha
 QV_P_EXTRA = [(0.0, 0.1), (0.15, 0.1)]      # (D, p) at 2 mini-indexes, regions 16 x 8
+QV_CAPS = [20000, 5000, 1000]               # max_regions caps tried next to no cap, at the paper's p and 2 mini-indexes
 QV_PCA_RATES = [100, 1]                     # PCA sample checks at the final setting (1 in 100 and all of the 100K-vector file)
 # Byte models, the same rule for every system (ReCal's recal accounting included): every stored vector is charged at the data's
 # native precision (coord bytes per coordinate: int8 on SPACEV, float32 elsewhere), whatever the implementation stores; all other
@@ -246,8 +247,10 @@ def backend_file(cell):
 
 
 def qv_grid():
-    g = [(D, m, p, dims, bk) for (dims, bk) in QV_REGIONS for D in QV_D for m in QV_MINI for p in QV_P]
-    g += [(D, 2, p, 16, 8) for D, p in QV_P_EXTRA]
+    """(D, mini, p, pca_dim, buckets, max_regions); max_regions 0 is no cap."""
+    g = [(D, m, p, dims, bk, 0) for (dims, bk) in QV_REGIONS for D in QV_D for m in QV_MINI for p in QV_P]
+    g += [(D, 2, p, 16, 8, 0) for D, p in QV_P_EXTRA]
+    g += [(D, 2, 0.9, dims, bk, cap) for (dims, bk) in QV_REGIONS for D in QV_D for cap in QV_CAPS]
     return g
 
 
@@ -583,7 +586,8 @@ def tuned_qv(cell, budget, T=T0, k=10):
     out = dict(cell=cell, budget=budget, T=T, k=k, labels=LABELS, tol=QV_TOL, setting=fin["setting"], hit=fin["hit_mean"],
                capacity_points=cell_cfg.get("budget"), budget_bytes=cell_cfg.get("budget_bytes"),
                ret=fin["retention_mean"], meets=fin["meets_target_fresh"],
-               args={x: a[x] for x in ("D", "mini", "p", "pca_dim", "buckets", "memory_L", "strategy") if x in a})
+               args={x: a[x] for x in ("D", "mini", "p", "pca_dim", "buckets", "memory_L", "strategy", "max_regions",
+                                                          "capacity", "regions_charged") if x in a})
     path = common.REPO / tuned_path("qvcache", cell, budget, T, k)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(out, indent=1))
