@@ -14,6 +14,7 @@ Every script is pinned to a commit: --pin SHA (default: origin/recal, which must
 The uploaded script starts by checking out that commit detached and exits if it cannot, and restores branch recal on exit.
 BRANCH stays the branch name because the waiter's handling of a SHA there is not known."""
 import argparse
+import re
 import subprocess
 import sys
 import time
@@ -54,6 +55,8 @@ def pinned_script(text, pin):
         "trap 'cd \"${RECAL_REPO:-/data/thesis}\" && git checkout -q -f recal || true' EXIT\n"
     )
     first, _, rest = text.partition("\n")
+    # exec would drop the EXIT trap, so the command runs as a child instead
+    rest = re.sub(r"^exec ", "", rest, flags=re.M)
     return f"{first}\n{head}{rest}"
 
 

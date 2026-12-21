@@ -88,3 +88,10 @@ def test_pinned_script_checks_out_the_commit_and_restores_the_branch():
     assert lines[1] == "PIN=" + "a" * 40
     assert "checkout -q -f --detach" in out and "trap" in out
     assert lines[-2:] == ["# round", "exit 0"]
+
+
+def test_pinned_script_runs_exec_commands_as_children():
+    sys.path.insert(0, str(ROOT / "scripts/rounds"))
+    import publish
+    out = publish.pinned_script('#!/bin/bash\ncd x\nexec python run.py f01 spacev\n', "b" * 40)
+    assert "exec python" not in out and out.splitlines()[-1] == "python run.py f01 spacev"
