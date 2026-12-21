@@ -5,12 +5,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-ROUND = ROOT / "scripts/rounds/v03-graphbytes"
+ROUND = ROOT / "scripts/rounds/v04-graphbytes"
 sys.path.insert(0, str(ROOT / "scripts/rounds"))
 
 
 def _load(name):
-    spec = importlib.util.spec_from_file_location(f"v03_{name}", ROUND / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(f"v04_{name}", ROUND / f"{name}.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -18,7 +18,7 @@ def _load(name):
 
 def test_spacev_script_parses_and_names_the_round():
     assert subprocess.run(["bash", "-n", str(ROUND / "spacev.sh")]).returncode == 0
-    assert "v03-graphbytes spacev" in (ROUND / "spacev.sh").read_text()
+    assert "v04-graphbytes spacev" in (ROUND / "spacev.sh").read_text()
     assert (ROUND / "BRANCH").read_text().strip() == "recal"
 
 
@@ -35,7 +35,7 @@ def test_steps_cover_the_bisect_and_the_old_core_check():
     assert "--oldcore dfaef5a" in by_name["head_oldcore_0.6"][1]
     assert "--cell spacev-aker-0.99" in by_name["head_0.99"][1]
     for name, cmd, marker, keep in steps:
-        assert "v03-graphbytes" in marker
+        assert "v04-graphbytes" in marker
         assert Path(marker).is_absolute()
 
 
@@ -66,3 +66,15 @@ def test_summarize_reads_a_run_log(tmp_path):
     assert s["recall_labels"] == 0.9
     assert s["recall_exact"] == 0.85
     assert s["graph_b_per_element"] == 150.0
+
+
+def test_results_entries_are_linked_into_a_worktree_that_has_the_folder(tmp_path):
+    step = _load("step")
+    repo, tree = tmp_path / "repo", tmp_path / "tree"
+    (repo / step.RESULTS / "tuning_core").mkdir(parents=True)
+    (repo / step.RESULTS / "tuning_core" / "x.json").write_text("{}")
+    (tree / step.RESULTS / "latest").mkdir(parents=True)
+    step.link_results(repo, tree)
+    step.link_results(repo, tree)
+    assert (tree / step.RESULTS / "tuning_core" / "x.json").exists()
+    assert (tree / step.RESULTS / "latest").is_dir() and not (tree / step.RESULTS / "latest").is_symlink()

@@ -120,6 +120,12 @@ def test_core_is_current_needs_a_hash_of_the_checked_out_source(monkeypatch, tmp
     core = fake_core(monkeypatch, tmp_path)
     assert not common.core_is_current()
     (core / common.SRC_HASH_FILE).write_text(common.core_source_hash() + "\n")
+    assert not common.core_is_current()
+    (core / common.SO_HASH_FILE).write_text(common.core_so_hash() + "\n")
+    assert common.core_is_current()
+    (core / "_cachecore.cpython-311-x.so").write_bytes(b"rebuilt from other source")
+    assert not common.core_is_current()
+    (core / "_cachecore.cpython-311-x.so").write_bytes(b"binary")
     assert common.core_is_current()
     (core / "cachecore.cpp").write_text("int b;\n")
     assert not common.core_is_current()
@@ -128,6 +134,7 @@ def test_core_is_current_needs_a_hash_of_the_checked_out_source(monkeypatch, tmp
 def test_ensure_core_rebuilds_on_a_source_change_without_a_new_binding(monkeypatch, tmp_path):
     core = fake_core(monkeypatch, tmp_path)
     (core / common.SRC_HASH_FILE).write_text(common.core_source_hash() + "\n")
+    (core / common.SO_HASH_FILE).write_text(common.core_so_hash() + "\n")
     builds = []
     monkeypatch.setattr(common.subprocess, "run", lambda *a, **k: builds.append(a[0]))
     common.ensure_core()

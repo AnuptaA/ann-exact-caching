@@ -1,10 +1,10 @@
-"""One step of v03-graphbytes: the r09 job of a SPACEV cell (seed 0) run with the code of one commit.
+"""One step of v04-graphbytes: the r09 job of a SPACEV cell (seed 0) run with the code of one commit.
 
   step.py --label LABEL --rev REV --cell CELL --out DIR [--oldcore SHA]
 
-REV is a commit or `head` (the repo itself). Other commits get a worktree under RECAL_WT (default /data/wt) whose results folder
-links to the repo's, so every step reads the same prep, backend and tuning files. The cache core is rebuilt whenever the hash of
-cachecore.cpp differs from the one it was built from. --oldcore SHA builds that commit's cachecore.cpp under the REV code.
+REV is a commit or `head` (the repo itself). Other commits get a worktree under RECAL_WT (default /data/wt) whose results entries
+link to the repo's, so every step reads the same prep, backend and tuning files. The cache core is rebuilt whenever the hash of
+cachecore.cpp differs from the one it was built from. --oldcore SHA builds that commit's cachecore.cpp under the REV code in a worktree of its own (the repo is not touched).
 Writes DIR/step.json (p, cached vectors, entries, hit rate, recall, charged graph bytes per element), only when the run passed."""
 import argparse
 import hashlib
@@ -53,10 +53,18 @@ def worktree(repo, rev, name):
         subprocess.run(["git", "-C", str(repo), "fetch", "-q", "origin"], check=False)
         tree.parent.mkdir(parents=True, exist_ok=True)
         git(repo, "worktree", "add", "--detach", str(tree), rev)
-    results = tree / RESULTS
-    if not results.exists():
-        results.symlink_to((repo / RESULTS).resolve())
+    link_results(repo, tree)
     return tree
+
+
+def link_results(repo, tree):
+    """Links every untracked entry of the repo's results folder into the worktree's. The folder itself exists in a worktree
+    (it holds tracked files), so linking the folder as a whole would never happen."""
+    source, target = (repo / RESULTS).resolve(), tree / RESULTS
+    target.mkdir(parents=True, exist_ok=True)
+    for entry in source.iterdir():
+        if not (target / entry.name).exists():
+            (target / entry.name).symlink_to(entry)
 
 
 def build_core(tree, py):
@@ -108,9 +116,12 @@ def main():
     py = os.path.abspath(repo / os.environ.get("RECAL_PY", ".venv-core/bin/python"))
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    tree = worktree(repo, a.rev, a.label.rsplit("_", 1)[0] if a.rev != "head" else "head")
     if a.oldcore:
+        # never touch the repo's own source or compiled core: the old core is built in a worktree of its own
+        tree = worktree(repo, git(repo, "rev-parse", "HEAD"), f"head_oldcore_{a.oldcore}")
         git(tree, "checkout", a.oldcore, "--", f"{CORE_DIR}/cachecore.cpp")
+    else:
+        tree = worktree(repo, a.rev, a.label.rsplit("_", 1)[0] if a.rev != "head" else "head")
     chash = build_core(tree, py)
     sha = git(tree, "rev-parse", "HEAD")
     print(f"{a.label}: code {sha} core source {chash}" + (f" (cachecore.cpp of {a.oldcore})" if a.oldcore else ""), flush=True)

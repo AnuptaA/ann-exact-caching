@@ -202,6 +202,7 @@ def missing_inputs(sets):
 CORE_DIR = REPO / "simulations" / "approximate_hits" / "cachecore"
 CORE_SOURCE_SUFFIXES = (".cpp", ".h", ".hpp", ".sh")
 SRC_HASH_FILE = "_cachecore.srchash"
+SO_HASH_FILE = "_cachecore.sohash"
 
 
 def core_source_hash():
@@ -218,11 +219,16 @@ def core_binary():
     return found[0] if found else None
 
 
+def core_so_hash():
+    so = core_binary()
+    return hashlib.sha256(so.read_bytes()).hexdigest() if so else None
+
+
 def core_record():
     """Hashes recorded in every job record: the core source as checked out and the compiled core as loaded."""
     so = core_binary()
     return {"core_src_hash": core_source_hash(),
-            "core_so_hash": hashlib.sha256(so.read_bytes()).hexdigest() if so else None,
+            "core_so_hash": core_so_hash(),
             "core_built_from": (CORE_DIR / SRC_HASH_FILE).read_text().strip() if (CORE_DIR / SRC_HASH_FILE).exists() else None}
 
 
@@ -235,10 +241,13 @@ def core_has_bindings():
 
 
 def core_is_current():
-    """True if the compiled core was built from the checked-out source (hash file next to the .so) and has every binding.
+    """True if the compiled core was built from the checked-out source and by this module (hash files next to the .so: the source
+    hash and the binary's own hash, so a .so rebuilt elsewhere from other source is not trusted) and has every binding.
     A stale .so is gitignored and survives a pull, and a new charge in the source adds no binding."""
-    hash_file = CORE_DIR / SRC_HASH_FILE
+    hash_file, so_file = CORE_DIR / SRC_HASH_FILE, CORE_DIR / SO_HASH_FILE
     if core_binary() is None or not hash_file.exists() or hash_file.read_text().strip() != core_source_hash():
+        return False
+    if not so_file.exists() or so_file.read_text().strip() != core_so_hash():
         return False
     return core_has_bindings()
 
@@ -299,10 +308,12 @@ def ensure_core():
         return
     print("rebuilding the cache core", flush=True)
     (CORE_DIR / SRC_HASH_FILE).unlink(missing_ok=True)
+    (CORE_DIR / SO_HASH_FILE).unlink(missing_ok=True)
     subprocess.run(["sh", "simulations/approximate_hits/cachecore/build.sh"], cwd=REPO, check=True, env=dict(os.environ, PY=os.path.abspath(REPO / PY)))
     if not core_has_bindings():
         raise SystemExit("cache core still lacks the required bindings after a rebuild")
     (CORE_DIR / SRC_HASH_FILE).write_text(core_source_hash() + "\n")
+    (CORE_DIR / SO_HASH_FILE).write_text(core_so_hash() + "\n")
 
 
 def commit():
