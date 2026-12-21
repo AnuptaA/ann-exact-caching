@@ -1,4 +1,4 @@
-"""Helpers for the p01c-latency steps: node counts of the equal-memory node cache, DiskANN-alone points, replays.
+"""Helpers for the p01d-latency steps: node counts of the equal-memory node cache, DiskANN-alone points, replays.
 
   driver.py nodes --cell C --budget B [--phi P]          print the node count (base cache + (1 - phi) * M / node bytes)
   driver.py check --cell C --budget-list B.. [--phi-budget B --phi-list P..] --out F   nodes_check.json (see below)

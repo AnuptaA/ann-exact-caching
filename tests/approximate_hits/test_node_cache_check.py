@@ -1,13 +1,29 @@
 
 
-def test_loaded_from_memory_deltas():
+def points(nodes, per_node_kb, loaded, constant=300_000):
+    """Memory of fresh processes at nodes // 8 .. nodes when at most `loaded` nodes can be cached."""
+    return [(n, constant + per_node_kb * min(n, loaded)) for n in (nodes // 8, nodes // 4, nodes // 2, nodes)]
+
+
+def test_loaded_from_memory_points():
     from simulations.approximate_hits import node_cache_check as c
-    base = 500_000
-    assert c.loaded_from_deltas(1000, base, base + 500, base + 1000) == 1000
-    assert c.loaded_from_deltas(1000, base, base + 500, base + 1005) == 1000
-    assert c.loaded_from_deltas(1000, base, base + 500, base + 700) == 700
-    assert c.loaded_from_deltas(1000, base, base + 400, base + 400) == 500
-    assert c.loaded_from_deltas(1000, base, base, base) == 0
+    assert c.loaded_from_deltas(80_000, points(80_000, 0.4, 80_000)) == 80_000
+    assert c.loaded_from_deltas(80_000, points(80_000, 0.4, 79_000)) == 80_000
+    assert abs(c.loaded_from_deltas(80_000, points(80_000, 0.4, 60_000)) - 60_000) <= 1
+    assert abs(c.loaded_from_deltas(80_000, points(80_000, 0.4, 45_000)) - 45_000) <= 1
+
+
+def test_constant_memory_does_not_hide_a_short_load():
+    from simulations.approximate_hits import node_cache_check as c
+    big = 400_000
+    assert c.loaded_from_deltas(80_000, points(80_000, 0.4, 50_000, big)) < 80_000 * 0.95
+
+
+def test_memory_that_does_not_grow_is_refused():
+    import pytest
+    from simulations.approximate_hits import node_cache_check as c
+    with pytest.raises(SystemExit):
+        c.loaded_from_deltas(80_000, points(80_000, 0.4, 5_000))
 
 
 def test_rss_child_reports_delta_for_zero_nodes(monkeypatch, capsys):

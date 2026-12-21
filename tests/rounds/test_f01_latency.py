@@ -1,4 +1,4 @@
-"""p01c-latency and p06-replay: step names, commands, expected outputs, dry mode."""
+"""p01d-latency and p06-replay: step names, commands, expected outputs, dry mode."""
 import importlib.util
 import json
 import os
@@ -13,7 +13,7 @@ import pytest
 
 pytest.importorskip("simulations.approximate_hits.online_sim")
 sys.path.insert(0, str(REPO / "scripts" / "rounds"))
-sys.path.insert(0, str(REPO / "scripts" / "rounds" / "p01c-latency"))
+sys.path.insert(0, str(REPO / "scripts" / "rounds" / "p01d-latency"))
 
 import common
 from simulations.approximate_hits.online_sim import make_parser
@@ -28,7 +28,7 @@ def load(rnd):
 
 @pytest.fixture
 def f01(monkeypatch, tmp_path):
-    mod = load("p01c-latency")
+    mod = load("p01d-latency")
     monkeypatch.setattr(common, "REPO", tmp_path)
     monkeypatch.setattr(common, "RUNS", tmp_path / "runs")
     for dataset in common.CELLS:
@@ -45,7 +45,7 @@ def parse(cmd):
 
 
 def test_cells_cover_the_plan_budgets():
-    mod = load("p01c-latency")
+    mod = load("p01d-latency")
     got = {d: sorted({b for c, b in mod.cells(d)}) for d in common.CELLS}
     assert got["spacev"] == [0.01, 0.1] and got["triviaqa"] == [0.01, 0.1]
     assert got["laion"] == [0.003, 0.01, 0.03, 0.1] and got["medrag"] == [0.0003, 0.001, 0.003]
