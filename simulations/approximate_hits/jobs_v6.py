@@ -164,7 +164,7 @@ HEADLINE_RERUN = ("tripclick-ip", "spacev-real", "spacev-aker-0.99", "triviaqa-i
 
 
 def graph_flags(w, b):
-    """Headline runs on the two-stage graph path (decided with Jialin 11-18: brute force too slow per
+    """Headline runs on the two-stage graph path (11-18): brute force too slow per
     request): the search lists tuned on the core for this cell (tune_core.py), shell scope as tuned."""
     f = tuning_file(w, b)
     if not f.exists():

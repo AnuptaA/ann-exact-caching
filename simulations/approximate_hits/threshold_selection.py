@@ -134,13 +134,20 @@ def start_from_fit(s_fit, y_fit, target, delta, n_points=100):
     return float(grid[int(np.nanargmax(lcb))])
 
 
-def select_weighted(s_cal, y_cal, w_cal, grid_desc, target, delta, start=None):
+def neff_at(s, w, lam):
+    """Effective sample size (sum w)^2 / sum w^2 of the labeled points with score >= lam."""
+    w = np.asarray(w, dtype=np.float64)[np.asarray(s) >= lam]
+    return float(w.sum() ** 2 / (w * w).sum()) if len(w) else 0.0
+
+
+def select_weighted(s_cal, y_cal, w_cal, grid_desc, target, delta, start=None, min_neff=0.0):
     """normal_fixed with inverse-probability weights (a query labeled with
     probability pi gets weight 1 / pi). Per threshold: ratio estimate of the
     mean retention over {s >= lam}, sum w y / sum w, with variance
     sum w^2 (y - mean)^2 / (sum w)^2 (times n / (n - 1)); equals the
     unweighted bound when all weights are 1. Fixed order, stop at the first
-    failure. Returns lambda or None (admit nothing)."""
+    failure. Returns lambda or None (admit nothing). min_neff > 0: thresholds whose effective sample size
+    (sum w)^2 / sum w^2 is below it are passed over (not selectable, and never a failure)."""
     if start is not None:
         # walk from the fit split's starting threshold (start_from_fit); stricter ones are skipped
         keep = grid_desc <= start
@@ -156,9 +163,17 @@ def select_weighted(s_cal, y_cal, w_cal, grid_desc, target, delta, start=None):
         var = (W2YY[n] - 2 * mean * W2Y[n] + mean ** 2 * W2[n]) / W[n] ** 2 * n / (n - 1)
         lcb = mean - z * np.sqrt(np.maximum(var, 0.0))
     ok = (n >= 2) & np.nan_to_num(lcb >= target, nan=False)
-    fails = np.flatnonzero(~ok)
-    if len(fails):
-        ok[fails[0]:] = False
+    if min_neff > 0:
+        with np.errstate(invalid="ignore", divide="ignore"):
+            tested = np.nan_to_num(W[n] ** 2 / W2[n], nan=0.0) >= min_neff
+        fails = np.flatnonzero(tested & ~ok)
+        if len(fails):
+            ok[fails[0]:] = False
+        ok &= tested
+    else:
+        fails = np.flatnonzero(~ok)
+        if len(fails):
+            ok[fails[0]:] = False
     if not ok.any():
         return None
     return float(grid_desc[np.flatnonzero(ok)[-1]])

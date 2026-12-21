@@ -81,9 +81,15 @@ _W = [
     Workload("spacev-real", "SPACEV real query log", "spacev-real", backend="spacev-real95",
              budgets=(0.01, 0.1), real_log=True),
     Workload("tripclick-ip", "TripClick real health-search log", "tripclick-ip", real_log=True),
-    Workload("laion-prompts", "LAION-prompts (shuffled DiffusionDB prompts over LAION-10M)", "laion-prompts"),
     # 0.3% of the 23.9M corpus already holds the working set (doc 9y)
     Workload("medrag-ip", "MedRAG-Zipf (Proximity)", "medrag-ip", budgets=(0.0001, 0.0003, 0.001, 0.003)),
+    # 11-26: the 100K-request version (the one the paper uses); the same corpus, so the same DiskANN index as the 10K version
+    Workload("medrag-ip-100k", "MedRAG-Zipf (Proximity), 100K requests", "medrag-ip-100k", backend="medrag-ip-100k",
+             budgets=(0.0001, 0.0003, 0.001, 0.003)),
+    # candidate replacements for TripClick: real query sets, shuffled once, no Zipf / rewording
+    Workload("rc-diffusiondb", "LAION-Prompts (DiffusionDB prompts, LAION-10M)", "rc-diffusiondb", real_log=True, paper_settings=True,
+             budgets=(0.003, 0.01, 0.03, 0.1)),     # 10%: holds every result of the stream (the cell saturates)
+    Workload("rc-nq", "Natural Questions + SPHERE-10M", "rc-nq", real_log=True, budgets=(0.01, 0.03, 0.1)),
     # backend-recall sensitivity (doc 9ae d)
     Workload("esci1m@0.97", "ESCI, DiskANN recall 0.97", "esci1m", stream="random", backend="esci1m-r97",
              target="0.97", budgets=(0.01, 0.1), group="sensitivity"),
@@ -91,6 +97,19 @@ _W = [
              backend="spacev-aker-0.6-r97", target="0.97", budgets=(0.01, 0.1), group="sensitivity"),
 ]
 WORKLOADS = {w.name: w for w in _W}
+# 11-30, vary k at k = 100 (latency / throughput): the same index and stream, DiskANN at the search list tuned for recall@100 >= 0.95
+# (k_backend.py -> results/backends/<w>-k100); the k = 10 setting already gives recall@1 / @5 >= 0.958 (k = 1 / 5 reuse it)
+for _n in ("spacev-aker-0.99", "triviaqa-ip-0.6", "medrag-ip-100k"):
+    _b = WORKLOADS[_n]
+    WORKLOADS[f"{_n}@k100"] = Workload(f"{_n}@k100", f"{_b.title}, k = 100", _b.prep, stream=_b.stream, backend=f"{_n}-k100",
+                                       budgets=_b.budgets, group="varyk")
+# 11-30, dataset scaling (latency / throughput): SPACEV prefixes of 1M-100M vectors (scale_prep.py / scale_big_prep.py), each with its
+# own DiskANN index (results/backends/spacev-n<N>/diskann, shared by both Zipf streams) and per-stream answers (scale_backend.py ->
+# results/backends/<workload>, as at 10M)
+for _z in ("0.6", "0.99"):
+    for _N in (1000000, 3000000, 30000000, 100000000):
+        _nm = f"spacev-aker-{_z}-n{_N}"
+        WORKLOADS[_nm] = Workload(_nm, f"SPACEV, Zipf {_z}, {_N / 1e6:g}M vectors", _nm, budgets=(0.01, 0.1), group="scale")
 
 
 def get(name):

@@ -10,8 +10,8 @@
 #    and waits until no simulator / Aker / prep / index-build process is left;
 # 4. runs the jobs one at a time, each under the quiet-machine guard (--wait-quiet 30);
 # 5. releases HOLD and the prep lock.
-cd "${RECAL_REPO:-$(cd "$(dirname "$0")/../.." && pwd)}" || exit 1
-M=${RECAL_QUEUE_DIR:-/tmp/mx}
+cd ${RECAL_REPO:-/data/thesis} || exit 1
+M=/tmp/mx
 S=simulations/approximate_hits
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONPATH=.
 
@@ -42,10 +42,6 @@ suspend_all() {   # every python process of ours except the timing runs (registr
   # downloads); their clients and download loops retry after the resume
   for p in $(ps -u "$(id -u)" -o pid=,comm= | awk '$2 ~ /^(python|llama-server|curl)/ {print $1}'); do
     [ -f $REG/$p ] && [ "$(awk '{print $2}' $REG/$p)" = timing ] && continue
-    # the guard registers the timing python and its monitor for the whole run; also skip
-    # any child of a registered timing process
-    pp=$(ps -o ppid= -p $p 2>/dev/null | tr -d ' ')
-    [ -n "$pp" ] && [ -f $REG/$pp ] && [ "$(awk '{print $2}' $REG/$pp)" = timing ] && continue
     grep -qx "$p" $M/$NAME.stopped || { kill -STOP $p 2>/dev/null && echo $p >> $M/$NAME.stopped; }
   done
 }

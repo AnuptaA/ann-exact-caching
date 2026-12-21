@@ -1,0 +1,18 @@
+Cost per database update (us of CPU time; ours: summed over its threads; Aker, Proximity+ and DiskANN: one thread). Ours: updating the entries (per changed vector) + finding the entries an insert touches (per insert).
+
+| | SPACEV insert | SPACEV delete | TriviaQA insert | TriviaQA delete |
+|---|---|---|---|---|
+| DiskANN index | 1,150 | 7,388 (7 mark + 7,381 consolidation) | 5,249 | 22,954 (8 mark + 22,946 consolidation) |
+| Ours (burst) | 94 (23 + 72) | 23 | 298 (186 + 112) | 186 |
+| Ours (gradual) | 152 (84 + 69) | 84 | 340 (201 + 138) | 201 |
+| Aker (burst) | 25.4 | 1.1 | 75.8 | 1.1 |
+| Aker d10 (burst) | 35.7 | 1.0 | 85.5 | 1.1 |
+| Proximity+ (burst) | 0.8 | 1.0 | 4.1 | 1.7 |
+| Aker (gradual) | 46.8 | 1.6 | 83.3 | 1.7 |
+| Aker d10 (gradual) | 34.4 | 1.3 | 93.5 | 1.8 |
+| Proximity+ (gradual) | 0.8 | 1.3 | 2.9 | 1.6 |
+| DiskANN search, per query (reference) | 7,115 |  | 73,476 | |
+
+SPACEV (Zipf 0.6): ours adds 8% (burst) / 13% (gradual) to DiskANN's own insert cost; probe over 4064 / 3864 entry centers. DiskANN measured on a 200,000-vector graph (the full index costs more per insert).
+
+TriviaQA (Zipf 0.6): ours adds 6% (burst) / 6% (gradual) to DiskANN's own insert cost; probe over 2956 / 3713 entry centers. DiskANN measured on a 200,000-vector graph (the full index costs more per insert).

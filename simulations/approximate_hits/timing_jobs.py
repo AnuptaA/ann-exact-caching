@@ -11,7 +11,6 @@ twice: cache maintenance on the request path (sync) and as background work.
   PYTHONPATH=. .venv/bin/python simulations/approximate_hits/timing_jobs.py > /tmp/mx/timing.txt
 """
 
-import os
 import re
 import sys
 from pathlib import Path
@@ -21,10 +20,9 @@ from simulations.approximate_hits.plot_headline import collect  # noqa: E402
 
 S = "simulations/approximate_hits"
 R = f"{S}/results"
-THIRD_PARTY = os.environ.get("RECAL_THIRD_PARTY", os.path.expanduser("~/third_party"))
-AKER_LIB = (f"{THIRD_PARTY}/aker/build/lib:{THIRD_PARTY}/boost-install/lib:"
-            f"{THIRD_PARTY}/faiss-install/lib64")
-AKER_PROX_LIB = f"{THIRD_PARTY}/aker_prox/build/lib:" + AKER_LIB
+AKER_LIB = ("/data/third_party/aker/build/lib:/data/third_party/boost-install/lib:"
+            "/data/third_party/faiss-install/lib64")
+AKER_PROX_LIB = "/data/third_party/aker_prox/build/lib:" + AKER_LIB
 
 
 def aker_args(name):
@@ -64,9 +62,11 @@ def probe_lines():
             ("triviaqa-pq768", "triviaqa-ip-0.6", f"{I}/pq768/index", big),
             ("triviaqa-r128", "triviaqa-ip-0.6", f"{I}/r128/index", big),
             ("triviaqa-aker", "triviaqa-ip-0.6", f"{I}/aker_tqa/index", big),
-            # new workloads (11-13, doc 9x / 9y): one DiskANN each (degree 64, build list 100, 256-byte PQ)
+            # new workloads (11-13, doc 9y): one DiskANN each (degree 64, build list 100, 256-byte PQ)
             ("tripclick", "tripclick-ip", f"{R}/backends/tripclick-ip/diskann", big),
-            ("medrag", "medrag-ip", f"{R}/backends/medrag-ip/diskann", big)]
+            ("medrag", "medrag-ip", f"{R}/backends/medrag-ip/diskann", big),
+            # candidate workloads: LAION-10M (CLIP text -> image: flat distances, high search lists)
+            ("rc-diffusiondb", "rc-diffusiondb", f"{R}/backends/rc-diffusiondb/diskann", big + [3000, 4000])]
     out = []
     for name, prep, index, eff in jobs:
         if not os.path.exists(f"{index}/ann_disk.index"):
@@ -176,7 +176,7 @@ def main():
     import argparse
     ap = argparse.ArgumentParser()
     ap.add_argument("--v2", action="store_true", help="the first batch (2,000 requests after warm-up)")
-    ap.add_argument("--set", choices=["matrix", "lru_retime", "retime", "sizes", "final", "probe", "new", "v5"], default="matrix",
+    ap.add_argument("--set", choices=["matrix", "lru_retime", "retime", "sizes", "final", "probe", "new", "v5", "rcquiet"], default="matrix",
                     help="lru_retime: LRU again after the empty-search fix (doc 9n); sizes: the extra "
                          "cache sizes 0.3% and 3%, every technique, 1 in 20")
     a = ap.parse_args()
@@ -199,6 +199,11 @@ def main():
         return
     if a.set == "probe":
         print("\n".join(probe_lines()))
+        return
+    if a.set == "rcquiet":      # candidate workloads: node-cache curve + DiskANN-only arm of $RC_ONLY (rc_timing_jobs.py)
+        import os
+        from simulations.approximate_hits.rc_timing_jobs import quiet
+        print("\n".join(quiet(os.environ["RC_ONLY"].split())))
         return
     if a.set == "v5":           # doc 9af: two-stage hit path, base node cache in every arm, audits apart;
         out = []                # the final set's workloads and techniques, plus TripClick and MedRAG
@@ -263,7 +268,7 @@ def main():
                     out += lines(prep, b, E, stream=stream, techs=main)
         print("\n".join(out))
         return
-    if a.set == "new":          # new workloads (doc 9x / 9y), once their backend is chosen and states exist
+    if a.set == "new":          # new workloads (doc 9y), once their backend is chosen and states exist
         import os
         out = []
         sizes = {"tripclick-ip": (0.01, 0.1, 0.003, 0.03),

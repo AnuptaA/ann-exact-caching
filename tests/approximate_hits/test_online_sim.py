@@ -285,6 +285,31 @@ def test_apply_events_updates_presence_and_costs():
     assert sim.apply_events(20) == 3 and not D["present"][dele].any()
 
 
+def test_update_probe_counts_inserts_inside_outer_radius():
+    """The update-cost probe (11-27) times the real cache's search for affected entries: (insert, entry) pairs whose distance is
+    within the entry's outer radius (its R-th present vector), brute force; it must find exactly those pairs."""
+    D = _dyn_data()
+    ins = np.flatnonzero(~D["present"])[:25]
+    D["events"] = {"t": np.full(len(ins), 5), "id": ins, "insert": np.ones(len(ins), bool)}
+    sim = _sim(D, R=40, method="greedy")
+    for c in (0, 1, 2):
+        sim.cache.add(c, 10)
+    assert sim.apply_events(6) == len(ins)
+    r = sim._update_probe()
+    assert r["probe_inserts"] == len(ins) and r["probe_centers"] == 3
+    assert r["probe_s"] >= 0 and r["probe_cpu_s"] >= 0
+    lo = hi = 0
+    for c in (0, 1, 2):
+        ps = sim.cache.geo[c][1]
+        far = D["rank"][c][ps - 1]
+        r2 = ((D["q"][c] - D["db"][far]) ** 2).sum()
+        d2 = ((D["db"][ins] - D["q"][c]) ** 2).sum(axis=1)
+        lo += int((d2 <= r2 - 1e-4).sum())                # float32 rounding: pairs on the boundary may go either way
+        hi += int((d2 <= r2 + 1e-4).sum())
+    assert lo <= r["probe_pairs"] <= hi and hi > 0
+    assert sim._update_probe() == {}                     # consumed: one probe per batch of updates
+
+
 def test_retention_alarm_fires_only_on_low_retention():
     D = _data()
     sim = _sim(D, target=0.9)
@@ -366,3 +391,64 @@ def test_shell_balls_count_grows_with_balls_and_reaches_full_count():
         counts[nb] = X[:, 6]
     assert (counts[3] <= counts[5] + 1e-12).all() and (counts[5] <= counts[8] + 1e-12).all()
     assert np.allclose(counts[8], full)            # all 8 balls: the whole shell sample
+
+
+def test_debt_auto_budget_scales_with_spread():
+    """11-28 noise-scaled budget: a noisier per-hit retention (k = 1: 0 or 1) gets a larger budget than k = 10, a quieter one (k = 100)
+    a smaller one; the k = 10-like case lands near the fixed budget of 60; no margin falls back to the zero-drift formula."""
+    from simulations.approximate_hits.online_sim import debt_auto_budget
+    rng = np.random.default_rng(1)
+    p = np.clip(rng.beta(0.92 * 6, 0.08 * 6, 20000), 0, 1)
+    b = {k: debt_auto_budget(rng.binomial(k, p) / k, np.ones(len(p)), 0.9, 0.1, 3.1e5)[0] for k in (1, 10, 100)}
+    assert b[1] > b[10] > b[100]
+    assert 35 < b[10] < 80
+    B0, info = debt_auto_budget(np.full(1000, 0.9), np.ones(1000), 0.9, 0.1, 3.1e5)
+    assert 18 <= B0 <= 540 and abs(info["step_mean"]) < 1e-9
+
+
+class _FakeCache:
+    """Entries of 10 vectors each; every entry also charges 2 units of structure, so the cache only fits M in total bytes."""
+
+    acct = object()
+
+    def __init__(self, n_entries):
+        self.entries = {c: 10 for c in range(n_entries)}
+        self.last_used = {c: c for c in range(n_entries)}
+        self.p_calls = 0
+
+    def n_cached(self):
+        return 10 * len(self.entries)
+
+    def overhead_units(self):
+        return 2.0 * len(self.entries)
+
+    def memory(self):
+        return self.n_cached() + self.overhead_units() + 4.0
+
+    def remove(self, c):
+        del self.entries[c]
+
+    def set_p_to_fill(self):
+        self.p_calls += 1
+
+
+def test_trim_after_updates_holds_charged_bytes_to_the_budget():
+    import types
+    cache = _FakeCache(10)                       # 120 units of balls, 124 in total
+    sim = types.SimpleNamespace(cache=cache, M=100.0, cost={}, a=types.SimpleNamespace(f=0.9, mini_cache_share=0.0))
+    sim._ball_units = lambda: osim.Sim._ball_units(sim)
+    osim.Sim._trim_after_updates(sim)
+    assert cache.n_cached() + cache.overhead_units() <= 0.9 * 100.0 and cache.memory() <= 100.0
+    assert min(cache.entries) == sim.cost["evicted_after_update"]          # least recently used leave first
+    assert sim.cost["evicted_after_update"] == 3 and cache.p_calls >= 1
+    osim.Sim._trim_after_updates(sim)                              # nothing to do once it fits
+    assert sim.cost["evicted_after_update"] == 3
+
+
+def test_maintenance_cpu_sums_components_per_query():
+    cost = {"maint": [{"repop_cpu_s": 1.0, "diag_cpu_s": 0.25}], "calib_cpu_s": [0.5, 0.25],
+            "updates": [{"cpu_s": 0.5}]}
+    out = osim.maintenance_cpu(cost, 1000)
+    assert out["components_ms_per_query"] == {"exchange": 0.75, "calibration": 0.75, "updates": 0.5}
+    assert out["ms_per_query"] == 2.0
+    assert osim.maintenance_cpu({}, 0)["ms_per_query"] == 0.0

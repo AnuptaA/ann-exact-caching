@@ -4,22 +4,11 @@
 # hand), at most twice per job overall (/tmp/mx/requeued.log). Job lines come from all queue
 # lists of the drivers; jobs that never started are left to their own queues.
 # Run by mx_watchdog.sh every hour; safe to run by hand.
-cd "${RECAL_REPO:-$(cd "$(dirname "$0")/../.." && pwd)}" || exit 1
-M=${RECAL_QUEUE_DIR:-/tmp/mx}
+cd ${RECAL_REPO:-/data/thesis} || exit 1
+M=/tmp/mx
 W=simulations/approximate_hits/mx_run_job.sh
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONPATH=.
-export LD_LIBRARY_PATH=${RECAL_THIRD_PARTY:-$HOME/third_party}/aker/build/lib:${RECAL_THIRD_PARTY:-$HOME/third_party}/boost-install/lib:${RECAL_THIRD_PARTY:-$HOME/third_party}/faiss-install/lib64:$LD_LIBRARY_PATH
-PYBIN=${MX_PY:-$PWD/.venv-core/bin/python}
-[ -x "$PYBIN" ] || PYBIN=python3
-CHECK_FLAGS=""
-[ -n "$MX_STRICT_HASH" ] && CHECK_FLAGS="$CHECK_FLAGS --strict-hash"
-[ -n "$MX_TRUST_EXISTING" ] && CHECK_FLAGS="$CHECK_FLAGS --trust-existing"
-fresh() {   # fresh <json> <line>: 0 when the result exists and matches the line's config_hash
-  [ -f "$1" ] || return 1
-  PYTHONPATH=$PWD${PYTHONPATH:+:$PYTHONPATH} "$PYBIN" -m recal.measure.jobs_util check "$1" "$2" $CHECK_FLAGS 2>/dev/null; r=$?
-  case $r in 0) return 0;; 2) return 1;; esac
-  return 0   # checker could not run: existence only
-}
+export LD_LIBRARY_PATH=${THIRD_PARTY:-/data/third_party}/aker/build/lib:${THIRD_PARTY:-/data/third_party}/boost-install/lib:${THIRD_PARTY:-/data/third_party}/faiss-install/lib64:$LD_LIBRARY_PATH
 touch $M/requeued.log
 OUT=$M/requeue_$(date +%H%M%S).txt
 : > $OUT
@@ -29,7 +18,7 @@ RUNNING=$(ps -eo args | grep -E "^[^ ]*python[^ ]* -u [^ ]*(online_sim|eval_aker
 cat $LISTS 2>/dev/null | awk '!seen[$0]++' | while IFS= read -r line; do
   j=$(printf '%s' "$line" | grep -o "\[ -f [^ ]*json" | cut -d' ' -f3)
   l=$(printf '%s' "$line" | grep -oE "> [^ ]*logs/[^ ]*\.txt" | cut -c3-)
-  [ -n "$j" ] && ! fresh "$j" "$line" && [ -n "$l" ] && [ -f "$l" ] || continue
+  [ -n "$j" ] && [ ! -f "$j" ] && [ -n "$l" ] && [ -f "$l" ] || continue
   grep -q "Traceback" "$l" 2>/dev/null && continue                 # real failures are not retried
   case "$RUNNING" in *"--out $j"*|*"--out $(dirname $j)"*"--tag _${j##*/}"*) continue;; esac
   t=$(basename "$j" .json); tag=_${t#*_}

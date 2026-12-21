@@ -1,5 +1,5 @@
 #!/bin/sh
-# DiskANN for TriviaQA (both variants), target recall@10 0.95 (decided with Jialin, 11-10).
+# DiskANN for TriviaQA (both variants), target recall@10 0.95.
 # One index per database, shared by the three Zipf traces of a variant:
 #   dpr: SPHERE 10M x 768 (sphere-10m)     -> results/backends/sphere10m/diskann
 #   ip : SPHERE 10M x 769 (sphere-ip-10m)  -> results/backends/sphereip10m/diskann
@@ -8,8 +8,8 @@
 # search effort is tuned to recall@10 0.95 (and 0.9) and the answers written
 # (results/backends/<prep>/diskann.npz) for the inexact-backend runs and for timing.
 # Not timing: index builds and answer files only.
-cd "${RECAL_REPO:-$(cd "$(dirname "$0")/../.." && pwd)}" || exit 1
-M=${RECAL_QUEUE_DIR:-/tmp/mx}
+cd ${RECAL_REPO:-/data/thesis} || exit 1
+M=/tmp/mx
 S=simulations/approximate_hits
 B=$S/results/backends
 P=$S/results/online

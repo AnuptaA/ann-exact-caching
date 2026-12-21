@@ -9,6 +9,7 @@ untimed jobs paused). Also reports the per-query latency at each concurrency (wa
       --threads 1 2 4 8 16 32 --n 4000
 """
 import sys
+import json
 import time
 import argparse
 import logging
@@ -16,9 +17,6 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).parent.parent.parent))
 import numpy as np
-
-from recal.measure import common_sample, write_json_atomic
-from recal.measure import pagecache
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%H:%M:%S")
 logger = logging.getLogger(__name__)
@@ -34,27 +32,22 @@ def main():
     ap.add_argument("--n", type=int, default=4000, help="queries per measurement (post-warm-up requests, evenly spaced)")
     ap.add_argument("--nodes", type=int, default=None, help="node cache size (default: the workload's base node cache); "
                     "the equal-memory arm uses per_budget[budget].nodes_cached of timing_v6/<w>/backend_s50.json")
-    ap.add_argument("--warmup", type=int, default=None,
-                    help="stream warm-up; use the recorded runs' value (default: min(20000, len // 5))")
-    ap.add_argument("--seed", type=int, default=0, help="query sample and arm order; same as throughput_replay.py")
-    ap.add_argument("--legacy-sample", action="store_true", help="old behaviour: evenly spaced post-warm-up queries")
-    ap.add_argument("--no-evict", action="store_true", help="old behaviour: no page cache eviction before the runs")
     ap.add_argument("--L", type=int, default=None, help="search list (default: the workload's)")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--index-dir", default=None, help="index folder to open (default: the workload's), e.g. the _tp5k links folder")
     a = ap.parse_args()
     w = get(a.workload)
     info = w.backend_info()
+    if a.index_dir:
+        info["index_dir"] = a.index_dir
     if a.L:
         info["L"] = a.L
     nodes = w.node_cache() if a.nodes is None else a.nodes
     z = np.load(w.prep_dir / "streams.npz")
     s = np.asarray(z[w.stream], dtype=np.int64)
-    warm = min(20000, len(s) // 5) if a.warmup is None else a.warmup
+    warm = min(20000, len(s) // 5)
     post = s[warm:]
-    if a.legacy_sample:
-        pick = post[np.linspace(0, len(post) - 1, a.n).astype(int)]
-    else:
-        pick = s[warm + common_sample(len(post), a.n, a.seed)]
+    pick = post[np.linspace(0, len(post) - 1, a.n).astype(int)]
     qf = w.prep_dir / "q.npy"
     q = np.load(qf if qf.exists() else Path("datasets/esci/data_vectors/esci_queries.npy"))
     xq = np.ascontiguousarray(q[pick].astype(np.int8 if w.name.startswith("spacev") else np.float32))
@@ -62,15 +55,8 @@ def main():
     logger.info(f"{w.name}: L {info['L']} beam {info['W']} base node cache {nodes} nodes; {len(xq)} queries; open with {tmax} threads")
     ix = open_disk_index(max_wait=3600, index_directory=info["index_dir"], num_threads=tmax, num_nodes_to_cache=int(nodes),
                          cache_mechanism=1 if nodes else 0, index_prefix="ann")
-    index_paths = [info["index_dir"]]
-    state = {} if a.no_evict else {"evict": pagecache.evict(index_paths)}
-    before = dict(pagecache.residency(index_paths), **state)
     ix.batch_search(xq[:200], 10, info["L"], num_threads=min(8, tmax), beam_width=info["W"])          # warm the page cache / node cache
-    from simulations.approximate_hits.throughput_replay import node_cache_bytes
-    res = {"workload": w.name, "L": info["L"], "beam": info["W"], "node_cache": nodes, "n": len(xq), "warmup": warm,
-           "index_instances": 1, "node_cache_bytes_loaded": node_cache_bytes(info["index_dir"], int(nodes)),
-           "sample_seed": a.seed, "legacy_sample": a.legacy_sample, "index_dir": info["index_dir"], "runs": []}
-    res["page_cache"] = pagecache.record(before, None)
+    res = {"workload": w.name, "L": info["L"], "beam": info["W"], "node_cache": nodes, "n": len(xq), "runs": []}
     for t in a.threads:
         best = None
         for rep in range(2):
@@ -82,8 +68,8 @@ def main():
         res["runs"].append({"threads": t, "wall_s": best, "qps": qps, "ms_per_query_per_thread": 1e3 * best * t / len(xq)})
         logger.info(f"threads {t:2d}: {qps:8.1f} queries/s  ({1e3 * best * t / len(xq):.2f} ms per query per thread)")
     out = Path(a.out) if a.out else RES / "throughput" / (f"backend_{w.name}" + ("" if a.nodes is None else f"_nodes{a.nodes}") + ".json")
-    res["page_cache"]["after"] = pagecache.residency(index_paths)
-    write_json_atomic(out, res)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(res, indent=1))
     logger.info(f"wrote {out}")
 
 

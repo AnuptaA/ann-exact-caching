@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-TripClick as a vector-caching workload (context doc 9x): a real health search log with natural
+TripClick as a vector-caching workload: a real health search log with natural
 repetition, over the 1.52M MEDLINE documents of the TripClick benchmark.
 
 Steps (each skipped when its output exists; run from the repository root with the .venv):
