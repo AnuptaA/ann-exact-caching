@@ -1,8 +1,8 @@
-"""Phase 1 summary tables from the round's output folders (RUNS/p01b-latency/<dataset>, or a download of runs/final/p01b-latency):
+"""Phase 1 summary tables from the round's output folders (RUNS/p01e-latency/<dataset>, or a download of runs/final/p01e-latency):
 per cell and budget, DiskANN alone, the equal-memory node cache (phi = 0) and ReCal (phi = 1) on latency and 16-client throughput,
 the phi sweep at the decision budget, the stop rule (node cache ahead of ReCal at the decision budget) and the disk-share check.
 
-  python scripts/rounds/p01b-latency/summary.py ROOT [ROOT ...]     (ROOT = the folder of one dataset)
+  python scripts/rounds/p01e-latency/summary.py ROOT [ROOT ...]     (ROOT = the folder of one dataset)
 Latency of ReCal is the composed mean of its timed run (cache path plus the miss share's DiskANN time); throughput is the replay's."""
 import argparse
 import json

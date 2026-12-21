@@ -642,7 +642,7 @@ def test_dry_trim_keeps_first_cell_and_one_job_per_kind():
 def test_a_round_refuses_to_start_without_a_results_bucket(monkeypatch):
     monkeypatch.setattr(common, "S3", None)
     try:
-        common.main("p01-latency", "spacev")
+        common.main("p01e-latency", "spacev")
     except SystemExit as e:
         assert "RECAL_BUCKET" in str(e)
     else:
@@ -677,3 +677,13 @@ def test_rounds_without_tuning_files_build_their_jobs(monkeypatch):
     p17 = load_round("p17-scale-ours")
     (c, b), = [x for x in p17.cells("spacev")][:1]
     assert p17.jobs("spacev", c, b, 4)
+
+
+def test_second_round_is_refused_while_the_lock_is_held(tmp_path):
+    import pytest
+    path = str(tmp_path / "round.lock")
+    first = common.hold_round_lock(path)
+    with pytest.raises(SystemExit):
+        common.hold_round_lock(path)
+    first.close()
+    common.hold_round_lock(path).close()

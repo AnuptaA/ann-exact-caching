@@ -4,7 +4,7 @@
 DiskANN caches at most the distinct nodes visited by the sample searches, so a short sample can give fewer nodes than requested.
 The count is read from the cache message DiskANN prints while loading (C-level stdout and stderr are captured). DiskANN 0.7
 prints no count ("Loading the cache list into memory....done."), so then the count is inferred from the process memory the
-cache takes: load with 0, N/2 and N nodes in fresh processes; if the memory grows in proportion to the request, all N loaded.
+cache takes: load with N/8, N/4, N/2 and N nodes in fresh processes and read the count off the memory slope.
 
   python3 simulations/approximate_hits/node_cache_check.py --index-dir D --nodes N     prints one JSON line
 Exit status 1 when the count cannot be read from the output (the cache lines are printed to stderr)."""
@@ -39,7 +39,8 @@ def parse_loaded(text: str) -> int | None:
     return found
 
 
-def open_captured(index_dir: str, nodes: int, threads: int) -> str:
+def open_captured(index_dir: str, nodes: int, threads: int):
+    """(captured output, index). The caller keeps the index while it measures memory: freeing it releases the cache."""
     from simulations.approximate_hits.diskann_aio import open_disk_index
     sys.stdout.flush()
     sys.stderr.flush()
@@ -48,7 +49,7 @@ def open_captured(index_dir: str, nodes: int, threads: int) -> str:
         os.dup2(tmp.fileno(), 1)
         os.dup2(tmp.fileno(), 2)
         try:
-            open_disk_index(max_wait=3600, index_directory=index_dir, num_threads=threads, num_nodes_to_cache=nodes,
+            index = open_disk_index(max_wait=3600, index_directory=index_dir, num_threads=threads, num_nodes_to_cache=nodes,
                             cache_mechanism=1 if nodes else 0, index_prefix="ann")
         finally:
             os.dup2(saved[0], 1)
@@ -56,7 +57,10 @@ def open_captured(index_dir: str, nodes: int, threads: int) -> str:
             os.close(saved[0])
             os.close(saved[1])
         tmp.seek(0)
-        return tmp.read().decode(errors="replace")
+        return tmp.read().decode(errors="replace"), index
+
+
+MIN_KB_PER_NODE = 0.2     # a cached node holds at least its vector and its neighbor list
 
 
 def rss_kb() -> int:
@@ -67,8 +71,10 @@ def rss_kb() -> int:
 def rss_child(index_dir: str, nodes: int, threads: int) -> int:
     """Child process: memory the index takes with `nodes` cached, in kB, printed as JSON."""
     before = rss_kb()
-    open_captured(index_dir, nodes, threads)
-    print(json.dumps({"delta_kb": rss_kb() - before}))
+    _, index = open_captured(index_dir, nodes, threads)
+    delta = rss_kb() - before
+    print(json.dumps({"delta_kb": delta}))
+    del index
     return 0
 
 
@@ -81,15 +87,18 @@ def measure_kb(index_dir: str, nodes: int, threads: int) -> int:
     return json.loads(res.stdout.strip().splitlines()[-1])["delta_kb"]
 
 
-def loaded_from_deltas(nodes: int, d0: int, d_half: int, d_full: int, tolerance: float = 0.02) -> int:
-    """Nodes loaded, from the memory taken with 0, nodes // 2 and nodes requested. If the cache memory (above the empty-cache
-    load) grows in proportion to the request, the full request loaded; else the count is estimated from the half request."""
-    half, full = d_half - d0, d_full - d0
-    if half <= 0:
-        return 0
-    if full >= (1 - tolerance) * half * nodes / (nodes // 2):
+def loaded_from_deltas(nodes: int, points: list[tuple[int, int]], tolerance: float = 0.05) -> int:
+    """Nodes loaded when `nodes` were requested, from (requested, memory kB) points of fresh processes at nodes // 8, // 4, // 2
+    and nodes. The memory has a constant part (sample searches, visit counters) and a part per cached node. The slope comes
+    from the two smallest points, which load in full; the count at `nodes` is then read off the memory above the second point."""
+    (n1, d1), (n2, d2) = points[0], points[1]
+    slope = (d2 - d1) / (n2 - n1)
+    if slope < MIN_KB_PER_NODE:
+        raise SystemExit(f"memory grows by {slope:.3f} kB per node, below one node's size: {points}")
+    loaded = n2 + (points[-1][1] - d2) / slope
+    if loaded >= (1 - tolerance) * nodes:
         return nodes
-    return min(nodes - 1, int((nodes // 2) * full / half))
+    return max(0, int(loaded))
 
 
 def main() -> int:
@@ -99,19 +108,19 @@ def main() -> int:
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--rss-child", action="store_true")
     a = ap.parse_args()
+    if a.rss_child:
+        return rss_child(a.index_dir, a.nodes, a.threads)
     if a.nodes == 0:
         print(json.dumps({"requested": 0, "loaded": 0}))
         return 0
-    if a.rss_child:
-        return rss_child(a.index_dir, a.nodes, a.threads)
-    text = open_captured(a.index_dir, a.nodes, a.threads)
+    text, _ = open_captured(a.index_dir, a.nodes, a.threads)
     loaded = parse_loaded(text)
     if loaded is not None:
         print(json.dumps({"requested": a.nodes, "loaded": loaded, "method": "message"}))
         return 0
-    d0, d_half, d_full = (measure_kb(a.index_dir, n, a.threads) for n in (0, a.nodes // 2, a.nodes))
-    loaded = loaded_from_deltas(a.nodes, d0, d_half, d_full)
-    print(json.dumps({"requested": a.nodes, "loaded": loaded, "method": "memory", "delta_kb": [d0, d_half, d_full]}))
+    points = [(n, measure_kb(a.index_dir, n, a.threads)) for n in (a.nodes // 8, a.nodes // 4, a.nodes // 2, a.nodes)]
+    loaded = loaded_from_deltas(a.nodes, points)
+    print(json.dumps({"requested": a.nodes, "loaded": loaded, "method": "memory", "points_kb": points}))
     return 0
 
 

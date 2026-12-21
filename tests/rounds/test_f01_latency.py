@@ -1,4 +1,4 @@
-"""p01b-latency and p06-replay: step names, commands, expected outputs, dry mode."""
+"""p01e-latency and p06-replay: step names, commands, expected outputs, dry mode."""
 import importlib.util
 import json
 import os
@@ -13,7 +13,7 @@ import pytest
 
 pytest.importorskip("simulations.approximate_hits.online_sim")
 sys.path.insert(0, str(REPO / "scripts" / "rounds"))
-sys.path.insert(0, str(REPO / "scripts" / "rounds" / "p01b-latency"))
+sys.path.insert(0, str(REPO / "scripts" / "rounds" / "p01e-latency"))
 
 import common
 from simulations.approximate_hits.online_sim import make_parser
@@ -28,7 +28,7 @@ def load(rnd):
 
 @pytest.fixture
 def f01(monkeypatch, tmp_path):
-    mod = load("p01b-latency")
+    mod = load("p01e-latency")
     monkeypatch.setattr(common, "REPO", tmp_path)
     monkeypatch.setattr(common, "RUNS", tmp_path / "runs")
     for dataset in common.CELLS:
@@ -45,7 +45,7 @@ def parse(cmd):
 
 
 def test_cells_cover_the_plan_budgets():
-    mod = load("p01b-latency")
+    mod = load("p01e-latency")
     got = {d: sorted({b for c, b in mod.cells(d)}) for d in common.CELLS}
     assert got["spacev"] == [0.01, 0.1] and got["triviaqa"] == [0.01, 0.1]
     assert got["laion"] == [0.003, 0.01, 0.03, 0.1] and got["medrag"] == [0.0003, 0.001, 0.003]
@@ -388,3 +388,26 @@ def test_f01b_manifest_is_derived_from_f07_outputs(f01, monkeypatch, tmp_path):
     assert got["qvcache"].endswith("timed_s1.json")
     (d / "runs" / "timed_s1.json").unlink()
     assert "qvcache" not in b.derive_table(dataset)[f"{cell}@{budget:g}"]
+
+
+def test_round_stops_after_a_failed_step(monkeypatch, tmp_path):
+    assert load("p01e-latency").STOP_ON_FAILURE is True
+    rnd = tmp_path / "scripts" / "rounds" / "x01-stop"
+    rnd.mkdir(parents=True)
+    (rnd / "jobs.py").write_text(
+        "STOP_ON_FAILURE = True\n"
+        "def cells(dataset):\n    return [('c', 1), ('c', 2)]\n"
+        "def jobs(dataset, cell, budget, threads):\n    return []\n"
+        "def post(dataset, cell, budget, threads):\n    return [(f'a{budget}', 'x', 'm', []), (f'b{budget}', 'x', 'm', [])]\n")
+    ran = []
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    monkeypatch.setattr(common, "LOGS", tmp_path / "logs")
+    monkeypatch.setattr(common, "RUNS", tmp_path / "runs")
+    monkeypatch.setattr(common, "DRY", True)
+    monkeypatch.setattr(common, "ensure_packages", lambda: None)
+    monkeypatch.setattr(common, "ensure_core", lambda: None)
+    monkeypatch.setattr(common, "sync", lambda *a, **k: None)
+    monkeypatch.setattr(common, "job_kind", lambda cell, name: name)
+    monkeypatch.setattr(common, "run_post", lambda r, d, name, *a: ran.append(name) or (name, "failed rc 1" if name == "a1" else "ok"))
+    assert common.main("x01-stop", "spacev") == 1
+    assert ran == ["a1"]

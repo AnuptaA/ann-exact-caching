@@ -1,5 +1,5 @@
 """p06-replay (Phase 1, after the Phase 7 tuning): one replay per cell with every arm in one backend start:
-none, ours@<b>, aker@<b>, proximity@<b>, qvcache@<b> for every budget of p01b-latency.
+none, ours@<b>, aker@<b>, proximity@<b>, qvcache@<b> for every budget of p01e-latency.
 
 The tuned baselines' timed recordings (every request timed, replay-ready: the same json shape as ours, with a "timing" record)
 are found by code in the outputs of p03-aker (aker.json of the timed aker and prox steps) and p04-qvcache (timed_<setting>.json
@@ -21,7 +21,7 @@ RUN = "p06-replay"
 
 
 def _f01():
-    spec = importlib.util.spec_from_file_location("f01_latency", Path(__file__).parent.parent / "p01b-latency" / "jobs.py")
+    spec = importlib.util.spec_from_file_location("f01_latency", Path(__file__).parent.parent / "p01e-latency" / "jobs.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
