@@ -1,7 +1,8 @@
 """p12-drift: workload drift with the final preset, one stream per dataset (SPACEV Zipf 0.6 multishift; TriviaQA Zipf 0.6, LAION and
 MedRAG shift), 1% (MedRAG 0.1%), DiskANN labels, R = 100. Ours: none (recalibration only), debt (the final design: damage budget
-stop) and hold (score alarm, nothing served for a batch). Untimed seed 1 and the oracle lines (stationary stream of each phase) run
-in parallel; the timed part (seed 0), the baselines and the closed-loop replay per batch of 1,000 requests run serially after.
+stop) and hold (score alarm, nothing served for a batch). One seed (0): the oracle lines (stationary stream of each phase) run in
+parallel; the timed runs, the baselines and the closed-loop replay per batch of 1,000 requests run serially after. The extra shifts
+(gradual, unservable) are p21-drift-extra.
 Baselines: timed Aker and Proximity+ on the drift stream come from p03-aker (run it first; the replay reads its outputs) and QVCache
 (docker) runs here, on the setting tuned by p04-qvcache. The oracle needs the stream key "shift" (phase_shift), so SPACEV's multishift has none."""
 import importlib.util
@@ -74,9 +75,6 @@ def jobs(dataset, cell, budget, threads):
     if not (common.REPO / lat_file(cell, stream)).exists():
         raise SystemExit(f"no DiskANN latency file for {cell}: {lat_file(cell, stream)}")
     out = []
-    for variant, extra in VARIANTS.items():
-        name = f"{cell}_drift_{variant}_s1"
-        out.append((name, ["preset=final"] + base(dataset, cell, budget, name, threads, 1) + [f"stream={stream}"] + extra))
     if stream == "shift":
         for phase in ("A", "B"):
             name = f"{cell}_oracle{phase}_s0"
@@ -126,8 +124,8 @@ def expected(dataset, cell, budget):
     """Files (relative to RUNS/p12-drift/<dataset>) of a complete cell; the timed Aker and Proximity+ files are p03-aker's."""
     files = []
     for variant in VARIANTS:
-        for run in (f"{cell}_drift_{variant}_s1", timed_name(cell, f"drift_{variant}")):
-            files += [f"{run}/ogreedy.json", f"{run}/DONE"]
+        run = timed_name(cell, f"drift_{variant}")
+        files += [f"{run}/ogreedy.json", f"{run}/DONE"]
     if stream_of(cell) == "shift":
         for phase in ("A", "B"):
             files += [f"{cell}_oracle{phase}_s0/ogreedy.json", f"{cell}_oracle{phase}_s0/DONE"]

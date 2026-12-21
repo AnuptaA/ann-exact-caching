@@ -28,11 +28,7 @@ def setup(dataset, monkeypatch, tmp_path, aker=True):
 def test_untimed_jobs_and_oracle(dataset, stream, oracle, monkeypatch, tmp_path):
     cell, budget = setup(dataset, monkeypatch, tmp_path)
     args = {n: parse(common.run_command(s)) for n, s in run.jobs(dataset, cell, budget, 8)}
-    assert len(args) == (5 if oracle else 3)
-    none, debt, hold = (args[f"{cell}_drift_{v}_s1"] for v in ("none", "debt", "hold"))
-    assert none.stream == debt.stream == hold.stream == stream and none.seed == 1 and none.timing_compose is None
-    assert none.debt_budget == 0 and not none.debt_auto and debt.debt_budget == 60 and debt.debt_auto
-    assert hold.detect == ["score"] and hold.alarm_mode == "hold" and hold.drift_queries == 1000 and hold.debt_budget == 0
+    assert len(args) == (2 if oracle else 0)
     assert (f"{cell}_oracleA_s0" in args) == oracle
     if oracle:
         assert args[f"{cell}_oracleB_s0"].stream == "shiftB" and args[f"{cell}_oracleA_s0"].warmup == 20000
@@ -120,6 +116,6 @@ def test_dry_run_keeps_every_arm_kind(monkeypatch, tmp_path):
     monkeypatch.setattr(common, "DRY", True)
     cell, budget = setup("triviaqa", monkeypatch, tmp_path)
     _, jobs = common.dry_trim([(cell, budget)], lambda c, b: run.jobs("triviaqa", c, b, 8))
-    assert len(jobs) == 5
+    assert len(jobs) == 2
     steps = run.post("triviaqa", cell, budget, 8)
     assert len({common.job_kind(cell, s[0]) for s in steps}) == 5

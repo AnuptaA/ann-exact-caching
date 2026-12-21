@@ -96,11 +96,13 @@ def test_tuned_qv_writes_the_setting(monkeypatch, tmp_path):
     d = bs.qv_cell_dir("cellx", 0.01)
     (d / "runs").mkdir(parents=True)
     (d / "final.json").write_text(json.dumps(dict(setting="s1", hit_mean=0.4, retention_mean=0.91, meets_target_fresh=True)))
-    args = dict(D=0.05, mini=2, p=0.5, pca_dim=16, buckets=8, memory_L=128, strategy="SEQUENTIAL_LRU_ADAPTIVE")
+    args = dict(D=0.05, mini=2, p=0.5, pca_dim=16, buckets=8, memory_L=128, strategy="SEQUENTIAL_LRU_ADAPTIVE",
+                max_regions=5000, capacity=900, regions_charged=4000)
     (d / "runs" / "full_s1.json").write_text(json.dumps(dict(args=args)))
     bs.tuned_qv("cellx", 0.01, 0.9, 10)
     got = json.loads(bs.tuned_path("qvcache", "cellx", 0.01).read_text())
     assert got["args"]["D"] == 0.05 and got["meets"]
+    assert got["args"]["max_regions"] == 5000 and got["args"]["capacity"] == 900
     assert json.loads((tmp_path / "baselines" / "tuned_settings.json").read_text())["cellx|0.01"]["qvcache"]["mini"] == 2
 
 
@@ -109,7 +111,15 @@ def test_grids_are_constants_in_the_commands():
     assert "--prox-grid 0.005 0.01" in cmd and "--alpha-t 0.25 0.1 0.5" in cmd and "--rounds 3" in cmd
     assert "--rounds 4" in bs.aker_tune_cmd("spacev-aker-0.6", 0.01, 0.8)
     assert "--target 0.89" in cmd and "AKER_PREFIX_REQ=40000" in cmd and "pool-frac" in cmd and "--backend-file" in cmd
-    assert len(bs.qv_grid()) == 34 and bs.QV_TOL == bs.AKER_TOL == 0.01 and bs.LABELS == "diskann"
+    assert len(bs.qv_grid()) == 58 and bs.QV_TOL == bs.AKER_TOL == 0.01 and bs.LABELS == "diskann"
+
+
+def test_qv_grid_caps():
+    g = bs.qv_grid()
+    assert len(set(g)) == len(g) and all(len(x) == 6 for x in g)
+    assert sorted({x[5] for x in g}) == [0, 1000, 5000, 20000]
+    assert all(x[1:3] == (2, 0.9) for x in g if x[5])
+    assert bs.baseline_stamp.digest(g) != bs.baseline_stamp.digest([x for x in g if not x[5]])
 
 
 def test_scale_rounds(dry):

@@ -55,6 +55,25 @@ def resize_plan(w, b, args, prefix_run):
     return sized_args(w, b, args, regions)
 
 
+def feasible_candidates(w, b, cand, prefix, top):
+    """The first `top` candidates whose size at their prefix region count leaves room for points; the others are infeasible."""
+    plan, infeasible = [], []
+    for f, r in cand:
+        tag = f.stem[:len(f.stem) - len(prefix)]
+        try:
+            sized = resize_plan(w, b, r["args"], r)
+        except qv_bytes.InfeasibleBudget as e:
+            infeasible.append(dict(setting=tag, max_regions=r["args"].get("max_regions") or 0, reason=str(e)))
+            continue
+        if len(plan) < top:
+            plan.append((tag, sized))
+    return plan, infeasible
+
+
+def write_infeasible(w, b, infeasible):
+    (RES / w / f"b{b}" / "infeasible_configs.json").write_text(json.dumps(infeasible, indent=1))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cells", nargs="+")
@@ -75,16 +94,22 @@ def main():
         for c in a.cells:
             w, b = c.split(":")
             runs = [(f, load(f)) for f in sorted(runs_dir(w, b).glob(f"*{a.prefix}.json")) if not f.name.startswith(("full_", "timed_"))]
-            ok = sorted([r for r in runs if r[1]["retention"] >= TARGET], key=lambda r: -r[1]["hit_rate"])[:a.top]
-            cand = ok if ok else sorted(runs, key=lambda r: -r[1]["retention"])[:2]
-            plan[(w, b)] = [(f.stem[:len(f.stem) - len(a.prefix)], resize_plan(w, b, r["args"], r)) for f, r in cand]
+            ok = sorted([r for r in runs if r[1]["retention"] >= TARGET], key=lambda r: -r[1]["hit_rate"])
+            cand = ok if ok else sorted(runs, key=lambda r: -r[1]["retention"])
+            plan[(w, b)], infeasible = feasible_candidates(w, b, cand, a.prefix, a.top if ok else 2)
+            write_infeasible(w, b, infeasible)
+            if not plan[(w, b)]:
+                sys.exit(f"{c}: every candidate setting is infeasible at this budget")
         jobs = [(w, b, f"full_{tag}", extra_of(args)) for (w, b), cs in plan.items() for tag, args in cs]
         with ThreadPoolExecutor(a.workers) as ex:
             list(ex.map(lambda j: _run(*j), jobs))
         # a run whose full-stream region count exceeds the charge is re-run once at the measured count
         redo = []
         for (w, b), cs in plan.items():
-            for i, (tag, args) in enumerate(cs):
+            for i, item in enumerate(list(cs)):
+                if item is None:
+                    continue
+                tag, args = item
                 f = runs_dir(w, b) / f"full_{tag}.json"
                 if not f.exists():
                     continue
@@ -92,8 +117,15 @@ def main():
                 n_end = end_regions(done)
                 if n_end is not None and n_end > done["args"].get("regions_charged", 0):
                     f.rename(f.with_name(f"first_full_{tag}.json"))
-                    cs[i] = (tag, sized_args(w, b, args, n_end))
+                    try:
+                        cs[i] = (tag, sized_args(w, b, args, n_end))
+                    except qv_bytes.InfeasibleBudget as e:
+                        cs[i] = None
+                        write_infeasible(w, b, json.loads((RES / w / f"b{b}" / "infeasible_configs.json").read_text())
+                                         + [dict(setting=tag, max_regions=args.get("max_regions") or 0, reason=str(e))])
+                        continue
                     redo.append((w, b, f"full_{tag}", extra_of(cs[i][1])))
+            cs[:] = [x for x in cs if x is not None]
         with ThreadPoolExecutor(a.workers) as ex:
             list(ex.map(lambda j: _run(*j), redo))
         missing = []
@@ -112,7 +144,7 @@ def main():
                 key, tag, args, r = best
                 res = dict(workload=w, budget=b, setting=tag, hit_rate=[r["hit_rate"]], retention=[r["retention"]], hit_mean=r["hit_rate"],
                            retention_mean=r["retention"], meets_target_fresh=bool(r["retention"] >= TARGET), meets_target_in_selection=bool(key[0]),
-                           deterministic=True, capacity=r["args"].get("capacity"),
+                           deterministic=True, capacity=r["args"].get("capacity"), max_regions=r["args"].get("max_regions") or 0,
                            regions_charged=r["args"].get("regions_charged"), regions_measured=end_regions(r),
                            regions_within_charge=end_regions(r) is not None
                            and end_regions(r) <= r["args"].get("regions_charged", 0))

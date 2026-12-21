@@ -22,30 +22,16 @@ def test_ablation_switches(monkeypatch, tmp_path):
     assert len(a) == 9 and "batch_half" not in a
 
 
-def test_constants_on_three_cells_only(monkeypatch, tmp_path):
+def test_ablations_run_one_seed_and_no_constants(monkeypatch, tmp_path):
     lib.tuned_repo(tmp_path, monkeypatch)
     run = lib.load_jobs("p10-ablations")
-    a = args_of(run, "laion", "rc-diffusiondb", 0.01)
-    assert (a["batch_half"].batch, a["batch_double"].batch) == (500, 2000)
-    assert (a["window_half"].cal_span, a["window_double"].cal_span) == (10000, 40000)
-    assert (a["centers_half"].core_ball_m, a["centers_double"].core_ball_m) == (32, 128)
-    assert (a["scoreballs_half"].n_balls, a["scoreballs_double"].n_balls) == (2, 6)
-    assert (a["freeball_half"].og_admit_all, a["freeball_double"].og_admit_all) == (10, 40)
-    assert len(a) == 19
+    assert len(run.jobs("medrag", "medrag-ip-100k", 0.001, 8)) == 9
     total = sum(len(run.jobs(d, c, b, 8)) for d in common.CELLS for c, b in run.cells(d))
-    constants = 3 * 10
-    assert total == 6 * 9 + constants
-
-
-def test_seed_one_is_opt_in(monkeypatch, tmp_path):
-    lib.tuned_repo(tmp_path, monkeypatch)
-    monkeypatch.setenv("RECAL_ABL_SEED1", "1")
-    run = lib.load_jobs("p10-ablations")
-    assert len(run.jobs("medrag", "medrag-ip-100k", 0.001, 8)) == 2 * 19
+    assert total == 6 * 9
 
 
 def test_dry_runs_every_arm_once(monkeypatch, tmp_path):
     lib.tuned_repo(tmp_path, monkeypatch)
     run = lib.load_jobs("p10-ablations")
     cells, jobs = common.dry_trim(run.cells("spacev"), lambda c, b: run.jobs("spacev", c, b, 8))
-    assert cells == [("spacev-aker-0.6", 0.01)] and len(jobs) == 19
+    assert cells == [("spacev-aker-0.6", 0.01)] and len(jobs) == 9

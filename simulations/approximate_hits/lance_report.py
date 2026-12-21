@@ -3,7 +3,7 @@ with the miss-fetch rule (miss_fetch.py) and with synchronous deep fetches, and 
 
   python simulations/approximate_hits/lance_report.py --cell C --res RES --runs DIR --out report.json
 
-Inputs: DIR/<cell>_R100_lancepq_s*/ogreedy.json (accuracy), DIR/<cell>_R100_lancepq_timed_s0/ogreedy.json (cache path),
+Inputs: DIR/<cell>[<tag>]_R100_lancepq_s*/ogreedy.json (accuracy), DIR/<cell>_R100_lancepq_timed_s0/ogreedy.json (cache path),
 RES depth-latency and S3-read files of the cell's LanceDB backend (the locations differ by dataset, the first present is used)."""
 import argparse
 import json
@@ -69,14 +69,15 @@ def curve_ms(doc):
     return {k: v["mean_ms"] for k, v in block.items()}
 
 
-def build(cell, res, runs):
+def build(cell, res, runs, tag=""):
+    """tag: "" for the decision budget, "_b<budget>" for the runs of another budget (their names carry it)."""
     runs = Path(runs)
-    seeds = sorted(runs.glob(f"{cell}_R100_lancepq_s[0-9]*/ogreedy.json"))
+    seeds = sorted(runs.glob(f"{cell}{tag}_R100_lancepq_s[0-9]*/ogreedy.json"))
     if not seeds:
         raise SystemExit(f"no accuracy runs of {cell} in {runs}")
     acc = {p.parent.name.rsplit("_s", 1)[1]: run_stats(p) for p in seeds}
     hit = float(np.mean([a["hit"] for a in acc.values()]))
-    timed = runs / f"{cell}_R100_lancepq_timed_s0" / "ogreedy.json"
+    timed = runs / f"{cell}{tag}_R100_lancepq_timed_s0" / "ogreedy.json"
     cache_ms = float(np.mean(json.loads(timed.read_text())["timing"]["dt_ms"])) if timed.exists() else None
     depth, depth_path = first_json(depth_candidates(res, cell))
     if depth is None:
@@ -111,8 +112,9 @@ def main():
     ap.add_argument("--res", default="simulations/approximate_hits/results")
     ap.add_argument("--runs", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--tag", default="")
     a = ap.parse_args()
-    report = build(a.cell, a.res, a.runs)
+    report = build(a.cell, a.res, a.runs, a.tag)
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=1))

@@ -1,5 +1,4 @@
-"""p07-tsweep (Phase 3): the target recall T = 0.8, 0.85, 0.95 on the six decision cells (1%; medrag 0.1%), final preset, seeds 0
-and 1. T = 0.9 is p02-headline. DiskANN labels and the shell and model settings do not depend on T."""
+"""p07-tsweep (Phase 3): the target recall T = 0.8, 0.85, 0.95 on the six decision cells (1%; medrag 0.1%), final preset, seed 0. T = 0.9 is p02-headline. DiskANN labels and the shell and model settings do not depend on T."""
 import importlib.util
 import sys
 from pathlib import Path
@@ -10,7 +9,7 @@ import common
 
 RUN = "p07-tsweep"
 TARGETS = (0.8, 0.85, 0.95)
-SEEDS = (0, 1, 2)
+SEEDS = (0,)
 FILES = ("ogreedy.json", "DONE", "job.json", "log.txt")
 
 

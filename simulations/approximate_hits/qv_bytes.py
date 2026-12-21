@@ -40,3 +40,12 @@ def capacity(budget_bytes: float, d: int, coord: int, dims: int, regions: int = 
     if points < QV_N_MINI:
         raise InfeasibleBudget(cell, budget_bytes, fixed, dims, regions)
     return points // QV_N_MINI * QV_N_MINI
+
+
+def feasible(budget_bytes: float, d: int, coord: int, dims: int, regions: int) -> bool:
+    """True when capacity() leaves room for at least QV_N_MINI points at this region count."""
+    try:
+        capacity(budget_bytes, d, coord, dims, regions)
+    except InfeasibleBudget:
+        return False
+    return True

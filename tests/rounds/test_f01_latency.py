@@ -1,4 +1,4 @@
-"""p01-latency and p06-replay: step names, commands, expected outputs, dry mode."""
+"""p01b-latency and p06-replay: step names, commands, expected outputs, dry mode."""
 import importlib.util
 import json
 import os
@@ -13,7 +13,7 @@ import pytest
 
 pytest.importorskip("simulations.approximate_hits.online_sim")
 sys.path.insert(0, str(REPO / "scripts" / "rounds"))
-sys.path.insert(0, str(REPO / "scripts" / "rounds" / "p01-latency"))
+sys.path.insert(0, str(REPO / "scripts" / "rounds" / "p01b-latency"))
 
 import common
 from simulations.approximate_hits.online_sim import make_parser
@@ -28,7 +28,7 @@ def load(rnd):
 
 @pytest.fixture
 def f01(monkeypatch, tmp_path):
-    mod = load("p01-latency")
+    mod = load("p01b-latency")
     monkeypatch.setattr(common, "REPO", tmp_path)
     monkeypatch.setattr(common, "RUNS", tmp_path / "runs")
     for dataset in common.CELLS:
@@ -45,7 +45,7 @@ def parse(cmd):
 
 
 def test_cells_cover_the_plan_budgets():
-    mod = load("p01-latency")
+    mod = load("p01b-latency")
     got = {d: sorted({b for c, b in mod.cells(d)}) for d in common.CELLS}
     assert got["spacev"] == [0.01, 0.1] and got["triviaqa"] == [0.01, 0.1]
     assert got["laion"] == [0.003, 0.01, 0.03, 0.1] and got["medrag"] == [0.0003, 0.001, 0.003]
@@ -67,7 +67,7 @@ def test_steps_and_expected_files_match(f01):
 def test_phi_sweep_only_at_decision_budget(f01):
     steps = f01.post("laion", "rc-diffusiondb", 0.01, 8)
     names = [s[0] for s in steps]
-    for p in ("0.2", "0.4", "0.6", "0.8"):
+    for p in ("0.25", "0.5", "0.75"):
         assert f"rc-diffusiondb_b0.01_phi{p}_ours" in names
     other = [s[0] for s in f01.post("laion", "rc-diffusiondb", 0.03, 8)]
     assert not any("phi" in n for n in other) and "rc-diffusiondb_replay_ours" not in other
@@ -80,8 +80,8 @@ def test_ours_commands_parse_and_compose_the_right_latency(f01):
     a = parse(steps["medrag-ip-100k_b0.001_ours"][1])
     assert a.budget == 0.001 and a.timing_every == 1 and a.log_served and a.seed == 0 and a.R == 100 and a.max_ball_k == 50
     assert a.timing_compose.endswith("medrag-ip-100k_base/backend_deep_lat.npy") and a.core_shell_code == "pq"
-    b = parse(steps["medrag-ip-100k_b0.001_phi0.4_ours"][1])
-    assert abs(b.budget - 0.0004) < 1e-12 and b.timing_compose.endswith("medrag-ip-100k_b0.001_phi0.4_node/backend_deep_lat.npy")
+    b = parse(steps["medrag-ip-100k_b0.001_phi0.5_ours"][1])
+    assert abs(b.budget - 0.0005) < 1e-12 and b.timing_compose.endswith("medrag-ip-100k_b0.001_phi0.5_node/backend_deep_lat.npy")
     assert a.timing_compose_every == 50 and b.timing_compose_every == 50
 
 
@@ -115,7 +115,7 @@ def test_f01b_manifest_and_stand_ins(f01, monkeypatch, tmp_path):
     manifest.write_text(json.dumps({f"medrag-ip-100k@{x:g}": {a: f"/x/{a}_{x:g}.json" for a in b.ARMS} for x in (0.001, 0.0003, 0.003)}))
     monkeypatch.setenv("RECAL_BASELINE_ARMS", str(manifest))
     (name, cmd, marker, keep), = b.post("medrag", "medrag-ip-100k", 0.003, 8)
-    assert name == "medrag-ip-100k_replay_all" and "--arm qvcache@0.0003=/x/qvcache_0.0003.json" in cmd and "--arm none" in cmd
+    assert name == "medrag-ip-100k_replay_all" and "--arm qvcache@0.003=/x/qvcache_0.003.json" in cmd and "0.0003" not in cmd and "--arm none" in cmd
     assert b.post("medrag", "medrag-ip-100k", 0.001, 8) == []
     monkeypatch.setattr(common, "DRY", True)
     monkeypatch.delenv("RECAL_BASELINE_ARMS")
@@ -159,13 +159,13 @@ def test_summary_tables_and_flags(tmp_path, capsys):
     ours("c_b0.01_ours", 5.0, 0.5)
     replay("c_replay_ours", [{"arm": "none", "qps": 100.0}, {"arm": "node@0.01", "qps": 104.0},
                              {"arm": "ours@0.01", "qps": 190.0, "io": {"device_gb": 1.0, "backend_share": 0.8}}])
-    point("c_b0.01_phi0.4_node", 9.5, 102.0)
-    ours("c_b0.01_phi0.4_ours", 6.0, 0.4)
-    replay("c_b0.01_phi0.4_replay", [{"arm": "none", "qps": 101.0}, {"arm": "ours_phi0.4", "qps": 150.0}])
+    point("c_b0.01_phi0.5_node", 9.5, 102.0)
+    ours("c_b0.01_phi0.5_ours", 6.0, 0.4)
+    replay("c_b0.01_phi0.5_replay", [{"arm": "none", "qps": 101.0}, {"arm": "ours_phi0.5", "qps": 150.0}])
     flags = summary.cell_tables(tmp_path)
     out = capsys.readouterr().out
     assert "0.01 | 1.111 | 1.050 | 2.000 | 1.900 | 0.500 | 1.040" in out
-    assert "0.4 | 1.667 | 1.500" in out
+    assert "0.5 | 1.667 | 1.500" in out
     assert flags == ["backend_share < 0.9: c_replay_ours arm ours@0.01"]
 
 
@@ -289,7 +289,7 @@ def test_node_check_fails_when_no_sample_loads_the_requested_count(monkeypatch, 
 def test_check_step_comes_first_and_every_point_names_it(f01):
     steps = f01.post("laion", "rc-diffusiondb", 0.01, 8)
     assert steps[0][0] == "rc-diffusiondb_nodes_check"
-    assert "--budget-list 0.01 0.003 0.03 0.1" in steps[0][1] and "--phi-budget 0.01 --phi-list 0.2 0.4 0.6 0.8" in steps[0][1]
+    assert "--budget-list 0.01 0.003 0.03 0.1" in steps[0][1] and "--phi-budget 0.01 --phi-list 0.25 0.5 0.75" in steps[0][1]
     for name, cmd, _, _ in steps[1:]:
         if " point " in cmd or " replay " in cmd:
             assert "--check" in cmd and "nodes_check.json" in cmd
@@ -302,8 +302,8 @@ def test_ours_runs_use_the_ef1_tuned_for_their_budget(f01):
     assert a.budget == 0.03 and a.core_ef1 == 16 * (1 + 3)
     dec = {s[0]: s for s in f01.post("laion", "rc-diffusiondb", 0.01, 8)}
     assert parse(dec["rc-diffusiondb_b0.01_ours"][1]).core_ef1 == 32
-    phi = parse(dec["rc-diffusiondb_b0.01_phi0.4_ours"][1])
-    assert phi.budget == 0.004 and phi.core_ef1 == 32
+    phi = parse(dec["rc-diffusiondb_b0.01_phi0.5_ours"][1])
+    assert phi.budget == 0.005 and phi.core_ef1 == 32
 
 
 def test_f01_stops_when_a_budgets_tuning_is_missing(f01, tmp_path):

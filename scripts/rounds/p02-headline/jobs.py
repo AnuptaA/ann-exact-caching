@@ -1,5 +1,5 @@
 """p02-headline (Phase 2): hit rate and recall of hits of the final preset (PQ shells, 30 balls, R = 100, K'max 50, DiskANN
-labels) at every budget of the plan, full streams, seeds 0, 1 and 2. Each run's log holds the charged bytes by component and the
+labels) at every budget of the plan, full streams; seeds 0, 1 and 2 at each cell's decision budget, seed 0 at the other budgets. Each run's log holds the charged bytes by component and the
 working state; common.main writes working_state.json. Windows below T come from the logs (served_retention_sum, against the labels; the exact-ranking recall is reported separately).
 
 Budgets: spacev and triviaqa 1% and 10%; laion 0.3, 1, 3, 10%; medrag 0.03, 0.1, 0.3%. The decision budget comes first (it is
@@ -46,13 +46,18 @@ def cells(dataset):
     return out
 
 
+def seeds(cell, budget):
+    """Three seeds for the headline comparison (the decision budget); one elsewhere."""
+    return SEEDS if budget == BUDGETS[common.family(cell)][0] else SEEDS[:1]
+
+
 def run_name(cell, budget, seed):
     return f"{cell}_b{budget:g}_s{seed}"
 
 
 def jobs(dataset, cell, budget, threads):
     out = []
-    for seed in SEEDS:
+    for seed in seeds(cell, budget):
         name = run_name(cell, budget, seed)
         sets = common.base_sets(cell, budget, common.RUNS / RUN / dataset / name, None, threads, seed=seed,
                                 variant=DEEP.variant(dataset))
@@ -61,4 +66,4 @@ def jobs(dataset, cell, budget, threads):
 
 
 def expected(dataset, cell, budget):
-    return [f"{run_name(cell, budget, s)}/{f}" for s in SEEDS for f in FILES]
+    return [f"{run_name(cell, budget, s)}/{f}" for s in seeds(cell, budget) for f in FILES]

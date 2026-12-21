@@ -36,8 +36,9 @@ def _run(w, b, name, extra):
         subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT)
 
 
-def tag(D, m, p, dims, bk):
-    return f"D{D:g}_m{m}_p{p:g}_r{dims}x{bk}"
+def tag(D, m, p, dims, bk, cap=0):
+    """Run name of a setting; cap is max_regions (0: no cap, the name is unchanged)."""
+    return f"D{D:g}_m{m}_p{p:g}_r{dims}x{bk}" + (f"_c{cap}" if cap else "")
 
 
 def summary(cells, target=0.9):

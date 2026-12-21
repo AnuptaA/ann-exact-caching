@@ -1,12 +1,14 @@
-"""p01-latency (Phase 1): latency and throughput against DiskANN, with the equal-memory node cache.
+"""p01b-latency (Phase 1): latency and throughput against DiskANN, with the equal-memory node cache.
 
 Per cell and budget (all steps serial, on an idle instance, every arm in one session):
   <cell>_base                  DiskANN alone at its base node cache: single client latency, 1 and 16 client throughput
   <cell>_b<b>_node             DiskANN with the base cache plus the budget's memory as nodes (phi = 0), same measurements
   <cell>_b<b>_ours             ReCal timed (final preset, every request, misses charged the base deep query latency), phi = 1
-  <cell>_replay_ours           one replay per cell: arms none, node@<b> (equal-memory node cache) and ours@<b> for every budget,
-                               all in one invocation, so the throughput ratios compare one session
-At the decision budget also the phi sweep, phi in 0.2 .. 0.8 (ReCal gets phi * b, the node cache the rest):
+  <cell>_replay_ours           one replay per cell: arms none, node@<b> (equal-memory node cache) and ours@<b> for the replay
+                               budgets (1% and 10%; MedRAG 0.1% and 0.3%), all in one invocation, so the throughput ratios compare
+                               one session
+At the decision budget also the phi sweep, phi in 0.25, 0.5, 0.75 (ReCal gets phi * b, the node cache the rest; phi 0 and 1 are the
+_node and _ours steps above):
   <cell>_b<b>_phi<p>_node / _ours / _replay
 Per cell, after the last budget: <cell>_miss_fetch (miss_fetch.json: the rule's choice from the measured normal and deep latency)
 and <cell>_stop_rule, stop.json at the decision budget (node cache not behind ReCal: "stop": true).
@@ -26,16 +28,18 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import common
 
-RUN = "p01-latency"
-DRIVER = "scripts/rounds/p01-latency/driver.py"
+RUN = "p01b-latency"
+DRIVER = "scripts/rounds/p01b-latency/driver.py"
 CELLS = {
     "spacev": [("spacev-aker-0.6", [0.01, 0.1]), ("spacev-aker-0.99", [0.01, 0.1])],
     "triviaqa": [("triviaqa-ip-0.6", [0.01, 0.1]), ("triviaqa-ip-0.99", [0.01, 0.1])],
     "laion": [("rc-diffusiondb", [0.01, 0.003, 0.03, 0.1])],
     "medrag": [("medrag-ip-100k", [0.001, 0.0003, 0.003])],
 }
-PHIS = (0.2, 0.4, 0.6, 0.8)
-DRY_PHIS = (0.4,)
+PHIS = (0.25, 0.5, 0.75)
+DRY_PHIS = (0.5,)
+# Budgets that get a throughput replay (the latency steps run at every budget): 1% and 10%; MedRAG its two matching budgets.
+REPLAY_BUDGETS = {"spacev": (0.01, 0.1), "triviaqa": (0.01, 0.1), "laion": (0.01, 0.1), "medrag": (0.001, 0.003)}
 TIMING_EVERY = int(os.environ.get("RECAL_F01_TIMING_EVERY", 1))
 DEEP_LAT = "backend_deep_lat.npy"
 
@@ -141,9 +145,14 @@ def run_budgets(dataset, cell):
     return budgets(dataset, cell)[:1] if common.DRY else budgets(dataset, cell)
 
 
+def replay_budgets(dataset, cell):
+    """The budgets run in this call of the round that also get a throughput replay."""
+    return [b for b in run_budgets(dataset, cell) if b in REPLAY_BUDGETS[dataset]]
+
+
 def multi_arms(dataset, cell, extra=None):
-    """none plus ours@<b> for every budget run in this call of the round (the dry run has one)."""
-    bs = run_budgets(dataset, cell)
+    """none plus ours@<b> for every replay budget run in this call of the round (the dry run has one)."""
+    bs = replay_budgets(dataset, cell)
     arms = ["none"]
     for b in bs:
         arms.append(f"ours@{b:g}={root(dataset) / f'{cell}_b{b:g}_ours' / 'ogreedy.json'}")
@@ -169,7 +178,7 @@ def post(dataset, cell, budget, threads):
             steps.append(replay_step(dataset, f"{tag}_replay", cell, ["none", f"ours_phi{phi:g}={ours}"], budget, phi))
     if is_last_budget(dataset, cell, budget):
         steps.append(replay_step(dataset, f"{cell}_replay_ours", cell, multi_arms(dataset, cell),
-                                 node_budgets=run_budgets(dataset, cell)))
+                                 node_budgets=replay_budgets(dataset, cell)))
         steps.append(miss_fetch_step(dataset, cell))
         steps.append(stop_rule_step(dataset, cell))
     return steps
@@ -178,14 +187,14 @@ def post(dataset, cell, budget, threads):
 def miss_fetch_step(dataset, cell):
     """The miss-fetch rule (miss_fetch.py) on the cell's measured normal and deep DiskANN latency; fails when either is missing."""
     out = root(dataset) / f"{cell}_miss_fetch" / "miss_fetch.json"
-    cmd = f"{common.PY} scripts/rounds/p01-latency/summary.py {root(dataset)} --miss-fetch {cell} {out}"
+    cmd = f"{common.PY} scripts/rounds/p01b-latency/summary.py {root(dataset)} --miss-fetch {cell} {out}"
     return (f"{cell}_miss_fetch", cmd, str(out), [str(out)])
 
 
 def stop_rule_step(dataset, cell):
     """Phase 1 stop rule at the cell's decision budget: node cache not behind ReCal (latency or replay qps) writes a flagged record."""
     out = root(dataset) / f"{cell}_stop_rule" / "stop.json"
-    cmd = f"{common.PY} scripts/rounds/p01-latency/summary.py {root(dataset)} --stop-rule {cell} {decision(dataset, cell):g} {out}"
+    cmd = f"{common.PY} scripts/rounds/p01b-latency/summary.py {root(dataset)} --stop-rule {cell} {decision(dataset, cell):g} {out}"
     return (f"{cell}_stop_rule", cmd, str(out), [str(out)])
 
 
@@ -193,7 +202,7 @@ POINT_FILES = ("backend_s50.json", "backend_s50_lat.npy", DEEP_LAT, "throughput.
 
 
 def expected(dataset, cell, budget):
-    """Files (relative to RUNS/p01-latency/<dataset>/) a complete call of the round must leave for this cell and budget."""
+    """Files (relative to RUNS/p01b-latency/<dataset>/) a complete call of the round must leave for this cell and budget."""
     files = [f"{cell}_nodes_check/{f}" for f in ("nodes_check.json", "DONE")]
     files += [f"{cell}_base/{f}" for f in POINT_FILES]
     files += [f"{cell}_b{budget:g}_node/{f}" for f in POINT_FILES]

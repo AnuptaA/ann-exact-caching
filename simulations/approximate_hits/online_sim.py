@@ -3063,7 +3063,7 @@ def make_parser():
                          "(greedy only; lru always recalibrates only)")
     ap.add_argument("--oracle-cal", action="store_true",
                     help="reference: every query is labeled for calibration at no cost")
-    ap.add_argument("--stream", choices=["random", "shift", "trace", "multishift", "shiftA", "shiftB"],
+    ap.add_argument("--stream", choices=["random", "shift", "trace", "multishift", "unservable", "shiftA", "shiftB"],
                     default="shift")
     ap.add_argument("--data-change", choices=["none", "churn", "drift", "targeted", "outside", "shell"], default="none",
                     help="database inserts / deletes (online_prepare_data.py)")

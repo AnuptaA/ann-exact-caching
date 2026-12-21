@@ -66,3 +66,15 @@ def test_final_stage_reruns_once_when_full_stream_regions_exceed_the_charge(tmp_
     assert (cell_dir / "runs" / "first_full_D0_m2_p0.5_r16x8.json").exists()
     fin.main()
     assert len(calls) == 2
+
+
+def test_infeasible_candidates_are_skipped_and_recorded(tmp_path, monkeypatch):
+    cell_dir, _ = _setup(tmp_path, monkeypatch, lambda i: 19000)
+    small = 14_000_000
+    (cell_dir / "cell.json").write_text(json.dumps(dict(budget_bytes=small, native_coord_bytes=COORD, dim=D, budget=1000)))
+    args = dict(D=0.0, mini=2, p=0.9, pca_dim=16, buckets=8)
+    uncapped = (Path("a_q"), dict(args=dict(args), pca_regions={"end": 50000}))
+    capped = (Path("b_q"), dict(args=dict(args, max_regions=1000), pca_regions={"end": 1000}))
+    plan, infeasible = fin.feasible_candidates("w", "0.001", [uncapped, capped], "_q", 3)
+    assert [t for t, _ in plan] == ["b"]
+    assert [x["setting"] for x in infeasible] == ["a"] and infeasible[0]["max_regions"] == 0
