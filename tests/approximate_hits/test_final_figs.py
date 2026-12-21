@@ -15,7 +15,8 @@ def write_run(root, name, hit=0.4, rec=0.92, budget=0.01, timing=False, code="pq
     d.mkdir(parents=True)
     log = []
     for i in range(nbatch):
-        log.append(dict(t=1000 * (i + 1), n=1000, served=int(1000 * hit), served_retention_exact_sum=1000 * hit * rec, p=1.0,
+        log.append(dict(t=1000 * (i + 1), n=1000, served=int(1000 * hit), served_retention_sum=1000 * hit * rec,
+                        served_retention_exact_sum=1000 * hit * (rec - 0.05), p=1.0,
                         entries=100, audited_served=30, audited_retention_sum=30 * (rec + 0.01), ex_wall_s=0.5, ex_added=5,
                         ex_evicted=5, charged_bytes=dict(samples=4e6), aux_bytes={}))
     run = dict(args=dict(budget=budget, warmup=2000, target=0.9, core_shell_code=code, bits=4), log=log,
@@ -40,9 +41,13 @@ def test_collect_windows_and_tables(tmp_path):
     assert len(recs) == 3
     low = next(r for r in recs if r["arm"] == "final" and r["seed"] == 1)
     assert low["windows"] == 2 and low["below"] == 2
+    high = next(r for r in recs if r["arm"] == "final" and r["seed"] == 0)
+    assert abs(high["recall"] - 0.92) < 1e-9 and abs(high["recall_exact"] - 0.87) < 1e-9
+    assert high["below"] == 0 and high["below_exact"] == 2
     F.table_guarantee(recs, tmp_path / "o", arm="final")
     md = (tmp_path / "o" / "table_guarantee.md").read_text()
     assert "45.0%" in md and "0.9000" in md and "2/4" in md
+    assert "recall of hits (labels)" in md and "recall of hits (exact ranking)" in md
     F.table_shell_codes(recs, tmp_path / "o")
     md = (tmp_path / "o" / "table_shell_codes.md").read_text()
     assert "| PQ |" in md and "| 4-bit |" in md

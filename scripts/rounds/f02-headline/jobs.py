@@ -1,6 +1,6 @@
 """f02-headline (Phase 2): hit rate and recall of hits of the final preset (PQ shells, 30 balls, R = 100, K'max 50, DiskANN
 labels) at every budget of the plan, full streams, seeds 0 and 1. Each run's log holds the charged bytes by component and the
-working state; common.main writes working_state.json. Windows below T come from the logs (served_retention_exact_sum).
+working state; common.main writes working_state.json. Windows below T come from the logs (served_retention_sum, against the labels; the exact-ranking recall is reported separately).
 
 Budgets: spacev and triviaqa 1% and 10%; laion 0.3, 1, 3, 10%; medrag 0.03, 0.1, 0.3%. The decision budget comes first (it is
 the one dry runs use). The tuned search list core_ef1 exists only at the decision budget (r01a-tune); the other budgets use the
