@@ -3,7 +3,7 @@
 #   (TripClick / MedRAG timing under the old setup was stopped and set aside: the setup is being changed)
 #   2. node-cache curve per index (quiet, sequential): where the latency gain saturates;
 #   3. adaptive stage-1 tuning (CPU only, 3 cells at a time) on the 10% states of a first set of cells.
-cd /local/home/jialind/ann-exact-caching || exit 1
+cd ${RECAL_REPO:-/data/thesis} || exit 1
 M=/tmp/mx
 S=simulations/approximate_hits
 R=$S/results

@@ -27,10 +27,10 @@ def main():
 
             def c(k):
                 x = a.get(k)
-                return f"{x['qps']:6.1f} {x['qps'] / n0:5.2f} {100 * x['hit_rate']:5.1f}" if x else f"{'—':>6} {'':>5} {'':>5}"
+                return f"{x['qps']:6.1f} {x['qps'] / n0:5.2f} {100 * x['hit_rate']:5.1f}" if x else f"{'-':>6} {'':>5} {'':>5}"
 
             alts = [a[k]["qps"] for k in ("aker", "qvcache") if k in a]
-            ratio = f"{a['ours']['qps'] / max(alts):.2f}x" if alts and "ours" in a else "—"
+            ratio = f"{a['ours']['qps'] / max(alts):.2f}x" if alts and "ours" in a else "-"
             print(f"{100 * b:5.1f}% {n0:9.1f} | {c('ours')} | {c('aker')} | {c('qvcache')} | {ratio}")
     print("\nx = QPS relative to DiskANN alone in the same run; hit = hit rate (%) of the replayed requests")
 

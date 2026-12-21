@@ -22,9 +22,9 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-REPO = Path("/local/home/jialind/ann-exact-caching")
+REPO = Path(os.environ.get("RECAL_REPO", "/data/thesis"))
 RES = REPO / "simulations/approximate_hits/results"
-QV = Path(os.environ.get("QV_DIR", "/local/home/jialind/third_party/qvcache-det"))
+QV = Path(os.environ.get("QV_DIR", "/data/third_party/qvcache-det"))
 FINAL = ([("spacev-aker-0.6", b) for b in ("0.01", "0.1")] + [("spacev-aker-0.99", b) for b in ("0.01", "0.1")] +
          [("triviaqa-ip-0.6", b) for b in ("0.01", "0.1")] + [("triviaqa-ip-0.99", b) for b in ("0.01", "0.1")] +
          [("medrag-ip-100k", b) for b in ("0.0003", "0.001", "0.003")] + [("rc-diffusiondb", b) for b in ("0.003", "0.01", "0.03", "0.1")])

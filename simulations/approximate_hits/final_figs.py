@@ -16,7 +16,6 @@ Table keys (JSON lists of dicts):
 """
 import argparse
 import csv
-import json
 import sys
 from collections import defaultdict
 from pathlib import Path

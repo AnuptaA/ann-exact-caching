@@ -1,13 +1,14 @@
 """Can a run's scoring set resolve each incumbent's value? For the cache before batch t: every incumbent's coverage loss if
 evicted (its exclusive vectors removed), measured on the run's scoring set (dumped ids and weights, per represented request)
 and on the next 10K requests (exact). usage: resol.py RUN t"""
+import os
 import sys
 from pathlib import Path
 import numpy as np
-sys.path.insert(0, "/local/home/jialind/ann-exact-caching")
+sys.path.insert(0, os.environ.get("RECAL_REPO", "/data/thesis"))
 from simulations.approximate_hits.greedy_population import GreedyPopulator
 
-PREP = Path("/local/home/jialind/ann-exact-caching/simulations/approximate_hits/results/online/rc-diffusiondb")
+PREP = Path(os.environ.get("RECAL_REPO", "/data/thesis")) / "simulations/approximate_hits/results/online/rc-diffusiondb"
 top = np.load(PREP / "top128.npy", mmap_mode="r")
 stream = np.load(PREP / "streams.npz")["trace"]
 run, t = sys.argv[1], int(sys.argv[2])

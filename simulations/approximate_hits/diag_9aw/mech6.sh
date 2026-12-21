@@ -1,6 +1,6 @@
 #!/bin/bash
 # from the 20K warm-up to 60K, 40K window: PXW = exact labels for every scoring-side request; PW = normal labels. seeds 0-1
-cd /local/home/jialind/ann-exact-caching
+cd ${RECAL_REPO:-/data/thesis}
 l=$(grep "/final/rc-diffusiondb/b0.01/headline " /tmp/mx/v2_headline.txt | head -1)
 base=$(echo "$l" | sed 's/.*|| { //; s/ > .*//')
 for seed in 0 1; do

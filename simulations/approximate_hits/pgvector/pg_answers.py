@@ -10,6 +10,7 @@ Searches run on --workers parallel connections (answers only; latencies are meas
   .venv-pg/bin/python simulations/approximate_hits/pgvector/pg_answers.py --prep simulations/approximate_hits/results/online/spacev-aker-0.6 \
       --table spacev --workers 24
 """
+import os
 import json
 import time
 import argparse
@@ -19,7 +20,7 @@ from pathlib import Path
 import numpy as np
 import psycopg
 
-PGV = Path("/local/home/jialind/pgv")
+PGV = Path(os.environ.get("PGV", "/data/pgv"))
 RES = Path("simulations/approximate_hits/results")
 LADDER = (10, 16, 20, 24, 32, 40, 48, 64, 80, 100, 128, 160, 200, 256, 320, 400, 500, 640, 800, 1000)
 _G = {}

@@ -15,7 +15,7 @@ import glob
 import argparse
 from pathlib import Path
 
-PGV = Path("/local/home/jialind/pgv")
+PGV = Path(os.environ.get("PGV", "/data/pgv"))
 PGDATA = PGV / "data" / "pg"
 
 REL_SQL = """

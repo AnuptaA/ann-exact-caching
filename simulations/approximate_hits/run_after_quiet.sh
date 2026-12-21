@@ -1,7 +1,7 @@
 #!/bin/sh
 # doc 9ai: after the quiet checks: headline per-request reruns (graph path, priority order) and pool
 # statistics side by side; interim plots every hour, final plots at the end.
-cd /local/home/jialind/ann-exact-caching || exit 1
+cd ${RECAL_REPO:-/data/thesis} || exit 1
 M=/tmp/mx; S=simulations/approximate_hits
 plots() {
   TIMING_VERSION=timing_v6 PYTHONPATH=. .venv/bin/python $S/plot_timing.py > /dev/null 2>&1

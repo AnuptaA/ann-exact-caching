@@ -4,15 +4,16 @@
   share   among requests with >= 9 of 10 cached, the share that one ball holds >= 9 of
 plus entry count, mean K, share of entries at each K, vectors per entry (union / sum of ball sizes).
 usage: sb_an.py RUN_DIR PREFIX(b|s) [H] [every] -> RUN_DIR/sb_<prefix>.json"""
+import os
 import sys
 import json
 import glob
 from pathlib import Path
 import numpy as np
-sys.path.insert(0, "/local/home/jialind/ann-exact-caching")
+sys.path.insert(0, os.environ.get("RECAL_REPO", "/data/thesis"))
 from simulations.approximate_hits.greedy_population import hits_from_histograms
 
-PREP = Path("/local/home/jialind/ann-exact-caching/simulations/approximate_hits/results/online/rc-diffusiondb")
+PREP = Path(os.environ.get("RECAL_REPO", "/data/thesis")) / "simulations/approximate_hits/results/online/rc-diffusiondb"
 run, pre = Path(sys.argv[1]), sys.argv[2]
 H = int(sys.argv[3]) if len(sys.argv) > 3 else 10000
 every = int(sys.argv[4]) if len(sys.argv) > 4 else 2

@@ -10,7 +10,6 @@
 Writes datasets/realcand/diffusiondb/checks.json.
 """
 import json
-import sys
 import time
 from pathlib import Path
 

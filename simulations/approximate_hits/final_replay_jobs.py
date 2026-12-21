@@ -12,7 +12,6 @@ Each line runs under quiet_tp.sh (every other online_sim job is paused while the
   python3 simulations/approximate_hits/final_replay_jobs.py final [--ours-root results/final] > /tmp/mx/final_replay.txt
   python3 simulations/approximate_hits/final_replay_jobs.py drift > /tmp/mx/drift_replay.txt
 """
-import sys
 
 import argparse
 from pathlib import Path

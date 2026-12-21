@@ -5,15 +5,16 @@ used for that decision:
   measured  = the run's own value (hits on its scoring set) / requests the scoring set represents
 Coverage hits = the hits-only mean-retention rule (T 0.9, k 10), as the selection uses.
 usage: mech_an.py RUN_DIR [H] -> RUN_DIR/mech.json"""
+import os
 import sys
 import json
 import glob
 from pathlib import Path
 import numpy as np
-sys.path.insert(0, "/local/home/jialind/ann-exact-caching")
+sys.path.insert(0, os.environ.get("RECAL_REPO", "/data/thesis"))
 from simulations.approximate_hits.greedy_population import _QueryTracker, hits_from_histograms
 
-PREP = Path("/local/home/jialind/ann-exact-caching/simulations/approximate_hits/results/online/rc-diffusiondb")
+PREP = Path(os.environ.get("RECAL_REPO", "/data/thesis")) / "simulations/approximate_hits/results/online/rc-diffusiondb"
 run = Path(sys.argv[1])
 H = int(sys.argv[2]) if len(sys.argv) > 2 else 10000
 T, k = 0.9, 10

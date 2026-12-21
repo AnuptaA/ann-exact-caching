@@ -8,6 +8,7 @@ built with the Aker paper's settings (SPACEV 10M: m 16, ef_construction 128; SPH
   .venv-pg/bin/python simulations/approximate_hits/pgvector/pg_load.py --npy datasets/aker/spacev-10m-f32.npy --table spacev \
       --m 16 --ef-construction 128 --workers 31
 """
+import os
 import json
 import time
 import argparse
@@ -16,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import psycopg
 
-PGV = Path("/local/home/jialind/pgv")
+PGV = Path(os.environ.get("PGV", "/data/pgv"))
 RES = Path("simulations/approximate_hits/results/backends/pgvector")
 
 

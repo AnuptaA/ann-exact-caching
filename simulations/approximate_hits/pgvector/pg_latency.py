@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 import psycopg
 
-PGV = Path("/local/home/jialind/pgv")
+PGV = Path(os.environ.get("PGV", "/data/pgv"))
 RES = Path("simulations/approximate_hits/results")
 
 

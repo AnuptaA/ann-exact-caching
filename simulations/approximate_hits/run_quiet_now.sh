@@ -1,7 +1,7 @@
 #!/bin/sh
 # doc 9ai: pause the headline / pool jobs (SIGSTOP; not timing-sensitive), run the timing-sensitive checks on
 # a quiet machine, resume them (SIGCONT, also on any exit).
-cd /local/home/jialind/ann-exact-caching || exit 1
+cd ${RECAL_REPO:-/data/thesis} || exit 1
 M=/tmp/mx; S=simulations/approximate_hits
 resume() { for p in $(cat $M/paused_pids.txt); do kill -CONT $p 2>/dev/null; done; echo "$(date +%T) resumed"; }
 trap resume EXIT INT TERM

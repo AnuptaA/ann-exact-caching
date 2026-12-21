@@ -4,7 +4,7 @@
 # the socket directory is a mode-700 host directory, PostgreSQL runs as the calling user, the superuser password comes from a mode-600
 # file (POSTGRES_PASSWORD_FILE; never in a config file). Clients connect with host=$PGV/sock.
 #
-#   PGV=/local/home/jialind/pgv CPUS=88-91 MODE=build bash simulations/approximate_hits/pgvector/pg_container.sh
+#   PGV=/data/pgv CPUS=88-91 MODE=build bash simulations/approximate_hits/pgvector/pg_container.sh
 #     MODE=build   loading and index builds: large shared buffers and maintenance memory, durability off (the database is rebuilt
 #                  from the .npy files if lost)
 #     MODE=serve   search measurements, the Aker paper's memory-constrained deployment: a 16 GB container and the minimum shared
@@ -12,12 +12,12 @@
 #                  SB=4GB: the same container with pgvector's README tuning (25% of memory)
 #     MODE=host    no memory limit, shared_buffers SB (e.g. 92GB = 25% of this host)
 set -euo pipefail
-PGV=${PGV:-/local/home/jialind/pgv}
+PGV=${PGV:-/data/pgv}
 NAME=${NAME:-pgv}
 CPUS=${CPUS:?set CPUS, e.g. 88-91}
 MODE=${MODE:-build}
 IMAGE=${IMAGE:-pgvector/pgvector:0.8.0-pg16}
-REPO=/local/home/jialind/ann-exact-caching
+REPO=${RECAL_REPO:-/data/thesis}
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 # 11-29: removal of a large container (92 GB shared memory) can finish after `docker rm -f` returns, or fail once; a `docker run` with
 # the same name then fails with a name conflict (the host deployment's six latency cells failed so): retry until the old one is gone

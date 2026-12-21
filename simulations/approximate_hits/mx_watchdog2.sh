@@ -7,7 +7,7 @@
 # Every 10 min: append a status line to /tmp/mx/status.log and restart the driver
 # if it is gone before /tmp/mx/ALL_3.DONE exists (safe: finished and running jobs
 # are skipped by mx_run_job.sh). Every hour: mx_requeue.sh for given-up jobs.
-cd /local/home/jialind/ann-exact-caching || exit 1
+cd ${RECAL_REPO:-/data/thesis} || exit 1
 M=/tmp/mx
 i=0
 while [ ! -f $M/HX.DONE ] || [ ! -f $M/DISKANN_TQA_IP_PQ.DONE ]; do

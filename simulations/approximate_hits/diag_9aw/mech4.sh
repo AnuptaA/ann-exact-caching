@@ -1,7 +1,7 @@
 #!/bin/bash
 # exact kNN over the cached vectors (no graph: --core-ef1 0 --core-ef2 0), from the 20K warm-up to 60K, with dumps:
 #   P20E = Patch, L20E = legacy. LAION 1%, final config otherwise, seeds 0-1
-cd /local/home/jialind/ann-exact-caching
+cd ${RECAL_REPO:-/data/thesis}
 l=$(grep "/final/rc-diffusiondb/b0.01/headline " /tmp/mx/v2_headline.txt | head -1)
 base=$(echo "$l" | sed 's/.*|| { //; s/ > .*//')
 LEG="--og-repop exchange --no-og-marginal --no-og-score-all --no-og-cand-audits"

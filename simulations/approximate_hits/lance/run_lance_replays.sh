@@ -7,7 +7,7 @@
 # AWS credentials (profile lance) were vended 19:42 UTC and expire 07:22 UTC (epoch 1796282575): no cell starts with less than
 # 75 minutes left (a cell takes well under that). If it stops for that reason: re-vend (12 h) and run this script again (finished
 # cells are skipped: each line checks for its output).
-cd /local/home/jialind/ann-exact-caching
+cd ${RECAL_REPO:-/data/thesis}
 export AWS_PROFILE=lance TMPDIR=/dev/shm/lance-tmp LANCE_INDEX_CACHE_GB=12 RUST_LOG=error
 mkdir -p /dev/shm/lance-tmp
 LOG=/tmp/mx/lance_replays.log

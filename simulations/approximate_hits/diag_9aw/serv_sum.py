@@ -1,7 +1,8 @@
+import os
 import sys
 import glob
 import numpy as np
-sys.path.insert(0, "/local/home/jialind/ann-exact-caching")
+sys.path.insert(0, os.environ.get("RECAL_REPO", "/data/thesis"))
 from simulations.approximate_hits.greedy_population import hits_from_histograms
 
 

@@ -647,7 +647,7 @@ def fig_update_cost(out):
         ax.set_xticklabels(["insert", "delete"])
         ax.set_title(title.replace(" (Zipf 0.6)", ""), loc="left", fontweight="bold")
         ax.grid(alpha=0.3, axis="y")
-    axes[0].set_ylabel("CPU time per\nupdate (µs)")
+    axes[0].set_ylabel("CPU time per\nupdate (us)")
     hs = [matplotlib.patches.Patch(color=col, label=name) for name, col in arms] + [
         Line2D([], [], color="black", ls="--", lw=0.7, label="one DiskANN search")]
     legend_top(fig, hs, ncol=3)

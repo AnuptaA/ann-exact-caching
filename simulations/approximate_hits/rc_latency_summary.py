@@ -33,7 +33,7 @@ def main():
             def cell(k):
                 x = r.get(k)
                 if not x:
-                    return f"{'—':>7} {'':>5} {'':>5}"
+                    return f"{'-':>7} {'':>5} {'':>5}"
                 rt = x["retention_vs_backend_hits"]
                 star = "" if (rt or 0) >= 0.89 else "*"
                 return f"{x['cache']['mean_ms']:7.2f} {100 * x['hit_rate']:5.1f} {rt or 0:5.2f}{star}"
@@ -42,7 +42,7 @@ def main():
                     and (x["retention_vs_backend_hits"] or 0) >= 0.89] + ([node] if node else [])
             ours = r.get("ours_final")
             ratio = f"{min(alts) / ours['cache']['mean_ms']:.2f}x (over DiskANN alone {alone / ours['cache']['mean_ms']:.2f}x)" \
-                if ours and alts else "—"
+                if ours and alts else "-"
             print(f"{100 * b:5.1f}% {alone:7.2f} {node or float('nan'):7.2f} | {cell('ours_final')} | {cell('aker')} | "
                   f"{cell('qvcache')} | {ratio}")
     print("\n* mean retention of hits below 0.89 (the setting does not meet the target in this run)")

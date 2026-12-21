@@ -1,5 +1,10 @@
 # Exact Vector Caching for Vector Databases
 
+> **Final design.** The final evaluation uses `--preset final` (`simulations/approximate_hits/presets.py`): bytes memory
+> accounting, native-precision pool, graph M 16, 30 shell balls, logistic model, `min_neff` 100, PQ shells (f 0.99), R = 100,
+> K'max 50 and the miss-fetch rule. Rounds, publishing and the list of final rounds: `scripts/rounds/README.md` and
+> `scripts/rounds/INDEX.md`. Text below that names v9 or `final_v9` describes the earlier handoff state and is kept as history.
+
 This repository supports research on cache management for vector databases. The central idea is to reuse exact results returned by underlying vector search systems whenever possible to reduce repeated work in top-K ANN query workloads without degrading the underlying recall of the vector search system. This work is index-agnostic and makes no assumptions about the underlying system, including what index it uses or if it even uses one at all.
 
 The project started with proposing and theoretically proving correctness guarantees for two cache hit policies, and evolved into an empirical validation and analysis of them. It is now being extended toward cache population and eviction strategies to improve the performance of these hit policies on realistic workloads workloads. The goal is to introduce practical strategies providing correctness guarantees that appoximate caching methods do not, while also avoiding online-training and user-toned knobs.

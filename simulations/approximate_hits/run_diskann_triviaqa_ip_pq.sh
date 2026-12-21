@@ -2,7 +2,7 @@
 # TriviaQA ip DiskANN with 256-byte PQ (the 32-byte PQ index reached recall@10 .11 at search list
 # 1000: 769 dims at 24 dims / byte; SPACEV is 100 dims at ~3 / byte). Build, then tune per trace
 # to 0.95 / 0.9 with an extended effort grid.
-cd /local/home/jialind/ann-exact-caching || exit 1
+cd ${RECAL_REPO:-/data/thesis} || exit 1
 S=simulations/approximate_hits
 B=$S/results/backends
 P=$S/results/online

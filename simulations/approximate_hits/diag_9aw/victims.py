@@ -1,11 +1,12 @@
 """Who gets evicted: for each run, the evicted entries' K and the share of their ball vectors that other entries also hold
 (at eviction), from consecutive cache states (s<t> dumps: legacy; b<t> dumps: Patch, state before each exchange).
 usage: victims.py PREFIX RUN ..."""
+import os
 import sys
 import glob
 from pathlib import Path
 import numpy as np
-PREP = Path("/local/home/jialind/ann-exact-caching/simulations/approximate_hits/results/online/rc-diffusiondb")
+PREP = Path(os.environ.get("RECAL_REPO", "/data/thesis")) / "simulations/approximate_hits/results/online/rc-diffusiondb"
 top = np.load(PREP / "top128.npy", mmap_mode="r")
 pre = sys.argv[1]
 for run in sys.argv[2:]:

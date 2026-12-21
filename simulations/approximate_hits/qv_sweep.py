@@ -6,7 +6,6 @@ as for every baseline in the headline plot.
   python3 simulations/approximate_hits/qv_sweep.py medrag-ip:0.001 ... [--workers 24] [--D 0 0.05 0.1] [--mini 2 4 8] [--p 0.9]
   python3 simulations/approximate_hits/qv_sweep.py --summary medrag-ip:0.001 ...
 """
-import sys
 import json
 import argparse
 import itertools

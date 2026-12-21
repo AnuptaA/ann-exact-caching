@@ -40,7 +40,7 @@ def best(c):
 
 
 def fmt(x):
-    return "      —      " if x is None else f"{x[1]:5.1f} ({x[2]:.2f}){'' if x[3] else '*'}"
+    return "      -      " if x is None else f"{x[1]:5.1f} ({x[2]:.2f}){'' if x[3] else '*'}"
 
 
 def main():
@@ -60,7 +60,7 @@ def main():
             qv = best([(f.stem, sim(f)) for f in sorted(d.glob("qvcache_*.json"))])
             ak = best([(f.stem, aker(f)) for f in sorted((RES / "aker_real" / prep / f"trace_b{b:g}").glob("*.json"))])
             alts = [x for x in (lru, qv, ak) if x and x[3]]
-            ratio = f"{ours[1] / max(x[1] for x in alts):.2f}x" if ours and alts and max(x[1] for x in alts) > 0 else "—"
+            ratio = f"{ours[1] / max(x[1] for x in alts):.2f}x" if ours and alts and max(x[1] for x in alts) > 0 else "-"
             print(f"{100*b:5.1f}% | {fmt(ours)} | {fmt(lru)} | {fmt(qv)} | {fmt(ak)} | {ratio}")
     print("\nhit rate % (mean hit retention); * = no setting reaches the target")
 

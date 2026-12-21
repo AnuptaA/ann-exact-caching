@@ -9,7 +9,7 @@ import sys
 import json
 from pathlib import Path
 import numpy as np
-sys.path.insert(0, "/local/home/jialind/ann-exact-caching")
+sys.path.insert(0, os.environ.get("RECAL_REPO", "/data/thesis"))
 from simulations.approximate_hits import online_sim as O
 
 run, pre, H = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])

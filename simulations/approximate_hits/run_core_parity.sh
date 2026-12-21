@@ -1,7 +1,7 @@
 #!/bin/sh
 # doc 9ah milestone 2: online_sim with --cache-impl python vs core, TripClick 1%, first 20,000 requests
 # after warm-up (greedy + rebuild, LRU, continuous greedy; once per batch), after the quiet node-cache curves.
-cd /local/home/jialind/ann-exact-caching || exit 1
+cd ${RECAL_REPO:-/data/thesis} || exit 1
 R=simulations/approximate_hits/results; O=/tmp/mx/par2
 while [ ! -f /tmp/mx/BENCH_CURVES.DONE ]; do sleep 60; done
 mkdir -p $O

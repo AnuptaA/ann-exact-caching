@@ -20,9 +20,9 @@ from simulations.approximate_hits.plot_headline import collect  # noqa: E402
 
 S = "simulations/approximate_hits"
 R = f"{S}/results"
-AKER_LIB = ("/home/jialind/third_party/aker/build/lib:/home/jialind/third_party/boost-install/lib:"
-            "/home/jialind/third_party/faiss-install/lib64")
-AKER_PROX_LIB = "/home/jialind/third_party/aker_prox/build/lib:" + AKER_LIB
+AKER_LIB = ("/data/third_party/aker/build/lib:/data/third_party/boost-install/lib:"
+            "/data/third_party/faiss-install/lib64")
+AKER_PROX_LIB = "/data/third_party/aker_prox/build/lib:" + AKER_LIB
 
 
 def aker_args(name):

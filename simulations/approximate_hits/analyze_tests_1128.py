@@ -9,7 +9,6 @@
   python3 simulations/approximate_hits/analyze_tests_1128.py auto [auto_var|auto_test] | ef2
 """
 import sys
-import json
 import glob
 from pathlib import Path
 

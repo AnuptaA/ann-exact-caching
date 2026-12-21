@@ -4,7 +4,7 @@
 continuous greedy, Aker, QVCache) and measure DiskANN with the cache's memory as node cache (throughput_backend.py,
 equal-memory vs base node cache). Sequential, on a quiet machine. Skips finished cells.
   PYTHONPATH=. .venv-ann/bin/python simulations/approximate_hits/throughput_all.py"""
-import sys, json, glob, subprocess, re
+import json, glob, subprocess
 from pathlib import Path
 RES = Path("simulations/approximate_hits/results")
 cells = json.loads(Path("/tmp/mx/tp_all_cells.json").read_text())

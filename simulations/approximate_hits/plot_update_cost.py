@@ -68,7 +68,7 @@ def search_ms(w):
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     rows, md = {}, []
-    md.append("Cost per database update (µs of CPU time; ours: summed over its threads; Aker, Proximity+ and DiskANN: one thread). "
+    md.append("Cost per database update (us of CPU time; ours: summed over its threads; Aker, Proximity+ and DiskANN: one thread). "
               "Ours: updating the entries (per changed vector) + finding the entries an insert touches (per insert).\n")
     md.append("| | SPACEV insert | SPACEV delete | TriviaQA insert | TriviaQA delete |")
     md.append("|---|---|---|---|---|")
@@ -78,7 +78,7 @@ def main():
             rows[w][f"Ours ({s})"] = ours(w, s)
         for s in ("burst", "gradual"):
             rows[w][f"Aker ({s})"] = base(w, s, "aker")
-            rows[w][f"Aker Δ10 ({s})"] = base(w, s, "aker_d10")
+            rows[w][f"Aker D10 ({s})"] = base(w, s, "aker_d10")
             rows[w][f"Proximity+ ({s})"] = base(w, s, "prox")
     names = list(rows[WORKLOADS[0][0]])
     for n in names:
@@ -104,7 +104,7 @@ def main():
 
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.6), sharey=True)
     arms = [("DiskANN index", "#555555"), ("Ours (burst)", "#d62728"), ("Ours (gradual)", "#ff9896"), ("Aker (burst)", "#1f77b4"),
-            ("Aker Δ10 (burst)", "#aec7e8"), ("Proximity+ (burst)", "#2ca02c")]
+            ("Aker D10 (burst)", "#aec7e8"), ("Proximity+ (burst)", "#2ca02c")]
     for ax, (w, lab) in zip(axes, WORKLOADS):
         x = np.arange(2)
         wd = 0.8 / len(arms)
@@ -120,7 +120,7 @@ def main():
         ax.set_ylim(0.5, 4 * max(1e3 * search_ms(w2) for w2, _ in WORKLOADS))
         ax.set_title(lab, fontsize=10)
         ax.grid(axis="y", alpha=0.3)
-    axes[0].set_ylabel("cost per update (µs)")
+    axes[0].set_ylabel("cost per update (us)")
     axes[1].legend(fontsize=7, loc="upper right", bbox_to_anchor=(1.0, 0.88))
     fig.tight_layout()
     fig.savefig(OUT / "update_cost.png", dpi=160)
