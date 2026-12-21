@@ -212,3 +212,27 @@ def test_ours_step_is_pinned_to_the_recal_block(f01):
     name, cmd, _, _ = f01.ours_step(dataset, "x", cell, b, "lat.json", 16)
     assert "taskset -c 0-3 " in cmd
     assert "--core-threads 4" in cmd
+
+
+def test_f01b_manifest_is_derived_from_f07_outputs(f01, monkeypatch, tmp_path):
+    b = load("f01b-replay")
+    import baseline_settings as bs
+
+    monkeypatch.setattr(common, "RES", str(tmp_path / "res"))
+    dataset = "medrag"
+    cell, _ = b.cells(dataset)[0]
+    budget = b.F01.budgets(dataset, cell)[0]
+    f07 = b._load("f07-aker")
+    for mode in ("aker", "prox"):
+        f = f07.out_dir(dataset, cell, budget, bs.T0, 10, mode) / "aker.json"
+        f.parent.mkdir(parents=True)
+        f.write_text("{}")
+    d = bs.qv_cell_dir(cell, budget)
+    (d / "runs").mkdir(parents=True)
+    (d / "final.json").write_text(json.dumps({"setting": "s1"}))
+    (d / "runs" / "timed_s1.json").write_text("{}")
+    got = b.derive_table(dataset)[f"{cell}@{budget:g}"]
+    assert set(got) == set(b.ARMS)
+    assert got["qvcache"].endswith("timed_s1.json")
+    (d / "runs" / "timed_s1.json").unlink()
+    assert "qvcache" not in b.derive_table(dataset)[f"{cell}@{budget:g}"]

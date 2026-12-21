@@ -2,11 +2,11 @@
 none, ours@<b>, aker@<b>, proximity@<b>, qvcache@<b> for every budget of f01-latency.
 
 The tuned baselines' timed recordings (every request timed, replay-ready: the same json shape as ours, with a "timing" record)
-are listed in a manifest written by Phase 7:
-    RECAL_BASELINE_ARMS or <RUNS>/f07-baselines/<dataset>/timed_arms.json
-    {"<cell>@<budget>": {"aker": "<path>", "proximity": "<path>", "qvcache": "<path>"}}   (paths absolute or relative to the repo)
-Without a manifest (or with RECAL_DRY=1) every baseline arm is a stand-in: ours' recording under the baseline's name, which
-exercises the replay's arm plumbing only. A missing manifest outside a dry run stops the round."""
+are found by code in the outputs of f07-aker (aker.json of the timed aker and prox steps) and f07-qvcache (timed_<setting>.json
+of the final setting) and written to <RUNS>/f01b-replay/<dataset>/timed_arms.json:
+    {"<cell>@<budget>": {"aker": "<path>", "proximity": "<path>", "qvcache": "<path>"}}
+RECAL_BASELINE_ARMS names a manifest of that shape instead. Missing recordings stop the round. With RECAL_DRY=1 a missing
+recording is a stand-in (ours' recording under the baseline's name), which exercises the replay's arm plumbing only."""
 import importlib.util
 import json
 import os
@@ -27,6 +27,13 @@ def _f01():
     return mod
 
 
+def _load(rnd):
+    spec = importlib.util.spec_from_file_location(rnd.replace("-", "_"), Path(__file__).parent.parent / rnd / "jobs.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 F01 = _f01()
 ARMS = ("aker", "proximity", "qvcache")
 cells = F01.cells
@@ -37,21 +44,56 @@ def jobs(dataset, cell, budget, threads):
 
 
 def manifest_path(dataset):
-    return Path(os.environ.get("RECAL_BASELINE_ARMS", common.RUNS / "f07-baselines" / dataset / "timed_arms.json"))
+    return Path(os.environ.get("RECAL_BASELINE_ARMS", common.RUNS / RUN / dataset / "timed_arms.json"))
+
+
+def qvcache_timed(cell, budget):
+    """The timed recording of the final QVCache setting, or None."""
+    import baseline_settings as bs
+    final = bs.qv_cell_dir(cell, budget) / "final.json"
+    if not final.exists():
+        return None
+    return bs.qv_cell_dir(cell, budget) / "runs" / f"timed_{json.loads(final.read_text())['setting']}.json"
+
+
+def derive_table(dataset):
+    """{"<cell>@<budget>": {arm: path}} from the f07 outputs that exist (an arm is left out when its recording is missing)."""
+    f07 = _load("f07-aker")
+    table = {}
+    for cell, _ in F01.cells(dataset):
+        for b in F01.budgets(dataset, cell):
+            found = {
+                "aker": f07.out_dir(dataset, cell, b, f07.bs.T0, 10, "aker") / "aker.json",
+                "proximity": f07.out_dir(dataset, cell, b, f07.bs.T0, 10, "prox") / "aker.json",
+                "qvcache": qvcache_timed(cell, b),
+            }
+            table[f"{cell}@{b:g}"] = {arm: str(p) for arm, p in found.items() if p is not None and Path(p).exists()}
+    return table
+
+
+def load_table(dataset):
+    path = manifest_path(dataset)
+    if "RECAL_BASELINE_ARMS" in os.environ:
+        return json.loads(path.read_text()) if path.exists() else None
+    table = derive_table(dataset)
+    if not common.DRY:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(table, indent=1))
+    return table
 
 
 def baseline_arms(dataset, cell):
     """{budget: {arm: path}} for the cell's budgets in this call of the round."""
     bs = F01.budgets(dataset, cell)[:1] if common.DRY else F01.budgets(dataset, cell)
     path = manifest_path(dataset)
-    table = json.loads(path.read_text()) if path.exists() else None
+    table = load_table(dataset)
     out = {}
     for b in bs:
         ours = str(F01.root(dataset) / f"{cell}_b{b:g}_ours" / "ogreedy.json")
         got = (table or {}).get(f"{cell}@{b:g}", {})
         if table is None or common.DRY and not got:
             if not common.DRY:
-                raise SystemExit(f"no tuned baseline arms: {path} is missing (Phase 7 writes it)")
+                raise SystemExit(f"no tuned baseline arms: {path} is missing")
             print(f"f01b: no tuned baseline recordings for {cell}@{b:g} ({path}); stand-ins (ours' recording) for {ARMS}", flush=True)
             out[b] = {arm: ours for arm in ARMS}
             continue
