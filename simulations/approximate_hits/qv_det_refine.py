@@ -33,20 +33,25 @@ def load_runs(w, b):
     return out
 
 
-def job(w, b, D, m, p, dims, bk, L=128, strat="SEQUENTIAL_LRU_ADAPTIVE"):
-    name = tag(D, m, p, dims, bk) + (f"_L{L}" if L != 128 else "") + ("_" + strat if strat != "SEQUENTIAL_LRU_ADAPTIVE" else "") + f"_q{Q}"
+def job(w, b, D, m, p, dims, bk, L=128, strat="SEQUENTIAL_LRU_ADAPTIVE", cap=0):
+    name = tag(D, m, p, dims, bk, cap) + (f"_L{L}" if L != 128 else "") + ("_" + strat if strat != "SEQUENTIAL_LRU_ADAPTIVE" else "") + f"_q{Q}"
     return (w, b, name, ["--D", str(D), "--mini", str(m), "--p", str(p), "--pca-dim", str(dims), "--buckets", str(bk),
-                         "--memory-L", str(L), "--strategy", strat, "--max-queries", str(Q), "--det"])
+                         "--memory-L", str(L), "--strategy", strat, "--max-queries", str(Q), "--det"]
+            + (["--max-regions", str(cap)] if cap else []))
+
+
+def cap_of(args):
+    return int(args.get("max_regions") or 0)
 
 
 def round_a(w, b):
     rs = load_runs(w, b)
-    jobs, seen = [], {(r["args"]["D"], r["args"]["mini"], r["args"]["p"], r["args"]["pca_dim"], r["args"]["buckets"]) for r in rs}
+    jobs, seen = [], {(r["args"]["D"], r["args"]["mini"], r["args"]["p"], r["args"]["pca_dim"], r["args"]["buckets"], cap_of(r["args"])) for r in rs}
     series = {}
     for r in rs:
         a = r["args"]
-        series.setdefault((a["mini"], a["p"], a["pca_dim"], a["buckets"]), []).append((a["D"], r["retention"]))
-    for (m, p, dims, bk), pts in series.items():
+        series.setdefault((a["mini"], a["p"], a["pca_dim"], a["buckets"], cap_of(a)), []).append((a["D"], r["retention"]))
+    for (m, p, dims, bk, cap), pts in series.items():
         pts.sort()
         ok = [d for d, ret in pts if ret >= TARGET]
         if len(pts) < 3 or m != 2:                    # m = 4 behaves like m = 2 in the grid
@@ -62,23 +67,23 @@ def round_a(w, b):
             if lo == 0.0 and hi is not None:
                 new += [round(hi * f, 4) for f in (0.1, 0.2)]
         for D in new:
-            if (D, m, p, dims, bk) not in seen:
-                seen.add((D, m, p, dims, bk))
-                jobs.append(job(w, b, D, m, p, dims, bk))
+            if (D, m, p, dims, bk, cap) not in seen:
+                seen.add((D, m, p, dims, bk, cap))
+                jobs.append(job(w, b, D, m, p, dims, bk, cap=cap))
     for dims, bk in ((64, 8), (16, 32), (16, 64)):                     # the paper's sensitivity axes (d_reduced at 8 buckets, buckets at d 16)
         for D in (0.0, 0.05):
-            if (D, 2, 0.5, dims, bk) not in seen:
-                seen.add((D, 2, 0.5, dims, bk))
+            if (D, 2, 0.5, dims, bk, 0) not in seen:
+                seen.add((D, 2, 0.5, dims, bk, 0))
                 jobs.append(job(w, b, D, 2, 0.5, dims, bk))
     for dims, bk in ((24, 12), (32, 8)):                               # intermediate region grids
         for D in (0.0, 0.05):
-            if (D, 2, 0.5, dims, bk) not in seen:
-                seen.add((D, 2, 0.5, dims, bk))
+            if (D, 2, 0.5, dims, bk, 0) not in seen:
+                seen.add((D, 2, 0.5, dims, bk, 0))
                 jobs.append(job(w, b, D, 2, 0.5, dims, bk))
     for dims, bk in ((32, 16), (64, 32)):                    # conservative end: finest regions, D <= 0
         for D in (-0.05, -0.02, 0.0):
-            if (D, 2, 0.5, dims, bk) not in seen:
-                seen.add((D, 2, 0.5, dims, bk))
+            if (D, 2, 0.5, dims, bk, 0) not in seen:
+                seen.add((D, 2, 0.5, dims, bk, 0))
                 jobs.append(job(w, b, D, 2, 0.5, dims, bk))
     return jobs
 
@@ -90,8 +95,8 @@ def round_l(w, b):
     for r in rs[:2]:
         a = r["args"]
         for L in (32, 256, 512):                      # the repo's benchmark script uses 32, its README 128
-            jobs.append(job(w, b, a["D"], a["mini"], a["p"], a["pca_dim"], a["buckets"], L))
-        jobs.append(job(w, b, a["D"], a["mini"], a["p"], a["pca_dim"], a["buckets"], 128, "SEQUENTIAL_ALL"))   # the paper's EXHAUSTIVE strategy
+            jobs.append(job(w, b, a["D"], a["mini"], a["p"], a["pca_dim"], a["buckets"], L, cap=cap_of(a)))
+        jobs.append(job(w, b, a["D"], a["mini"], a["p"], a["pca_dim"], a["buckets"], 128, "SEQUENTIAL_ALL", cap=cap_of(a)))   # the paper's EXHAUSTIVE strategy
     return jobs
 
 

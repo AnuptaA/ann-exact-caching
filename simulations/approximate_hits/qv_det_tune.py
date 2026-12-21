@@ -14,6 +14,7 @@ from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, str(Path(__file__).parent))
+import qv_bytes                                                    # noqa: E402
 import qv_sweep                                                    # noqa: E402
 from qv_sweep import RES, REPO, _run, tag                          # noqa: E402
 
@@ -21,15 +22,26 @@ OLD = REPO / "simulations/approximate_hits/results/qvcache_real"
 
 
 def grid():
-    if os.environ.get("QV_GRID_JSON"):          # [[D, mini, p, pca_dim, buckets], ...] (scripts/rounds/baseline_settings.py)
-        return [tuple(x) for x in json.loads(os.environ["QV_GRID_JSON"])]
+    """Settings (D, mini, p, pca_dim, buckets, max_regions); max_regions 0 is no cap."""
+    if os.environ.get("QV_GRID_JSON"):          # [[D, mini, p, pca_dim, buckets, max_regions], ...] (scripts/rounds/baseline_settings.py)
+        return [tuple(x) + (0,) * (6 - len(x)) for x in json.loads(os.environ["QV_GRID_JSON"])]
     g = []
     for (dims, bk), D, m in itertools.product([(16, 8), (32, 16)], [0.0, 0.05, 0.15, 0.3], [2, 4]):
-        g.append((D, m, 0.5, dims, bk))
+        g.append((D, m, 0.5, dims, bk, 0))
     for D in (0.0, 0.15):
         for p in (0.1, 0.9):
-            g.append((D, 2, p, 16, 8))
+            g.append((D, 2, p, 16, 8, 0))
     return g
+
+
+def cap_feasible(w, b, dims, cap):
+    """A capped setting is charged `cap` regions: skip it when that leaves no room for 4 points. No cap: decided after the run."""
+    if not cap:
+        return True
+    cell = json.loads((RES / w / f"b{b}" / "cell.json").read_text())
+    if not cell.get("dim"):
+        return True
+    return qv_bytes.feasible(cell["budget_bytes"], cell["dim"], cell["native_coord_bytes"], dims, cap)
 
 
 def write_base(db, path, n):
@@ -71,10 +83,18 @@ def main():
     for c in a.cells:
         w, b = c.split(":")
         prep_cell(w, b)
-        for D, m, p, dims, bk in grid():
-            name = tag(D, m, p, dims, bk) + f"_q{a.max_queries}"
-            jobs.append((w, b, name, ["--D", str(D), "--mini", str(m), "--p", str(p), "--pca-dim", str(dims), "--buckets", str(bk),
-                                      "--max-queries", str(a.max_queries), "--det"]))
+        skipped = []
+        for D, m, p, dims, bk, cap in grid():
+            if not cap_feasible(w, b, dims, cap):
+                skipped.append(dict(D=D, mini=m, p=p, pca_dim=dims, buckets=bk, max_regions=cap))
+                continue
+            name = tag(D, m, p, dims, bk, cap) + f"_q{a.max_queries}"
+            extra = ["--D", str(D), "--mini", str(m), "--p", str(p), "--pca-dim", str(dims), "--buckets", str(bk),
+                     "--max-queries", str(a.max_queries), "--det"]
+            jobs.append((w, b, name, extra + (["--max-regions", str(cap)] if cap else [])))
+        (RES / w / f"b{b}" / "infeasible_caps.json").write_text(json.dumps(skipped, indent=1))
+        if not any(j[0] == w and j[1] == b for j in jobs):
+            sys.exit(f"{c}: every setting is infeasible at this budget")
     with ThreadPoolExecutor(a.workers) as ex:
         list(ex.map(lambda j: _run(*j), jobs))
     if not qv_sweep.summary(a.cells):
