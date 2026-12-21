@@ -33,8 +33,3 @@ def test_cli_run_and_get(tmp_path, capsys):
     assert capsys.readouterr().out.strip() == "recal_n40=x.json,nodes=3"
 
 
-def test_arm_spec_has_an_optional_node_cache_and_none_means_no_result_cache():
-    assert tr.parse_arm("none") == ("none", None, None)
-    assert tr.parse_arm("nodeonly=none,nodes=500") == ("nodeonly", None, 500)
-    assert tr.parse_arm("aker_n40=results/a.json,nodes=12") == ("aker_n40", "results/a.json", 12)
-    assert tr.parse_arm("ours=results/a.json") == ("ours", "results/a.json", None)

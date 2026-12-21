@@ -136,11 +136,11 @@ celerybeat.pid
 
 # Environments
 .env
+.env.local
 .envrc
 .venv
 .venv-ann
 .venv-core
-.venv-pg
 env/
 venv/
 ENV/
@@ -209,13 +209,6 @@ marimo/_static/
 marimo/_lsp/
 __marimo__/
 
-# SIFT
-datasets/sift/*.fvecs
-datasets/sift/*.ivecs
-datasets/sift/*.bvecs
-datasets/sift/benchmark/
-datasets/sift/sift*
-
 # Synthetic datasets
 datasets/synthetic/data/
 
@@ -224,10 +217,6 @@ datasets/esci/data_vectors/
 datasets/esci/*.npy
 datasets/esci/*.npz
 datasets/esci/esci_c*/
-
-# SIFT raw downloads (TEXMEX corpus)
-datasets/sift/raw_sift1m/
-datasets/sift/raw_siftsmall/
 
 # Raw vector / dataset files anywhere
 *.fvecs
@@ -240,15 +229,11 @@ simulations/approximate_hits/results/*
 !simulations/approximate_hits/results/summary/
 !simulations/approximate_hits/results/latest/
 simulations/radius_estimation/results/
-simulations/radius_estimation/results_sift/
-simulations/radius_estimation/results_sift1m/
 
 # Simulation outputs
 simulations/esci/raw/
 simulations/esci/processed/
 simulations/esci/embedding_space/
-simulations/sift/raw/
-simulations/sift/processed/
 simulations/synthetic/raw/
 simulations/synthetic/processed/
 
@@ -257,10 +242,15 @@ simulations/synthetic/processed/
 
 # .DS_Store
 **/.DS_Store
-# Aker (Oh et al., PVLDB 2026) workloads and SPACEV1B query files
-datasets/aker/
+# Aker (Oh et al., PVLDB 2026) workloads and SPACEV1B query files; also the symlink the bootstrap creates
+datasets/aker
+# Staging of interrupted Drive downloads (scripts/data_fetch.py)
+datasets/.drive_staging/
+# Outputs of make prepare and make run (a link to the data volume on instances)
+/results
 # Built shim over the real Aker library (simulations/approximate_hits/aker_real/build.sh)
 simulations/approximate_hits/aker_real/libakershim.so
+# TripClick data: terms forbid sharing any part
 # TripClick: its terms forbid sharing any data or derived data; only the scripts are tracked
 datasets/tripclick/*
 !datasets/tripclick/*.py
@@ -268,9 +258,30 @@ datasets/tripclick/*
 datasets/medrag/*
 !datasets/medrag/*.sh
 !datasets/medrag/*.py
+
+# Virtual environments (from main)
+.venv*/
+datasets/laion/
+
+# recal
+.venv-pg
+# SIFT
+datasets/sift/*.fvecs
+datasets/sift/*.ivecs
+datasets/sift/*.bvecs
+datasets/sift/benchmark/
+datasets/sift/sift*
+# SIFT raw downloads (TEXMEX corpus)
+datasets/sift/raw_sift1m/
+datasets/sift/raw_siftsmall/
+simulations/radius_estimation/results_sift/
+simulations/radius_estimation/results_sift1m/
+simulations/sift/raw/
+simulations/sift/processed/
+# Aker (Oh et al., PVLDB 2026) workloads and SPACEV1B query files
+datasets/aker/
 simulations/approximate_hits/aker_real/aker_filter_ef.built
 simulations/approximate_hits/cachecore/_cachecore.srchash
 simulations/approximate_hits/aker_real/aker_filter_ef.*.built
-
 # Private notes and local state
 local/

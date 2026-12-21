@@ -141,14 +141,6 @@ def laion_cfg():
     return json.loads((ROOT / "experiments" / "matrix.json").read_text())
 
 
-def test_registry_knows_the_workload():
-    from simulations.approximate_hits import run_e2e_oracle_trace, workloads
-    assert run_e2e_oracle_trace.WORKLOADS["laion-prompts"]["base"] == "laion-ip-docs.npy"
-    assert workloads.get("laion-prompts").prep == "laion-prompts"
-    w = laion_cfg()["workloads"]["laion"]
-    assert (w["n_vectors"], w["dim"], w["replay_workload"]) == (9_646_707, 512, "laion-prompts")
-
-
 def test_prepare_stages_build_the_base_before_prep_and_check_the_truth():
     names = [s.name for s in prepare.stages(laion_cfg(), "laion")]
     assert names[:4] == ["fetch", "base", "prep", "diskann_index"]

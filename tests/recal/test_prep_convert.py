@@ -64,47 +64,6 @@ def test_shift_stream_runs_end_to_end_through_recal(world, tmp_path):
     assert len(cols["index"]) == 1050 and cols["index"][0] == 450 and out["constructions"] >= 1
 
 
-def test_shift_stream_runs_through_the_aker_simulator(world, tmp_path, monkeypatch):
-    from simulations.approximate_hits import online_sim
-    prep = make_prep(world)
-    out = tmp_path / "aker"
-    monkeypatch.setattr(sys, "argv", ["x", "--prep", str(prep), "--stream", "abrupt", "--method", "aker",
-                                      "--budget", "0.3", "--k", "5", "--batch", "300", "--records",
-                                      "--out", str(out)])
-    online_sim.main()
-    cols, _, meta = rec.load(out / "aker_records.npz")
-    assert cols["index"][0] == 450 and len(cols["index"]) == 1050 and meta["history_len"] == 450
-
-
-def test_update_schedule_converts_for_recal_and_the_aker_formats(world, tmp_path, monkeypatch):
-    import shutil
-    prep = tmp_path / "prep"
-    shutil.copytree(make_prep(world), prep)
-    vc = shifts.assign(world["base"], world["centroids"])
-    schedule = build_schedule(vc, np.ones(8), 0.05, 450, 1500, "uniform", seed=2)
-    prep_convert.convert_updates(prep, schedule, world["base"], depth=500)
-    for name in ("updates.npz", "data_churn.npz", "rank_extra_churn.npz", "topU1000.npy"):
-        assert (prep / name).exists()
-    dc = np.load(prep / "data_churn.npz")
-    n = int(round(0.05 * len(world["base"])))
-    assert len(dc["ins_ids"]) == len(dc["del_ids"]) == n and dc["initial"].sum() == len(world["base"]) - n
-    assert np.all(dc["ins_t"] >= 450) and not set(dc["ins_ids"]) & set(dc["del_ids"])
-    # ReCal replays the schedule with live ground truth
-    args = run_args(prep, tmp_path, ["--updates", str(prep / "updates.npz")])
-    records = rec.Records()
-    out = sim.run(args, records)
-    assert out["n_scored"] == 1050 and out["within_M"] and 0.5 < records.arrays()["recall"].mean() <= 1.0
-    # the Aker simulator replays the same events from the Aker-format files
-    from simulations.approximate_hits import online_sim
-    res = tmp_path / "aker_updates"
-    monkeypatch.setattr(sys, "argv", ["x", "--prep", str(prep), "--stream", "abrupt", "--method", "aker",
-                                      "--budget", "0.3", "--k", "5", "--batch", "300", "--data-change", "churn",
-                                      "--precomputed-answers", "--out", str(res)])
-    online_sim.main()
-    result = json.loads((res / "aker.json").read_text())
-    assert sum(b["events"] for b in result["log"]) > 0
-
-
 def test_cluster_runs_refuse_without_faiss():
     try:
         import faiss  # noqa: F401

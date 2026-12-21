@@ -21,6 +21,10 @@ AUDITED_SITES = {
     # not run in this repository's pipeline: their vectors are obtained precomputed
     "datasets/tripclick/build_workload.py",
     "datasets/reembed_triviaqa_queries.py",
+    # candidate query sets of the final runs: query text encoded for LAION (CLIP) and SPHERE (DPR_web), run on the instances
+    "datasets/realcand/build_candidates.py",
+    "datasets/realcand/realcand_prep.py",
+    "datasets/realcand/diffusiondb_checks.py",
 }
 # investigations/ holds exploratory scripts that no pipeline stage runs
 SKIPPED_DIRS = {"venv", "stale", "tests", ".git", "build", "third_party", "node_modules", "investigations"}

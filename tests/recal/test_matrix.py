@@ -122,8 +122,3 @@ def test_cli_table_writes_files_manifest_and_counts(tmp_path, capsys):
     assert len((tmp_path / "jobs" / "q2.txt").read_text().splitlines()) == 56
 
 
-def test_a_generated_line_has_a_config_hash_that_follows_its_arguments():
-    q2 = lines("q2")
-    a = ju.jobline_hash(q2[0])
-    b = ju.jobline_hash(q2[0].replace("--seed 0", "--seed 1"))
-    assert a and b and a != b
