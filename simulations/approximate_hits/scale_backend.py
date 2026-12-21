@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DiskANN backends for the dataset-scaling points (11-30, Jialin: latency and throughput for scaling too). The scaling preps
+"""DiskANN backends for the dataset-scaling points (11-30: latency and throughput for scaling too). The scaling preps
 (scale_prep.py / scale_big_prep.py: results/online/spacev-aker-<z>-n<N>) take the first N vectors of SPACEV1B (our 10M base is its
 first 10M); each size gets the index and the backend procedure of the 10M point (results/backends/spacev10m, eval_real_backend.py):
 

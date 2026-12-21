@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Adaptive tuning of the cache's hit path (context doc 9ae, decided with Jialin 11-16).
+Adaptive tuning of the cache's hit path (context doc 9ae).
 
 The hit DECISION uses only the kNN radius (distance to the 10th nearest cached vector) and the
 intruder count measured against it; the neighbors' identities matter only for the answer served on a

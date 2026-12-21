@@ -35,7 +35,7 @@ from aker_bytes import (AKER_ENTRY_BYTES, AKER_FILTER_IDMAP_BYTES, AKER_FILTER_M
 from qv_bytes import (QV_REGION_BASE_BYTES, QV_REGIONS_ALLOWANCE, QV_N_MINI, QV_ROW_HEADER_BYTES,  # noqa: E402,F401
                       QV_STATE_COORD_BYTES, QV_TAG_MAP_BYTES)
 
-# ---- decisions (final_run_plan.md item on the baseline grids) -------------------------------------------------------------
+# ---- decisions (baseline grids) -------------------------------------------------------------
 LABELS = "diskann"      # tuning labels: the cell's DiskANN answers (backend_target 0.95), as the headline's
 AKER_TOL = 0.01         # one selection floor for all baselines: retention >= T - 0.01 (0.89 at T = 0.9)
 QV_TOL = 0.01
@@ -107,7 +107,7 @@ def scale_split(cell):
     return m.group(1), int(m.group(2))
 
 
-# cells of Phase 1 with their budgets (decision budget first), T-sweep and vary-k cells (final_run_plan.md)
+# cells of Phase 1 with their budgets (decision budget first), T-sweep and vary-k cells
 BUDGETS = {
     "spacev": [("spacev-aker-0.6", 0.01), ("spacev-aker-0.99", 0.01), ("spacev-aker-0.6", 0.1), ("spacev-aker-0.99", 0.1)],
     "triviaqa": [("triviaqa-ip-0.6", 0.01), ("triviaqa-ip-0.99", 0.01), ("triviaqa-ip-0.6", 0.1), ("triviaqa-ip-0.99", 0.1)],

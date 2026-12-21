@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The official QVCache (deterministic build) at its paper's own settings, for the headline's "untuned" line (11-27, Jialin: show how
+"""The official QVCache (deterministic build) at its paper's own settings, for the headline's "untuned" line (11-27: show how
 low the baselines' recall can be without tuning to a recall target).
 
 QVCache's paper (arXiv 2602.02057) fixes alpha 0.9, 4 mini-indexes and a PCA of 16 dimensions x 8 buckets, and chooses the deviation

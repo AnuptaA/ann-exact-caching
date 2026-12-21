@@ -1,5 +1,5 @@
 #!/bin/sh
-# DiskANN for TriviaQA (both variants), target recall@10 0.95 (decided with Jialin, 11-10).
+# DiskANN for TriviaQA (both variants), target recall@10 0.95.
 # One index per database, shared by the three Zipf traces of a variant:
 #   dpr: SPHERE 10M x 768 (sphere-10m)     -> results/backends/sphere10m/diskann
 #   ip : SPHERE 10M x 769 (sphere-ip-10m)  -> results/backends/sphereip10m/diskann

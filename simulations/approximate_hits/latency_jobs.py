@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Job lines for ours' timed DiskANN-backed runs of the extra latency / throughput experiments (11-30, Jialin: latency and throughput for
+"""Job lines for ours' timed DiskANN-backed runs of the extra latency / throughput experiments (11-30: latency and throughput for
 the T sweep, vary k and scaling too). Each line reruns the v8 timed run of the cell (results/final_v8/<w>/<b>/timed: DiskANN answers,
 PQ shells, per-request timing composed with DiskANN's measured latency) with one change:
 

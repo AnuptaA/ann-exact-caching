@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Speedup against the backend's latency (12-01, Jialin: where does a cache pay off?). For each cache, the timed run's measured
+"""Speedup against the backend's latency (12-01: where does a cache pay off?). For each cache, the timed run's measured
 cache-path time per query (dt) and its hits give the mean latency in front of ANY backend whose search takes L: mean(dt) + miss rate x
 L (a hit costs only its cache path; audits are background work, as in the timing figure). Speedup = L / that. As L grows it tends
 to 1 / miss rate; below the break-even L = mean(dt) / hit rate the cache slows queries down. Markers: the mean measured latency of

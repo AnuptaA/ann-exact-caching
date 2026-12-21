@@ -45,7 +45,7 @@ STYLE = {"aker_paper": ("Aker, its paper's default settings (not tuned to the ta
          "ours_cand": (_CAND_LABEL, "#E69F00", "*", 1.8)}
 JITTER = {"ours_final": 1.02, "ours_cand": 0.97, "ours": 1.0, "ours_drift": 1.04, "ours_online": 0.97, "lru": 0.93, "aker": 1.07, "proximity": 1.10, "qvcache": 1.14, "aker_paper": 1.07, "qvcache_paper": 1.14}     # x offsets (log axis)
 # (title, prep, stream, uses real Aker?)
-# 11-27: the chosen workloads only (Jialin, 11-26: TriviaQA, SPACEV, MedRAG, LAION-Prompts; Zipf 0.6 and 0.99 for TriviaQA and
+# 11-27: the chosen workloads only (11-26: TriviaQA, SPACEV, MedRAG, LAION-Prompts; Zipf 0.6 and 0.99 for TriviaQA and
 # SPACEV; MedRAG 100K is the version used). Dropped: Zipf 0.3, TripClick, MedRAG 10K.
 LAYOUT = [
     [("SPACEV, Zipf 0.6", "spacev-aker-0.6", "trace", True),
@@ -60,7 +60,7 @@ SHOW_FINAL = bool(_os.environ.get("HEADLINE_FINAL", "1") != "0")   # doc 9at: th
 # 11-27: lines of earlier designs (ours from results/online, continuous greedy before the final config) and the papers' default
 # settings are hidden unless HEADLINE_LEGACY=1
 SHOW_LEGACY = bool(_os.environ.get("HEADLINE_LEGACY", "0") == "1")
-# 11-27 (Jialin): the papers' own settings ("untuned": not tuned to the recall target) are back in the default view, to show how low
+# 11-27: the papers' own settings ("untuned": not tuned to the recall target) are back in the default view, to show how low
 # their recall can be: Aker at its defaults (alpha_T .25, alpha_L 1.1, initial threshold min distance / 4, no reserve; aker_v2
 # init_at0.25_0.25) and the official QVCache at its paper's settings with its D rule (qv_untuned.py -> qvcache_det/.../untuned.json).
 # HEADLINE_UNTUNED=0 hides them. The strip under each panel then shows the recall itself (0-1), not recall - 0.9.

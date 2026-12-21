@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Vary k (11-27, eval plan item 10; Jialin approved k = 1, 5, 10, 100 on three cells): ours at the v7 default (debt technique, no mini
+"""Vary k (11-27, eval plan item 10; k = 1, 5, 10, 100 on three cells): ours at the v7 default (debt technique, no mini
 cache, no audited-hit candidates, own 4-bit shell samples, exact backend) with every k-dependent setting scaled from its k = 10 value:
   ball sizes      k x (1, 2, 5, 10, 20, 50), at most 500 (--ball-k-scale; at k = 10 these are the default sizes)
   admission       misses are admitted as balls of 2k vectors (20 at k = 10)

@@ -195,7 +195,7 @@ class Calibrator:
 # -- ours: static greedy cache ------------------------------------------------------------------
 
 class Ours:
-    """Static after warm-up. Default (stationary workloads, decided with Jialin 11-11): no
+    """Static after warm-up. Default (stationary workloads): no
     recalibration, no audits, no drift tests (in the simulator these never fire on the stationary
     traces, and the static cache keeps the target); --ours-recal: recalibrate as the simulator."""
 
@@ -309,7 +309,7 @@ def warm_sim(sim, prep, budget):
 
 
 class OursDrift(Ours):
-    """Ours with drift handling (decided with Jialin 11-14: always on the real logs, and timed next to
+    """Ours with drift handling (11-14): always on the real logs, and timed next to
     the static form everywhere). The simulator's own controller (online_sim.Sim: label window, drift
     tests, alarm resets, post-alarm shadow-rebuild checks, recalibration) runs LIVE inside this run:
     every request's score comes from this harness's hit path, every label from this run's backend

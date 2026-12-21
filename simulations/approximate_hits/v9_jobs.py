@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Job lines for v9 = v8 + the automatic serving search list (decided with Jialin 12-01: --core-ef2 2048 --core-ef2-auto 0.99 instead
+"""Job lines for v9 = v8 + the automatic serving search list (12-01): --core-ef2 2048 --core-ef2-auto 0.99 instead
 of the ef2 tune_core.py chose per cell offline; test 11-30, ef2auto_test/, analyze_ef2auto.py). Every v8 run is rerun from its own
 recorded arguments with only that change, into the same layout under the v9 root:
 

@@ -3,7 +3,7 @@
 mini cache OFF (optional, not part of the default). Every line is rebuilt from the recorded arguments of an earlier run
 (rerun_cmd.py) with the v7 settings added, so nothing else changes.
 
-Audited-hit candidates (--og-cand-audits): DROPPED from the v7 default (Jialin, 11-27 17:05; v6 ablation neutral, -0.7 to +0.7 points).
+Audited-hit candidates (--og-cand-audits): DROPPED from the v7 default (11-27 17:05; v6 ablation neutral, -0.7 to +0.7 points).
 The v7 default is therefore the noaudcand variant; audcand (on) is kept as its ablation. Directories: <group root>_noaudcand for the
 default, <group root> for the ablation (named before the decision; not renamed so running jobs keep their paths).
 

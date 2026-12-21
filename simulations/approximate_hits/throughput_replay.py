@@ -282,7 +282,7 @@ def spin(seconds):
 
 
 def cache_worker(creq, jobs, done):
-    """11-30 --cache-workers W: one of W cache processes (Jialin's choice (a): a parallel cache, as many workers as backend
+    """11-30 --cache-workers W: one of W cache processes (choice (a): a parallel cache, as many workers as backend
     processes). Takes requests (index, query id, cache-path seconds, hit, audited, vectors to re-read, k of a miss) from creq,
     spends the measured cache-path time (busy wait), finishes a hit here and hands a miss to the backend queue; audits and vector
     re-reads are queued as background work, as in the single-thread model. Started with the backend processes (before any queue is

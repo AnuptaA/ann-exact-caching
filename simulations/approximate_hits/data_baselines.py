@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Aker and Proximity+ on the data-change runs (11-27, Jialin: "add Aker and Proximity+ to our update runs"; QVCache has no update
+"""Aker and Proximity+ on the data-change runs (11-27: "add Aker and Proximity+ to our update runs"; QVCache has no update
 handling and stays out). Same cells, stream, warm-up, cache size and exact backend as ours (data_v7: SPACEV / TriviaQA Zipf 0.6 at 1%,
 the shell change = 11% of the database inserted around the warm-up queries' answers and as many vectors deleted, at once (burst, at
 request 40,000) or spread over the stream (gradual)). The authors' library (eval_aker_real.py run_quality) receives every change as it

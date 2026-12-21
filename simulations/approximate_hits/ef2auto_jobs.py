@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Job lines for the automatic serving search list test (11-30, Jialin approved testing it): every timed DiskANN cell of the v8
+"""Job lines for the automatic serving search list test (11-30): every timed DiskANN cell of the v8
 default twice, side by side under the same load:
   default  the v8 timed run as recorded (ef1 / ef2 chosen per cell beforehand by tune_core.py on the warm-up cache: stage 2 halved
            from 2048 while the served answers' retention stays within 0.003 of 2048's)

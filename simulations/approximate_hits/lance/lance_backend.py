@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LanceDB on S3 as the object-storage backend (12-02, Jialin: replaces S3 Vectors, whose recall could not be tuned).
+"""LanceDB on S3 as the object-storage backend (12-02: replaces S3 Vectors, whose recall could not be tuned).
 
 Setup: LanceDB OSS (embedded library, this process) with its tables in the private bucket of lance_bucket.py, us-east-1 (this
 machine's region). One table per database: columns id (int64) and vector (float32), the same vectors as the other backends (inner-

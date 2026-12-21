@@ -2959,7 +2959,7 @@ def make_parser():
                     help="ogreedy: also admit fresh misses (no evidence of their own) at the K whose "
                          "hindsight value on this run (earlier misses vs later ones) is best, while it "
                          "beats the victims' credit per vector")
-    # 11-26 (Jialin): admit into free memory is the default. A miss with no observed reuse has zero utility on the 20K-request
+    # 11-26: admit into free memory is the default. A miss with no observed reuse has zero utility on the 20K-request
     # scoring window and was never admitted, even into empty memory; LRU admits every miss. Test (results/lru_dive): SPACEV Zipf 0.6
     # 10% 32.8 -> 46.6%, LAION-Prompts 10% 58.3 -> 72.5%, retention unchanged. --og-admit-all 0 gives the earlier behavior.
     ap.add_argument("--og-admit-all", type=int, default=20,
@@ -2968,7 +2968,7 @@ def make_parser():
     ap.add_argument("--og-admit-noevict", action=argparse.BooleanOptionalAction, default=True,
                     help="with --og-admit-all: admit the extra misses only while there is free memory (default); "
                          "--no-og-admit-noevict also evicts least recently used entries for room")
-    # doc 9av (11-24, Jialin): continuous greedy scores candidates and incumbents the same way, on the same queries. These three
+    # doc 9av (11-24): continuous greedy scores candidates and incumbents the same way, on the same queries. These three
     # are the default; --no-og-marginal --no-og-score-all --no-og-cand-audits give the earlier algorithm (candidates scored on
     # past misses only, incumbents by attributed credit x oracle-to-served scale, candidates from misses only)
     ap.add_argument("--og-marginal", action=argparse.BooleanOptionalAction, default=False,
@@ -3018,7 +3018,7 @@ def make_parser():
     ap.add_argument("--og-credit-age", action=argparse.BooleanOptionalAction, default=True,
                     help="11-27 legacy exchange: an entry cached for less than the window is valued by the credit it earned plus its "
                          "admission-time predicted gain for the part of the window it was not cached (age bias of credit). "
-                         "Default since 11-27 (Jialin: adopt); --no-og-credit-age gives the earlier behavior")
+                         "Default since 11-27; --no-og-credit-age gives the earlier behavior")
     ap.add_argument("--og-evict-tiebreak", action=argparse.BooleanOptionalAction, default=False,
                     help="marginal exchange: break ties in hit loss per freed vector by the freed vectors' weighted top-k "
                          "coverage of the scoring requests (the add side's secondary key)")

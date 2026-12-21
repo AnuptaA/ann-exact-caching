@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from simulations.approximate_hits import jobs_v6, timing_jobs                      # noqa: E402
 from simulations.approximate_hits.workloads import WORKLOADS, RES                  # noqa: E402
 
-RC = ("rc-diffusiondb",)       # NQ dropped 11-24 (Jialin)
+RC = ("rc-diffusiondb",)       # NQ dropped 11-24
 MAXQ = {"rc-nq": 50000}
 S = "simulations/approximate_hits"
 

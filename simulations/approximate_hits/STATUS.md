@@ -13,7 +13,7 @@ All runs below use design v9 (`DESIGN.md`) unless noted. Paper figures: `paper_f
 ## Results behind the paper
 
 In the paper (Overleaf), Section 8 (`sections/results.tex`, "Current Results") holds these figures and tables with the context
-behind each; Section 7 (`sections/evaluation.tex`) is Anupta's evaluation plan. Figure files are `figures/eval_<name>.pdf`.
+behind each; Section 7 (`sections/evaluation.tex`) is the evaluation plan. Figure files are `figures/eval_<name>.pdf`.
 
 | Paper figure / table | What | Result folders (under `results/`) | Status |
 |---|---|---|---|

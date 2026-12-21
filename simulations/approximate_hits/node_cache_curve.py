@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-DiskANN node-cache size per workload, chosen where the gain saturates (doc 9ae, decided with Jialin 11-16).
+DiskANN node-cache size per workload, chosen where the gain saturates (doc 9ae).
 
 DiskANN's node cache holds the graph nodes most visited by its sample queries (the hub nodes every
 search starts from), so it helps every request, hit or miss, whatever repeats. This job measures mean

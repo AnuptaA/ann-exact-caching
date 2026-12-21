@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Amazon S3 Vectors as a third backend (12-01, Jialin: vector search on object storage, the slowest common tier): load a workload's
+"""Amazon S3 Vectors as a third backend (12-01: vector search on object storage, the slowest common tier): load a workload's
 database into an S3 Vectors index. One private vector bucket (default SSE-S3 encryption; S3 Vectors has no public access) in
 us-east-1, the region of this machine; one index per database (euclidean distance on the same float32 vectors the other backends
 use, so the exact neighbours are the same); keys = database ids as decimal strings, no metadata.

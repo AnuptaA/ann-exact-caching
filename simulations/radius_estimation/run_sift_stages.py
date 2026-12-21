@@ -3,7 +3,7 @@
 """
 Reproduce the Stage 1 vs Stage 3 radius-estimation asymmetry on real SIFT data.
 
-Stages (following Anupta):
+Stages (following the staged design):
   Stage 1: uniform database,        queries sampled from SIFT.
   Stage 3: SIFT database subsample, queries sampled from SIFT.
 

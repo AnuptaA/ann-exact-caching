@@ -74,7 +74,7 @@ Values are those of the v9 runs (`results/final_v9/<workload>/b<budget>/headline
 |---|---|---|---|
 | ball finder | `--core-ball-mode fit-m --core-ball-m 64 --core-ball-ef 64` | the best-fitting balls among the 64 entries with the nearest centers (graph over the centers, search list 64) | speed: a fit is computed for 64 entries instead of all of them |
 | ball features | (`N_BALLS` = 3) | offset d(q,c)/r and size nr/r of the 3 best-fitting balls: 6 features | more than 3 balls adds <= 1 point (`eval_core.py` grid) |
-| intruder feature | `--shell-scope balls --shell-balls 10` | shell samples of the 10 best-fitting balls closer to q than nr and not cached, divided by p | the earlier model's 8 shell features add about 1 point over this one count; dropped for simplicity (Jialin) |
+| intruder feature | `--shell-scope balls --shell-balls 10` | shell samples of the 10 best-fitting balls closer to q than nr and not cached, divided by p | the earlier model's 8 shell features add about 1 point over this one count; dropped for simplicity  |
 | model | | logistic regression with soft labels on the 7 features, fit once on the cold-start fit split | GBT, monotone GBT, ridge and logistic tie within noise; no evidence of interactions |
 | small caches | `--core-ball-scan-below 1000` | scan all centers exactly when the cache has <= 1000 entries | speed only |
 
