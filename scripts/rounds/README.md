@@ -35,7 +35,7 @@ earlier presets.
 
 | Status | Rounds | Notes |
 |---|---|---|
-| final | `p01-latency` .. `p19-scale-qvcache` | rounds of the final plan; the evaluation figures come from these |
+| final | `p01-latency` .. `p21-drift-extra` | rounds of the final plan; the evaluation figures come from these |
 | legacy | `r00` .. `r15` | earlier rounds with the v9 and intermediate presets; kept for their numbers, not rerun |
 | dry | `d01` .. `d08`, `c00-cleandry` | dry runs of the final rounds (`RECAL_DRY=1`, tagged output folders) and their cleanup |
 | experiment | `e01-tune-budgets`, `m01-memory`, `m02-memory`, `v02-graphbytes`, `v05-graphbytes` | side checks (QVCache region counts, memory, graph-byte charge) |
