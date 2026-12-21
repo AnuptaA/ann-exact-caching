@@ -33,9 +33,9 @@ def f01(monkeypatch, tmp_path):
     monkeypatch.setattr(common, "RUNS", tmp_path / "runs")
     for dataset in common.CELLS:
         for cell, b in mod.cells(dataset):
-            f = tmp_path / common.tuning_file(cell, mod.decision(dataset, cell), mod.DEEP.variant(dataset))
+            f = tmp_path / common.tuning_file(cell, b, mod.DEEP.variant(dataset))
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(json.dumps({"stage1": {"ef": 16}}))
+            f.write_text(json.dumps({"stage1": {"ef": 16 * (1 + int(b * 100))}}))
     return mod
 
 
@@ -293,3 +293,19 @@ def test_check_step_comes_first_and_every_point_names_it(f01):
         if " point " in cmd or " replay " in cmd:
             assert "--check" in cmd and "nodes_check.json" in cmd
     assert "rc-diffusiondb_nodes_check/nodes_check.json" in f01.expected("laion", "rc-diffusiondb", 0.01)
+
+
+def test_ours_runs_use_the_ef1_tuned_for_their_budget(f01):
+    steps = {s[0]: s for s in f01.post("laion", "rc-diffusiondb", 0.03, 8)}
+    a = parse(steps["rc-diffusiondb_b0.03_ours"][1])
+    assert a.budget == 0.03 and a.core_ef1 == 16 * (1 + 3)
+    dec = {s[0]: s for s in f01.post("laion", "rc-diffusiondb", 0.01, 8)}
+    assert parse(dec["rc-diffusiondb_b0.01_ours"][1]).core_ef1 == 32
+    phi = parse(dec["rc-diffusiondb_b0.01_phi0.4_ours"][1])
+    assert phi.budget == 0.004 and phi.core_ef1 == 32
+
+
+def test_f01_stops_when_a_budgets_tuning_is_missing(f01, tmp_path):
+    (tmp_path / common.tuning_file("rc-diffusiondb", 0.03, f01.DEEP.variant("laion"))).unlink()
+    with pytest.raises(SystemExit):
+        f01.post("laion", "rc-diffusiondb", 0.03, 8)

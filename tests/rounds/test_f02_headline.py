@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 pytest.importorskip("simulations.approximate_hits.online_sim")
@@ -22,11 +24,44 @@ def test_headline_matrix_and_commands(monkeypatch, tmp_path):
     assert run.cells("medrag")[0] == ("medrag-ip-100k", 0.001)
 
 
-def test_only_the_decision_budget_uses_a_tuned_ef1(monkeypatch, tmp_path):
+def test_every_budget_reads_its_own_tuned_ef1_and_a_missing_file_stops(monkeypatch, tmp_path):
     lib.tuned_repo(tmp_path, monkeypatch)
     run = lib.load_jobs("f02-headline")
-    ef = {b: lib.parse(common.run_command(run.jobs("laion", "rc-diffusiondb", b, 8)[0][1])).core_ef1 for b in (0.01, 0.1)}
-    assert ef[0.01] == 16 and ef[0.1] == common.EF1_DESIGN["rc-diffusiondb"]
+    variant = run.DEEP.variant("laion")
+    for budget, ef in ((0.01, 16), (0.1, 128), (0.003, 32)):
+        f = tmp_path / common.tuning_file("rc-diffusiondb", budget, variant)
+        f.write_text(json.dumps({"stage1": {"ef": ef}}))
+    got = {b: lib.parse(common.run_command(run.jobs("laion", "rc-diffusiondb", b, 8)[0][1])).core_ef1 for b in (0.01, 0.1, 0.003)}
+    assert got == {0.01: 16, 0.1: 128, 0.003: 32}
+    (tmp_path / common.tuning_file("rc-diffusiondb", 0.03, variant)).unlink()
+    with pytest.raises(SystemExit):
+        run.jobs("laion", "rc-diffusiondb", 0.03, 8)
+
+
+def test_e01_covers_every_budget_of_f01_and_f02():
+    f01 = lib.load_jobs("f01-latency")
+    f02 = lib.load_jobs("f02-headline")
+    e01 = lib.load_jobs("e01-tune-budgets")
+    for dataset in common.CELLS:
+        planned = set(e01.cells(dataset))
+        assert set(f02.cells(dataset)) == planned and set(f01.cells(dataset)) == planned
+
+
+def test_e01_tunes_only_missing_budgets_with_the_final_variant(monkeypatch, tmp_path):
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    e01 = lib.load_jobs("e01-tune-budgets")
+    name = e01.final_variant("spacev")[0]
+    assert name == "native_m16" and e01.final_variant("laion")[0] == "f32_m16"
+    done = tmp_path / common.tuning_file("spacev-aker-0.6", 0.01, name)
+    done.parent.mkdir(parents=True)
+    done.write_text("{}")
+    assert e01.jobs("spacev", "spacev-aker-0.6", 0.01, 4) == [] and e01.post("spacev", "spacev-aker-0.6", 0.01, 4) == []
+    (job, sets), = e01.jobs("spacev", "spacev-aker-0.6", 0.1, 4)
+    a = lib.parse(common.run_command(["preset=final"] + sets))
+    assert a.budget == 0.1 and a.pool_dtype == "native" and a.graph_m == 16 and a.max_queries == 21000
+    (step, cmd, out, keep), = e01.post("spacev", "spacev-aker-0.6", 0.1, 4)
+    assert "--budget 0.1" in cmd and "--graph-m 16" in cmd and out == common.tuning_file("spacev-aker-0.6", 0.1, name)
+    assert "e00-qvregions" < "e01-tune-budgets" < "f01-latency"
 
 
 def test_dry_mode_and_expected_files(monkeypatch, tmp_path):

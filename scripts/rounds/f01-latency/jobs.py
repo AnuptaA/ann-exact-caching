@@ -12,8 +12,8 @@ Last step per cell: <cell>_stop_rule, stop.json at the decision budget (node cac
 Baseline arms (aker, proximity, qvcache) are replayed in f01b-replay, after their Phase 7 tuning.
 
 Inputs (all under RECAL_RES, as for the other rounds): online/<cell> prep, backends/<cell>/diskann.npz and node_cache.json,
-the cell's DiskANN index and PQ folder, tuning_core/<cell>/b<decision budget>_<variant>.json (its core_ef1 is used at every
-budget). RECAL_F01_SAMPLE (default 5000) is the first node-cache sample size tried (0: the index's own sample); the <cell>_nodes_check
+the cell's DiskANN index and PQ folder, tuning_core/<cell>/b<budget>_<variant>.json at every budget (e01-tune-budgets writes the missing ones; no file stops
+the round; the phi sweep, ReCal at phi * b, uses the file of b). RECAL_F01_SAMPLE (default 5000) is the first node-cache sample size tried (0: the index's own sample); the <cell>_nodes_check
 step raises it (x4, x16, the index's own) until DiskANN loads as many nodes as are charged at every count, and fails if it never does;
 RECAL_F01_TIMING_EVERY (default 1: the replay needs every request) and RECAL_F01_REPLAY_N (default all)."""
 import importlib.util
@@ -99,10 +99,10 @@ def point_step(dataset, name, cell, budget, phi=None):
     return (name, drv(*args), str(out / "throughput.json"), [])
 
 
-def ours_step(dataset, name, cell, budget_run, lat_file, threads):
-    """ReCal timed at budget_run: the cell's tuned core_ef1 of the decision budget, composed with lat_file."""
+def ours_step(dataset, name, cell, budget_run, lat_file, threads, tune_budget):
+    """ReCal timed at budget_run: core_ef1 tuned for tune_budget (e01-tune-budgets; a missing file stops the round), composed with lat_file."""
     run_dir = root(dataset) / name
-    sets = common.base_sets(cell, decision(dataset, cell), run_dir, None, threads, seed=0, variant=DEEP.variant(dataset))
+    sets = common.base_sets(cell, tune_budget, run_dir, None, threads, seed=0, variant=DEEP.variant(dataset))
     sets = [f"budget={budget_run:g}" if s.startswith("budget=") else s for s in sets]
     sets += ["R=100", "max_ball_k=50", f"timing_compose={lat_file}", f"timing_every={TIMING_EVERY}", "log_served=True"]
     return (name, common.run_command(["preset=final"] + sets), str(run_dir / "ogreedy.json"), [])
@@ -145,13 +145,13 @@ def post(dataset, cell, budget, threads):
     base_lat = root(dataset) / f"{cell}_base" / "backend_s50_lat.npy"
     steps = [check_step(dataset, cell), point_step(dataset, f"{cell}_base", cell, None)]
     steps.append(point_step(dataset, f"{cell}_b{budget:g}_node", cell, budget, 0.0))
-    steps.append(ours_step(dataset, f"{cell}_b{budget:g}_ours", cell, budget, base_lat, threads))
+    steps.append(ours_step(dataset, f"{cell}_b{budget:g}_ours", cell, budget, base_lat, threads, budget))
     if budget == decision(dataset, cell):
         for phi in phis():
             tag = f"{cell}_b{budget:g}_phi{phi:g}"
             node_lat = root(dataset) / f"{tag}_node" / "backend_s50_lat.npy"
             steps.append(point_step(dataset, f"{tag}_node", cell, budget, phi))
-            steps.append(ours_step(dataset, f"{tag}_ours", cell, round(budget * phi, 8), node_lat, threads))
+            steps.append(ours_step(dataset, f"{tag}_ours", cell, round(budget * phi, 8), node_lat, threads, budget))
             ours = root(dataset) / f"{tag}_ours" / "ogreedy.json"
             steps.append(replay_step(dataset, f"{tag}_replay", cell, ["none", f"ours_phi{phi:g}={ours}"], budget, phi))
     if is_last_budget(dataset, cell, budget):
