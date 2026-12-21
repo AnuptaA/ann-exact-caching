@@ -100,11 +100,9 @@ def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=Tru
         ef1 = json.loads(tuning.read_text())["stage1"]["ef"]
     elif variant:
         raise SystemExit(f"no tuned ef1 for {cell} variant {variant}: {tuning}")
-    elif DRY or os.environ.get("RECAL_ALLOW_DESIGN_EF1") == "1":
-        ef1 = EF1_DESIGN[family(cell)]
-        print(f"WARNING: no tuning file {tuning}; core_ef1={ef1} from the design table", flush=True)
     else:
-        raise SystemExit(f"no tuned ef1 for {cell}: {tuning} (run e01-tune-budgets first; RECAL_ALLOW_DESIGN_EF1=1 uses the design table)")
+        ef1 = EF1_DESIGN[family(cell)]
+        print(f"core_ef1={ef1} from the design table for {cell} (no tuning file requested)", flush=True)
     sets.append(f"core_ef1={ef1}")
     sets.append(f"core_pq_dir={RES}/{PQ_DIR[fam]}")
     if max_queries or DRY:

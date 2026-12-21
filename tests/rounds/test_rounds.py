@@ -649,13 +649,31 @@ def test_a_round_refuses_to_start_without_a_results_bucket(monkeypatch):
         raise AssertionError("main ran without a bucket")
 
 
-def test_missing_tuning_file_stops_the_round(monkeypatch):
-    monkeypatch.delenv("RECAL_ALLOW_DESIGN_EF1", raising=False)
+def test_missing_tuning_file_stops_a_variant_job_only(monkeypatch):
     monkeypatch.setattr(common, "DRY", False)
     cell, budget = common.CELLS["spacev"]
     try:
-        common.base_sets(cell, budget, "out", None, 1)
+        common.base_sets(cell, budget, "out", None, 1, variant="native_m16")
     except SystemExit as e:
         assert "no tuned ef1" in str(e)
     else:
-        raise AssertionError("base_sets used the design table without a tuning file")
+        raise AssertionError("a variant job ran without its tuning file")
+    assert any(s.startswith("core_ef1=") for s in common.base_sets(cell, budget, "out", None, 1))
+
+
+def load_round(name):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(f"jobs_{name}", common.REPO / "scripts" / "rounds" / name / "jobs.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_rounds_without_tuning_files_build_their_jobs(monkeypatch):
+    monkeypatch.setattr(common, "DRY", False)
+    e01 = load_round("e01-tune-budgets")
+    cell, budget = e01.cells("spacev")[0]
+    assert e01.jobs("spacev", cell, budget, 4) is not None
+    p17 = load_round("p17-scale-ours")
+    (c, b), = [x for x in p17.cells("spacev")][:1]
+    assert p17.jobs("spacev", c, b, 4)

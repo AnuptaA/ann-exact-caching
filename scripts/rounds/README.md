@@ -45,4 +45,4 @@ earlier presets.
 `RECAL_REPO` (checkout, default `/data/thesis`), `RECAL_PY`, `RECAL_RES`, `RECAL_RUNS`, `RECAL_LOGS`, `RECAL_BUCKET` (required: results bucket name; `RECAL_S3` overrides the full `s3://bucket/prefix`), `RECAL_PAR`
 and `RECAL_DRY` (dry mode). `INDEX.md` is regenerated with `python scripts/rounds/index.py` after a round is added or renamed.
 
-`RECAL_ALLOW_DESIGN_EF1=1` lets a run use the design table of search lists when no tuning file exists (dry runs do this on their own); otherwise a missing file from `e01-tune-budgets` stops the round.
+A job that passes a tuning variant (p01, p02, p07 to p13) stops when its file from `e01-tune-budgets` is missing; jobs without a variant (e01, r01a, m01, m02, p17, timed Aker) use the design table of search lists and log it.
