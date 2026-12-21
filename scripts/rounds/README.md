@@ -35,12 +35,14 @@ earlier presets.
 
 | Status | Rounds | Notes |
 |---|---|---|
-| final | `p01-latency` .. `p19-scale-qvcache` | rounds of the final plan; the evaluation figures come from these |
+| final | `p01-latency` .. `p19-scale-qvcache` (including `p02b-qvregions`) | rounds of the final plan; the evaluation figures come from these |
 | legacy | `r00` .. `r15` | earlier rounds with the v9 and intermediate presets; kept for their numbers, not rerun |
 | dry | `d01` .. `d08`, `c00-cleandry` | dry runs of the final rounds (`RECAL_DRY=1`, tagged output folders) and their cleanup |
 | experiment | `e01-tune-budgets`, `m01-memory`, `m02-memory`, `v02-graphbytes`, `v05-graphbytes` | side checks (QVCache region counts, memory, graph-byte charge) |
 
 ## Environment
 
-`RECAL_REPO` (checkout, default `/data/thesis`), `RECAL_PY`, `RECAL_RES`, `RECAL_RUNS`, `RECAL_LOGS`, `RECAL_S3`, `RECAL_PAR`
+`RECAL_REPO` (checkout, default `/data/thesis`), `RECAL_PY`, `RECAL_RES`, `RECAL_RUNS`, `RECAL_LOGS`, `RECAL_BUCKET` (required: results bucket name; `RECAL_S3` overrides the full `s3://bucket/prefix`), `RECAL_PAR`
 and `RECAL_DRY` (dry mode). `INDEX.md` is regenerated with `python scripts/rounds/index.py` after a round is added or renamed.
+
+`RECAL_ALLOW_DESIGN_EF1=1` lets a run use the design table of search lists when no tuning file exists (dry runs do this on their own); otherwise a missing file from `e01-tune-budgets` stops the round.

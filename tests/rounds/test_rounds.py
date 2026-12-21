@@ -647,3 +647,15 @@ def test_a_round_refuses_to_start_without_a_results_bucket(monkeypatch):
         assert "RECAL_BUCKET" in str(e)
     else:
         raise AssertionError("main ran without a bucket")
+
+
+def test_missing_tuning_file_stops_the_round(monkeypatch):
+    monkeypatch.delenv("RECAL_ALLOW_DESIGN_EF1", raising=False)
+    monkeypatch.setattr(common, "DRY", False)
+    cell, budget = common.CELLS["spacev"]
+    try:
+        common.base_sets(cell, budget, "out", None, 1)
+    except SystemExit as e:
+        assert "no tuned ef1" in str(e)
+    else:
+        raise AssertionError("base_sets used the design table without a tuning file")
