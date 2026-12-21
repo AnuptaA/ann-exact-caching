@@ -36,6 +36,11 @@ def ours_ms(folder):
     return float(np.mean(t["lat_ms"])), float(np.mean(t["hit"]))
 
 
+def maint_ms(folder):
+    r = load(folder / "ogreedy.json")
+    return (r.get("maintenance_cpu") or {}).get("ms_per_query") if r else None
+
+
 def replay_arms(path):
     r = load(path)
     return {x["arm"]: x for x in r} if r else {}
@@ -86,7 +91,7 @@ def cell_tables(root):
         base_ms, base_q = alone_ms(root / f"{cell}_base"), qps16(root / f"{cell}_base")
         multi = replay_arms(root / f"{cell}_replay_ours" / "replay.json")
         print(f"\n## {cell}: DiskANN alone {fmt(base_ms)} ms, {fmt(base_q, '.1f')} qps (16 clients)")
-        print("budget | node lat x | node qps x | ReCal lat x | ReCal qps x (replay) | hit | node replay qps x")
+        print("budget | node lat x | node qps x | ReCal lat x | ReCal qps x (replay) | hit | node replay qps x | ReCal upkeep CPU ms/query")
         budgets = sorted({float(m.group(1)) for p in root.iterdir() if (m := re.match(re.escape(cell) + r"_b([\d.e-]+)_node$", p.name))})
         phis = sorted({float(m.group(2)) for p in root.iterdir() if (m := re.match(re.escape(cell) + r"_b([\d.e-]+)_phi([\d.]+)_ours$", p.name))})
         b0 = next((float(m.group(1)) for p in root.iterdir() if (m := re.match(re.escape(cell) + r"_b([\d.e-]+)_phi[\d.]+_ours$", p.name))), None)
@@ -101,7 +106,7 @@ def cell_tables(root):
             q_x = ours_q / none_q if ours_q and none_q else None
             nq_x = node_r / none_q if node_r and none_q else None
             print(f"{b:g} | {fmt(nlat_x, '.3f')} | {fmt(nq / base_q if nq and base_q else None, '.3f')} | {fmt(lat_x, '.3f')} | "
-                  f"{fmt(q_x, '.3f')} | {fmt(hit, '.3f')} | {fmt(nq_x, '.3f')}")
+                  f"{fmt(q_x, '.3f')} | {fmt(hit, '.3f')} | {fmt(nq_x, '.3f')} | {fmt(maint_ms(root / f'{cell}_b{b:g}_ours'), '.3f')}")
             if b == b0 and decision_check(root, cell, b)["stop"]:
                 flags.append(f"STOP RULE: node cache not behind ReCal at {cell} {b:g}")
         if phis:

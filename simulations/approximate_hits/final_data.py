@@ -72,6 +72,7 @@ def run_record(path):
         shell_code=args.get("core_shell_code"), bits=args.get("bits"),
         series=[dict(t=w[0], hit=w[1], recall=w[2], audited=w[3], recall_exact=w[4]) for w in wins],
         maint_cpu_s=[m.get("repop_cpu_s", 0.0) for m in (r.get("cost", {}).get("maint") or [])],
+        maint_ms_per_query=(r.get("maintenance_cpu") or {}).get("ms_per_query"),
         ex_wall_s=[b.get("ex_wall_s", 0.0) for b in log],
         ex_changed=sum(b.get("ex_added", 0) + b.get("ex_evicted", 0) for b in log),
         updates=r.get("cost", {}).get("updates") or [],

@@ -443,3 +443,12 @@ def test_trim_after_updates_holds_charged_bytes_to_the_budget():
     assert sim.cost["evicted_after_update"] == 3 and cache.p_calls >= 1
     osim.Sim._trim_after_updates(sim)                              # nothing to do once it fits
     assert sim.cost["evicted_after_update"] == 3
+
+
+def test_maintenance_cpu_sums_components_per_query():
+    cost = {"maint": [{"repop_cpu_s": 1.0, "diag_cpu_s": 0.25}], "calib_cpu_s": [0.5, 0.25],
+            "updates": [{"cpu_s": 0.5}]}
+    out = osim.maintenance_cpu(cost, 1000)
+    assert out["components_ms_per_query"] == {"exchange": 0.75, "calibration": 0.75, "updates": 0.5}
+    assert out["ms_per_query"] == 2.0
+    assert osim.maintenance_cpu({}, 0)["ms_per_query"] == 0.0

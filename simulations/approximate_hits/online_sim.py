@@ -101,6 +101,17 @@ SCAN = (1000, 2000, 5000, 10000, 20000)   # retention test windows (queries)
 #-------------------------------------------------------------------------------
 
 
+def maintenance_cpu(cost, n_queries):
+    """CPU ms per query spent on cache upkeep: exchange (without the oracle diagnostic), calibration, database updates."""
+    parts = {
+        "exchange": sum(m["repop_cpu_s"] - m["diag_cpu_s"] for m in cost.get("maint", [])),
+        "calibration": sum(cost.get("calib_cpu_s", [])),
+        "updates": sum(u["cpu_s"] for u in cost.get("updates", [])),
+    }
+    per_query = {k: 1e3 * v / max(n_queries, 1) for k, v in parts.items()}
+    return {"ms_per_query": sum(per_query.values()), "components_ms_per_query": per_query}
+
+
 def git_commit():
     """HEAD of the code's checkout, with -dirty when tracked files differ; unknown outside git."""
     import subprocess
@@ -3332,6 +3343,7 @@ def main():
         sim.mem_snapshot("after_init")
         res = sim.run(args.method)
         sim.mem_snapshot("end")
+        res["maintenance_cpu"] = maintenance_cpu(res["cost"], len(stream))
     res["git_commit"] = git_commit()
     res["native_bytes"] = int(D.get("native_bytes", 4))
     if "backend_recall_measured" in D:
