@@ -1,6 +1,6 @@
 """p13-lance: LanceDB as the second backend, simulated at R = 100 with K'max 50 on all six cells: PQ shells (a global PQ with
 LanceDB's IVF_PQ settings and size; the real codes are residual to the IVF centroids, a documented caveat), LanceDB's answers as
-labels, full streams, seeds 0, 1 and 2. The PQ folder is built first (lance_pq.py, idempotent: kept when present). Post: a timed seed-0
+labels, full streams, one seed, at 1% and 10% (MedRAG 0.1% and 0.3%). The PQ folder is built first (lance_pq.py, idempotent: kept when present). Post: a timed seed-0
 run per cell for the cache path, and the modeled report (lance_report.py): hit rate, modeled speedup with the miss-fetch rule
 (sync where the deep query costs no more than the normal one, else background), the synchronous speedup (the dotted line) and the
 S3 reads per query for both."""
@@ -17,7 +17,9 @@ import common
 RUN = "p13-lance"
 R = 100
 MAX_BALL_K = 50
-SEEDS = (0, 1, 2)
+SEEDS = (0,)
+# decision budget -> the two budgets run (1% and 10%; MedRAG 0.1% and 0.3%)
+BUDGETS = {0.01: (0.01, 0.1), 0.001: (0.001, 0.003)}
 TIMING_EVERY = 10
 PQ = ["core_shell_code=pq", "f=0.99"]
 
@@ -34,7 +36,12 @@ TUNE = _module("r01a-tune")
 
 
 def cells(dataset):
-    return DEEP.cells(dataset)
+    return [(cell, b) for cell, decision in DEEP.cells(dataset) for b in BUDGETS[decision]]
+
+
+def tag(dataset, cell, budget):
+    """"" at the decision budget (the names of the single-budget layout), "_b<budget>" at the other."""
+    return "" if budget == dict(DEEP.cells(dataset))[cell] else f"_b{budget:g}"
 
 
 def pq_dir(cell):
@@ -66,7 +73,7 @@ def jobs(dataset, cell, budget, threads):
     ensure_pq(cell)
     out = []
     for seed in SEEDS:
-        name = f"{cell}_R{R}_lancepq_s{seed}"
+        name = f"{cell}{tag(dataset, cell, budget)}_R{R}_lancepq_s{seed}"
         out.append((name, ["preset=final"] + lance_run_sets(dataset, cell, budget, name, threads, seed)))
     return out
 
@@ -84,20 +91,22 @@ def post(dataset, cell, budget, threads):
     steps = []
     if not (common.REPO / lat_file(cell)).exists():
         raise SystemExit(f"no LanceDB latency file for {cell}: {lat_file(cell)}")
-    name = f"{cell}_R{R}_lancepq_timed_s0"
+    suffix = tag(dataset, cell, budget)
+    name = f"{cell}{suffix}_R{R}_lancepq_timed_s0"
     sets = lance_run_sets(dataset, cell, budget, name, threads, 0) + [f"timing_compose={lat_file(cell)}", f"timing_every={TIMING_EVERY}"]
     run_dir = common.RUNS / RUN / dataset / name
     steps.append((name, common.run_command(["preset=final"] + sets), str(run_dir / "ogreedy.json"), []))
-    report = common.RUNS / RUN / dataset / f"{cell}_report"
+    report = common.RUNS / RUN / dataset / f"{cell}{suffix}_report"
     cmd = (f"{common.PY} simulations/approximate_hits/lance_report.py --cell {cell} --res {common.RES} "
-           f"--runs {common.RUNS / RUN / dataset} --out {report / 'report.json'}")
-    steps.append((f"{cell}_report", cmd, str(report / "report.json"), []))
+           f"--runs {common.RUNS / RUN / dataset} --out {report / 'report.json'}" + (f" --tag {suffix}" if suffix else ""))
+    steps.append((f"{cell}{suffix}_report", cmd, str(report / "report.json"), []))
     return steps
 
 
 def expected(dataset, cell, budget):
     """Files (relative to RUNS/p13-lance/<dataset>) of a complete cell."""
     files = []
-    for run in [f"{cell}_R{R}_lancepq_s{seed}" for seed in SEEDS] + [f"{cell}_R{R}_lancepq_timed_s0"]:
+    suffix = tag(dataset, cell, budget)
+    for run in [f"{cell}{suffix}_R{R}_lancepq_s{seed}" for seed in SEEDS] + [f"{cell}{suffix}_R{R}_lancepq_timed_s0"]:
         files += [f"{run}/ogreedy.json", f"{run}/DONE"]
-    return files + [f"{cell}_report/report.json", f"{cell}_report/DONE"]
+    return files + [f"{cell}{suffix}_report/report.json", f"{cell}{suffix}_report/DONE"]
