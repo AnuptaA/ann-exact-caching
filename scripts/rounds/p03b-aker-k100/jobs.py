@@ -1,7 +1,7 @@
 """p03b-aker-k100: the k = 100 runs of p03-aker (tuning, selection, timed Aker and Proximity+), redone on the deep k = 100 labels.
 
 p03-aker tuned k = 100 on the k = 10 DiskANN file, which is only 20 answers deep. Here tuning reads backends/<cell>-k100
-(baseline_settings.backend_file). Outputs go to the p03-aker folders, where p06-replay and p09-vark look for them."""
+(baseline_settings.backend_file). Outputs go to the p03-aker folders, where p06b-replay and p09-vark look for them."""
 import importlib.util
 import sys
 from pathlib import Path

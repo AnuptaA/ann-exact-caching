@@ -1,9 +1,9 @@
-"""p06-replay (Phase 1, after the Phase 7 tuning): one replay per cell with every arm in one backend start:
+"""p06b-replay (Phase 1, after the Phase 7 tuning): one replay per cell with every arm in one backend start:
 none, ours@<b>, aker@<b>, proximity@<b>, qvcache@<b> for every budget of p01e-latency.
 
 The tuned baselines' timed recordings (every request timed, replay-ready: the same json shape as ours, with a "timing" record)
 are found by code in the outputs of p03-aker (aker.json of the timed aker and prox steps) and p04-qvcache (timed_<setting>.json
-of the final setting) and written to <RUNS>/p06-replay/<dataset>/timed_arms.json:
+of the final setting) and written to <RUNS>/p06b-replay/<dataset>/timed_arms.json:
     {"<cell>@<budget>": {"aker": "<path>", "proximity": "<path>", "qvcache": "<path>"}}
 RECAL_BASELINE_ARMS names a manifest of that shape instead. Missing recordings stop the round. With RECAL_DRY=1 a missing
 recording is a stand-in (ours' recording under the baseline's name), which exercises the replay's arm plumbing only."""
@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import common
 
-RUN = "p06-replay"
+RUN = "p06b-replay"
 
 
 def _f01():
@@ -109,7 +109,7 @@ def post(dataset, cell, budget, threads):
         return []
     arms = F01.multi_arms(dataset, cell, baseline_arms(dataset, cell))
     out = common.RUNS / RUN / dataset / f"{cell}_replay_all" / "replay.json"
-    args = ["replay", "--cell", cell, "--out", out] + sum([["--arm", a] for a in arms], [])
+    args = ["replay", "--cell", cell, "--out", out, "--check", F01.check_path(dataset, cell)] + sum([["--arm", a] for a in arms], [])
     return [(f"{cell}_replay_all", F01.drv(*args), str(out), [])]
 
 

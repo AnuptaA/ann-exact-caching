@@ -12,7 +12,7 @@ _node and _ours steps above):
   <cell>_b<b>_phi<p>_node / _ours / _replay
 Per cell, after the last budget: <cell>_miss_fetch (miss_fetch.json: the rule's choice from the measured normal and deep latency)
 and <cell>_stop_rule, stop.json at the decision budget (node cache not behind ReCal: "stop": true).
-Baseline arms (aker, proximity, qvcache) are replayed in p06-replay, after their Phase 7 tuning.
+Baseline arms (aker, proximity, qvcache) are replayed in p06b-replay, after their Phase 7 tuning.
 
 Inputs (all under RECAL_RES, as for the other rounds): online/<cell> prep, backends/<cell>/diskann.npz and node_cache.json,
 the cell's DiskANN index and PQ folder, tuning_core/<cell>/b<budget>_<variant>.json at every budget (e01-tune-budgets writes the missing ones; no file stops

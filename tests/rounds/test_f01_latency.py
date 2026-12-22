@@ -1,4 +1,4 @@
-"""p01e-latency and p06-replay: step names, commands, expected outputs, dry mode."""
+"""p01e-latency and p06b-replay: step names, commands, expected outputs, dry mode."""
 import importlib.util
 import json
 import os
@@ -108,7 +108,7 @@ def a_max_queries(steps):
 
 
 def test_f01b_manifest_and_stand_ins(f01, monkeypatch, tmp_path):
-    b = load("p06-replay")
+    b = load("p06b-replay")
     with pytest.raises(SystemExit):
         b.post("medrag", "medrag-ip-100k", 0.003, 8)
     manifest = tmp_path / "m.json"
@@ -116,6 +116,7 @@ def test_f01b_manifest_and_stand_ins(f01, monkeypatch, tmp_path):
     monkeypatch.setenv("RECAL_BASELINE_ARMS", str(manifest))
     (name, cmd, marker, keep), = b.post("medrag", "medrag-ip-100k", 0.003, 8)
     assert name == "medrag-ip-100k_replay_all" and "--arm qvcache@0.003=/x/qvcache_0.003.json" in cmd and "0.0003" not in cmd and "--arm none" in cmd
+    assert "--check " in cmd and "medrag-ip-100k_nodes_check/nodes_check.json" in cmd
     assert b.post("medrag", "medrag-ip-100k", 0.001, 8) == []
     monkeypatch.setattr(common, "DRY", True)
     monkeypatch.delenv("RECAL_BASELINE_ARMS")
@@ -367,7 +368,7 @@ def test_ours_step_is_pinned_to_the_recal_block(f01):
 
 
 def test_f01b_manifest_is_derived_from_f07_outputs(f01, monkeypatch, tmp_path):
-    b = load("p06-replay")
+    b = load("p06b-replay")
     import baseline_settings as bs
 
     monkeypatch.setattr(common, "RES", str(tmp_path / "res"))
