@@ -98,7 +98,8 @@ def test_publish_refuses_a_round_that_sorts_before_the_latest_one(monkeypatch):
     import publish
 
     store = {"ops/status/recal-laion.READY", "ops/status/recal-laion.layout",
-             "ops/rounds/p04-qvcache/laion.sh", "ops/rounds/p11-updates/spacev.sh"}
+             "ops/rounds/p04-qvcache/laion.sh", "ops/rounds/p11-updates/spacev.sh",
+             "ops/rounds/r12-indexed/laion.sh"}
 
     class FakeS3:
         def list_objects_v2(self, Bucket, Prefix, MaxKeys, **kw):

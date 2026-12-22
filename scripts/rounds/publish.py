@@ -66,14 +66,14 @@ def exists(s3, key):
 
 
 def latest_round(s3, dataset):
-    """Name of the highest-sorting published round that has a script for the dataset, or None."""
+    """Highest-sorting published round of the final p-series that has a script for the dataset, or None (older series already ran)."""
     names, token = set(), None
     while True:
         kw = {"ContinuationToken": token} if token else {}
         resp = s3.list_objects_v2(Bucket=BUCKET, Prefix="ops/rounds/", MaxKeys=1000, **kw)
         for obj in resp.get("Contents", []):
             parts = obj["Key"].split("/")
-            if len(parts) == 4 and parts[3] == f"{dataset}.sh":
+            if len(parts) == 4 and parts[3] == f"{dataset}.sh" and parts[2].startswith("p"):
                 names.add(parts[2])
         token = resp.get("NextContinuationToken")
         if not token:
