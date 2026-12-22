@@ -1,5 +1,5 @@
 """p17-scale-prep10m: the 10M point of the scaling study as a prefix prep (hard links to the headline prep's queries, streams and exact
-top-500, whole base), so p17a-scale-ours and p18-scale-aker run it on exact labels like the other sizes. No computation worth timing.
+top-500, whole base), so p17a-scale-ours and p18b-scale-aker run it on exact labels like the other sizes. No computation worth timing.
 The published p16-scale-prep predates this point, hence its own round (it sorts before p17a)."""
 import sys
 from pathlib import Path
