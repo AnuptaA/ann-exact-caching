@@ -62,8 +62,10 @@ def test_phase7_dry_run_covers_every_arm(dry):
     cmd = load("p03-aker").post("spacev", "spacev-aker-0.6", 0.01, 8)[1][1]
     assert "AKER_MAX_REQUESTS=30000" in cmd and "--rounds 2" in cmd and "_dry" in cmd
     qv = [s[0] for s in load("p04-qvcache").post("medrag", "medrag-ip-100k", 0.001, 8)]
-    for kind in ("build_qvcache", "cell", "tune", "refine", "final", "tuned", "timed", "refine_T0.8", "final_T0.8", "timed_T0.8_g2", "k5_final", "untuned"):
+    for kind in ("build_qvcache", "cell", "tune", "refine", "final", "tuned", "timed", "refine_T0.8", "final_T0.8", "k5_final", "untuned"):
         assert any(n.endswith(kind) for n in qv), kind
+    assert not any("_timed_" in n for n in qv)
+    assert not any("untuned" in s[0] for s in load("p04-qvcache").post("triviaqa", "triviaqa-ip-0.6", 0.01, 8))
 
 
 def test_qvcache_t_sweep_refines_at_the_floor_before_its_final(dry):
@@ -294,12 +296,25 @@ def test_old_budgets_reproduce_the_pre_audit_sizes():
     assert bs.aker_pool_slots_old(0.01, n, d, 1, 10) > bs.aker_pool_slots(0.01, n, d, 1, 10, dict(entries_per_object=0.2, aliases_per_object=0.0))
 
 
-def test_robustness_steps_only_on_the_robust_cells():
+def test_only_the_vector_only_robustness_rule_remains_and_it_is_untimed():
     for rnd in ("p03-aker", "p04-qvcache"):
         mod = load(rnd)
         for cell, budget in [("spacev-aker-0.6", 0.01), ("spacev-aker-0.99", 0.01), ("rc-diffusiondb", 0.01), ("triviaqa-ip-0.6", 0.01)]:
             names = [s[0] for s in mod.post("x", cell, budget, 1)]
-            assert any(n.endswith("oldbudget") for n in names) == ((cell, budget) in bs.ROBUST)
+            assert not any("oldbudget" in n or "oldcell" in n for n in names)
+            assert any("vectoronly" in n or "vecbudget" in n for n in names) == ((cell, budget) in bs.DECISION)
+            assert not any(common.is_timed_step(n) for n in names if "vectoronly" in n or "vecbudget" in n)
+
+
+def test_sweeps_are_untimed_and_the_latency_point_stays_timed():
+    mod = load("p03-aker")
+    names = [s[0] for s in mod.post("x", "spacev-aker-0.99", 0.01, 1)]
+    timed = [n for n in names if common.is_timed_step(n)]
+    assert "spacev-aker-0.99_b0.01_aker_timed" in timed and "spacev-aker-0.99_b0.01_prox_timed" in timed
+    assert not any(("_T0." in n or "_k" in n) for n in timed)
+    assert any(n.endswith("aker_untimed_T0.8") for n in names) and any(n.endswith("prox_untimed_k5") for n in names)
+    cmd = next(s[1] for s in mod.post("x", "spacev-aker-0.99", 0.01, 1) if s[0].endswith("aker_untimed_T0.8"))
+    assert "untimed-aker" in cmd
 
 
 def test_k100_tuning_reads_deep_labels(monkeypatch):
@@ -321,7 +336,7 @@ def test_p03b_redoes_only_k100(monkeypatch):
     assert mod.cells("spacev") == [("spacev-aker-0.99", 0.01)]
     names = [s[0] for s in mod.post("spacev", "spacev-aker-0.99", 0.01, 1)]
     assert names == ["build_aker", "spacev-aker-0.99_b0.01_tune_k100", "spacev-aker-0.99_b0.01_select_k100",
-                     "spacev-aker-0.99_b0.01_aker_timed_k100", "spacev-aker-0.99_b0.01_prox_timed_k100"]
+                     "spacev-aker-0.99_b0.01_aker_untimed_k100", "spacev-aker-0.99_b0.01_prox_untimed_k100"]
     assert all(e.endswith("_k100.json") or "_k100/" in e for e in mod.expected("spacev", "spacev-aker-0.99", 0.01))
 
 

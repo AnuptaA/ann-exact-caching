@@ -1,7 +1,8 @@
 """p10-ablations (Phase 4), all on the final preset, DiskANN labels, full streams, one seed (0):
-  ablations   six decision cells: mini cache on, damage budget off, no free-memory admission, no shell sample, entries of 20,
-              no recalibration (the reference design's ablate_v8 switches, analyze_ablations.py)
-  shell codes the cache's own n-bit shell codes (4, 8, 16 bits, f 0.85) against the PQ arm of p02-headline (the reference design's Table 8)
+  ablations   six decision cells, the bars of the paper's ablation figure: no shells (noshell), balls of size K only (ballk), answers
+              from the best ball only (bestball), no recalibration (nocal), no damage budget B (nodebt), exact backend (exact)
+  shell codes the cache's own 4-bit shell codes (f 0.85) against the PQ arm of p02-headline (the reference design's Table 8)
+  Not built: no calibration (serve when the predicted recall >= T) and the oracle that serves by true recall (both need code in online_sim.py)
 The constants sensitivity is p20-sensitivity. The overhead table needs no runs: it reads the stage split and exchange times of the timed runs (r11/r12-style steps in Phase 1)
 and the update runs (Phase 5)."""
 import importlib.util
@@ -16,14 +17,15 @@ RUN = "p10-ablations"
 SEEDS = (0,)
 FILES = ("ogreedy.json", "DONE", "job.json", "log.txt")
 ABLATIONS = {
-    "mini": ["mini_cache_share=0.02"],
     "nodebt": ["debt_budget=0", "debt_auto=False"],
-    "noadmit": ["og_admit_all=0"],
     "noshell": ["f=1.0"],
-    "k20": ["max_ball_k=20"],
-    "nocal": ["freeze_lambda_at=-1"],
+    "ballk": ["max_ball_k=10"],
+    "bestball": ["core_serve_balls=1"],
+    "nocal": ["freeze_lambda_at=-1"],      # no recalibration after the warm-up
+    "exact": [],
 }
-SHELL_CODES = {f"sq{b}": ["core_shell_code=sq", f"bits={b}", "f=0.85"] for b in (4, 8, 16)}
+EXACT_BACKEND = ("exact",)
+SHELL_CODES = {"sq4": ["core_shell_code=sq", "bits=4", "f=0.85"]}
 
 
 def _head():
@@ -56,7 +58,7 @@ def jobs(dataset, cell, budget, threads):
         for seed in SEEDS:
             name = run_name(cell, arm, seed)
             sets = common.base_sets(cell, budget, common.RUNS / RUN / dataset / name, None, threads, seed=seed,
-                                    variant=DEEP.variant(dataset))
+                                    labels=arm not in EXACT_BACKEND, variant=DEEP.variant(dataset))
             out.append((name, ["preset=final"] + sets + extra))
     return out
 

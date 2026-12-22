@@ -1,9 +1,8 @@
 """p11-updates: data updates on the exact backend (as the reference design; an exception to the DiskANN labels).
 SPACEV Zipf 0.6 and TriviaQA Zipf 0.6 at 1%, shell inserts and deletes (11% of the database), gradual and burst (burst at request
 40,000), seeds 0 and 1, full streams. Ours: the final rules (refill deletes, center-hnsw inserts, damage budget) and the reference design's variants
-frozen (lambda frozen at the change), none (recalibration only), hold (known change, zero risk), hold_debt. Baselines (post, one
-run each, the tuned setting): Aker, Aker with reserve 10, Proximity+ through the authors' library; QVCache has no update path.
-Hold applies to the burst only (a gradual change has no large batch to react to)."""
+frozen (lambda frozen at the change), none (recalibration only) and debt (the final design). Baselines (post, one
+run each, the tuned setting): Aker and Proximity+ through the authors' library; QVCache has no update path."""
 import importlib.util
 import sys
 from pathlib import Path
@@ -20,9 +19,8 @@ BURST_AT = 40000
 FREEZE_AT = {"burst": BURST_AT, "gradual": 20000}
 DRY_QUERIES = BURST_AT + 5000
 DEBT_OFF = ["debt_budget=0", "debt_auto=False"]
-HOLD = ["reset_on_change=0.001", "alarm_mode=hold"]
 CELLS = {"spacev": ("spacev-aker-0.6", 0.01), "triviaqa": ("triviaqa-ip-0.6", 0.01)}
-BASELINE_ARMS = (("aker", "aker", 0), ("aker_d10", "aker", 10), ("prox", "prox", 0))
+BASELINE_ARMS = (("aker", "aker", 0), ("prox", "prox", 0))
 WARMUP = 19996
 OWN_CODES = ["core_shell_code=sq", "f=0.85"]      # the exact backend has no PQ codes: own 4-bit shell codes
 
@@ -39,11 +37,7 @@ VARIANT = _module("r04-deeplist").variant
 
 def variants(schedule):
     """Variant name -> extra options on top of the final preset."""
-    out = {"frozen": DEBT_OFF + [f"freeze_lambda_at={FREEZE_AT[schedule]}"], "none": list(DEBT_OFF), "debt": []}
-    if schedule == "burst":
-        out["hold"] = DEBT_OFF + HOLD
-        out["hold_debt"] = list(HOLD)
-    return out
+    return {"frozen": DEBT_OFF + [f"freeze_lambda_at={FREEZE_AT[schedule]}"], "none": list(DEBT_OFF), "debt": []}
 
 
 def cells(dataset):

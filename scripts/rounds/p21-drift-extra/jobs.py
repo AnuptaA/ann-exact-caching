@@ -29,7 +29,7 @@ def _drift():
 
 
 P12 = _drift()
-VARIANTS = P12.VARIANTS
+VARIANTS = {**P12.VARIANTS, "hold": P12.DEBT_OFF + P12.HOLD}
 
 
 def scope():

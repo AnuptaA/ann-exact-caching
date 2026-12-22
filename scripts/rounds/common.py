@@ -435,7 +435,7 @@ def aker_timed_run(dataset):
     return {"medrag": "p23-aker-timed", "triviaqa": "p03c-aker-timed"}.get(dataset, "p16c-aker-timed")
 
 
-TIMED_STEP = re.compile(r"(^|_)timed|_replay|own_latency|nodes_check|_oldbudget|_vectoronly")
+TIMED_STEP = re.compile(r"(^|_)timed|_replay|own_latency|nodes_check")
 
 
 def is_timed_step(name):

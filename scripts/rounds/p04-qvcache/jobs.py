@@ -104,32 +104,21 @@ def post(dataset, cell, budget, threads):
                           f"&& touch {finished}", str(finished), [str(d / final_name(T))]))
             steps.append((f"{key}_tuned_T{T:g}", f"{SETTINGS} tuned-qv {cell} {budget:g} {T:g} {k} && touch {d}/TUNED_T{T:g}{SWEEP_GEN}",
                           f"{d}/TUNED_T{T:g}{SWEEP_GEN}", [str(tuned)]))
-        tail = "" if T == bs.T0 else f"_T{T:g}{SWEEP_GEN}"
-        env = bs.qv_env(k, bs.QV_TIMED_CPUSET)
-        steps.append((f"{key}_timed{tail}", f"{env} {SIM}/qv_det_final.py {c} --workers 1 --timed{final_args(T)}",
-                      f"{d}/TIMED{tail}", []))
-        steps[-1] = (steps[-1][0], f"{steps[-1][1]} && touch {d}/TIMED{tail}", steps[-1][2], steps[-1][3])
+        if T == bs.T0 and k == 10:      # the T and k sweeps are not timed
+            env = bs.qv_env(k, bs.QV_TIMED_CPUSET)
+            steps.append((f"{key}_timed", f"{env} {SIM}/qv_det_final.py {c} --workers 1 --timed{final_args(T)} && touch {d}/TIMED",
+                          f"{d}/TIMED", []))
     if (cell, budget) in bs.DECISION:
         d = bs.qv_cell_dir(cell, budget)
         rates = " ".join(map(str, bs.QV_PCA_RATES[:1] if common.DRY else bs.QV_PCA_RATES))
         steps.append((f"{cell}_b{budget:g}_pcacheck", f"{bs.qv_env(10, bs.QV_TUNE_CPUSET)} {SIM}/qv_det_pca.py {cell}:{budget:g} --rates {rates}",
                       str(d / "pca_check.json"), [str(d / "pca_check.json")]))
-    if (cell, budget) in bs.ROBUST:
-        steps += old_budget_steps(cell, budget)
     if (cell, budget) in bs.DECISION:
         steps += vec_steps(cell, budget)
-    steps.append((f"{cell}_b{budget:g}_untuned", f"{SETTINGS} qv-untuned {cell} {budget:g} 10",
-                  str(bs.qv_cell_dir(cell, budget) / "untuned.json"), [str(bs.qv_cell_dir(cell, budget) / "untuned.json")]))
+    if dataset != "triviaqa":
+        steps.append((f"{cell}_b{budget:g}_untuned", f"{SETTINGS} qv-untuned {cell} {budget:g} 10",
+                      str(bs.qv_cell_dir(cell, budget) / "untuned.json"), [str(bs.qv_cell_dir(cell, budget) / "untuned.json")]))
     return steps
-
-
-def old_budget_steps(cell, budget):
-    """Robustness line: the tuned setting on the full stream at the pre-audit point count; old_budget.json next to final.json."""
-    d = bs.qv_cell_dir(cell, budget)
-    key = f"{cell}_b{budget:g}"
-    return [(f"{key}_oldcell", f"{SETTINGS} qv-cell-old {cell} {budget:g} 10", f"{d}_oldbudget/cell.json", []),
-            (f"{key}_oldbudget", f"{bs.qv_env(10, bs.QV_TIMED_CPUSET)} {SIM}/qv_det_old.py {cell}:{budget:g}",
-             str(d / "old_budget.json"), [str(d / "old_budget.json")])]
 
 
 def vec_steps(cell, budget):
@@ -146,11 +135,10 @@ def expected(dataset, cell, budget):
     for T, k in [(bs.T0, 10)] + variants(cell, budget):
         d = bs.qv_cell_dir(cell, budget, k)
         out += [str(d / final_name(T)), str(bs.tuned_path("qvcache", cell, budget, T, k)), str(d / "runs")]
-    out.append(str(bs.qv_cell_dir(cell, budget) / "untuned.json"))
+    if dataset != "triviaqa":
+        out.append(str(bs.qv_cell_dir(cell, budget) / "untuned.json"))
     if (cell, budget) in bs.DECISION:
         out.append(str(bs.qv_cell_dir(cell, budget) / "pca_check.json"))
-    if (cell, budget) in bs.ROBUST:
-        out.append(str(bs.qv_cell_dir(cell, budget) / "old_budget.json"))
     if (cell, budget) in bs.DECISION:
         out.append(str(bs.qv_cell_dir(cell, budget) / "vector_only.json"))
     return out

@@ -462,8 +462,9 @@ def select_aker(cell, budget, T=T0, k=10):
     return out
 
 
-def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False, vector_only=False):
-    """One timed run of Aker or Proximity+ at the tuned setting: the cache path timed, misses charged DiskANN's measured latency."""
+def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False, vector_only=False, timed=True):
+    """One run of Aker or Proximity+ at the tuned setting: timed (the cache path timed, misses charged DiskANN's measured latency)
+    or untimed (hit rate and recall only)."""
     data = json.loads((common.REPO / tuned_path("aker", cell, budget, T, k)).read_text())
     if data.get("stamp") != baseline_stamp.digest(aker_stamp(cell, budget, k)):
         raise SystemExit(f"{tuned_path('aker', cell, budget, T, k)} is not stamped for this grid and budget: rerun its tuning")
@@ -474,10 +475,13 @@ def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False, 
     if stream != "trace" and (common.REPO / shifted).exists():
         lat = shifted
     sets += ["method=aker", "aker_real=True", "aker_real_delta=0", "mini_cache_share=0", "debt_budget=none", f"k={k}",
-             f"timing_compose={lat}", "timing_every=1", "timing_compose_every=50", f"stream={stream}"]
-    if k == 100:           # DiskANN at its k = 100 search list: answers and latency
-        sets += [f"backend_file={backend_file(cell, 100)}",
-                 f"timing_compose={common.RES}/timing_v6/{cell}-k100/backend_s50_lat.npy"]
+             f"stream={stream}"]
+    if timed:
+        sets += [f"timing_compose={lat}", "timing_every=1", "timing_compose_every=50"]
+    if k == 100:           # DiskANN at its k = 100 search list: answers (and latency when timed)
+        sets += [f"backend_file={backend_file(cell, 100)}"]
+        if timed:
+            sets += [f"timing_compose={common.RES}/timing_v6/{cell}-k100/backend_s50_lat.npy"]
     for f in [x.split("=", 1)[1] for x in sets if x.startswith("timing_compose=")]:
         common.require_own_latency(f)
     tp = os.environ.get("TP", str(TP))
@@ -621,10 +625,10 @@ def main(argv):
         select_aker(a[0], float(a[1]), float(a[2]), int(a[3]))
     elif cmd == "timed-aker":
         return timed_aker(a[0], a[1], float(a[2]), float(a[3]), int(a[4]), a[5], a[6] if len(a) > 6 else "trace")
-    elif cmd == "timed-aker-old":
-        return timed_aker(a[0], a[1], float(a[2]), float(a[3]), int(a[4]), a[5], "trace", old_budget=True)
+    elif cmd == "untimed-aker":
+        return timed_aker(a[0], a[1], float(a[2]), float(a[3]), int(a[4]), a[5], "trace", timed=False)
     elif cmd == "timed-aker-vec":
-        return timed_aker(a[0], a[1], float(a[2]), float(a[3]), int(a[4]), a[5], "trace", vector_only=True)
+        return timed_aker(a[0], a[1], float(a[2]), float(a[3]), int(a[4]), a[5], "trace", vector_only=True, timed=False)
     elif cmd == "stamp-aker":
         print("kept" if ensure_aker_dir(a[0], float(a[1]), int(a[2])) else "fresh")
     elif cmd == "pool-frac":

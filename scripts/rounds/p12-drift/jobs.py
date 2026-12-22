@@ -1,6 +1,6 @@
 """p12-drift: workload drift with the final preset, one stream per dataset (SPACEV Zipf 0.6 multishift; TriviaQA Zipf 0.6, LAION and
-MedRAG shift), 1% (MedRAG 0.1%), DiskANN labels, R = 100. Ours: none (recalibration only), debt (the final design: damage budget
-stop) and hold (score alarm, nothing served for a batch). One seed (0): the oracle lines (stationary stream of each phase) run in
+MedRAG shift), 1% (MedRAG 0.1%), DiskANN labels, R = 100. Ours: none (recalibration only) and debt (the final design: damage budget
+stop). One seed (0): the oracle lines (stationary stream of each phase) run in
 parallel; the timed runs, the baselines and the closed-loop replay per batch of 1,000 requests run serially after. The extra shifts
 (gradual, unservable) are p21-drift-extra.
 Baselines: timed Aker and Proximity+ on the drift stream come from the timed-Aker round (common.aker_timed_run; run it first; the replay reads its outputs) and QVCache
@@ -19,7 +19,7 @@ DRIFT = {"spacev": ("spacev-aker-0.6", 0.01, "multishift"), "triviaqa": ("trivia
          "laion": ("rc-diffusiondb", 0.01, "shift"), "medrag": ("medrag-ip-100k", 0.001, "shift")}
 DEBT_OFF = ["debt_budget=0", "debt_auto=False"]
 HOLD = ["detect=score", "drift_queries=1000", "min_ref=1000", "alarm_audit_span=1000", "alarm_mode=hold"]
-VARIANTS = {"none": DEBT_OFF, "debt": [], "hold": DEBT_OFF + HOLD}
+VARIANTS = {"none": DEBT_OFF, "debt": []}      # the lines of the drift figure; hold is p21-drift-extra's
 ORACLE_WARMUP = 20000
 DRY_QUERIES = 60000
 DRY_REPLAY_N = 3000

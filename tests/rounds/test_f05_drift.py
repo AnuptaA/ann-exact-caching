@@ -39,9 +39,9 @@ def test_timed_part_and_replay(monkeypatch, tmp_path):
     cell, budget = setup("triviaqa", monkeypatch, tmp_path)
     steps = run.post("triviaqa", cell, budget, 8)
     names = [s[0] for s in steps]
-    assert names == [f"{cell}_drift_{v}_timed_s0" for v in ("none", "debt", "hold")] + [f"{cell}_qvcache_timed", f"{cell}_replay"]
+    assert names == [f"{cell}_drift_{v}_timed_s0" for v in ("none", "debt")] + [f"{cell}_qvcache_timed", f"{cell}_replay"]
     by = {s[0]: s for s in steps}
-    for v in ("none", "debt", "hold"):
+    for v in ("none", "debt"):
         a = parse(by[f"{cell}_drift_{v}_timed_s0"][1])
         assert a.timing_every == 1 and a.timing_compose_every == 50 and a.log_served
         assert a.timing_compose.endswith("backend_s50_lat.npy") and a.seed == 0 and a.stream == "shift"
@@ -50,7 +50,7 @@ def test_timed_part_and_replay(monkeypatch, tmp_path):
     assert "baseline_runs.py qv-drift" in qv[1] and "--stream shift" in qv[1] and "--qv-res qvcache_det" in qv[1]
     assert qv[2].endswith("runs/qv.json") and "QV_DIR=" in qv[1]
     replay = by[f"{cell}_replay"][1]
-    assert replay.count("--arm ") == 7 and "--arm none" in replay and "--per-batch 1000" in replay and "--stream-name shift" in replay
+    assert replay.count("--arm ") == 6 and "--arm none" in replay and "--per-batch 1000" in replay and "--stream-name shift" in replay
     assert f"--arm aker={tmp_path}/runs/p03c-aker-timed/triviaqa/{cell}_b0.01_aker_timed_shift/out/aker.json" in replay
     assert "--k-deep 100" in replay and f"--workload {cell}" in replay and "--n 1000000" in replay
 
@@ -119,7 +119,7 @@ def test_dry_run_keeps_every_arm_kind(monkeypatch, tmp_path):
     _, jobs = common.dry_trim([(cell, budget)], lambda c, b: run.jobs("triviaqa", c, b, 8))
     assert len(jobs) == 2
     steps = run.post("triviaqa", cell, budget, 8)
-    assert len({common.job_kind(cell, s[0]) for s in steps}) == 5
+    assert len({common.job_kind(cell, s[0]) for s in steps}) == 4
 
 
 def test_step_filter_and_timed_aker_run(monkeypatch):
