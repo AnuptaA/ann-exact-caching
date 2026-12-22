@@ -65,6 +65,29 @@ def exists(s3, key):
     return s3.list_objects_v2(Bucket=BUCKET, Prefix=key, MaxKeys=1).get("KeyCount", 0) > 0
 
 
+def latest_round(s3, dataset):
+    """Name of the highest-sorting published round that has a script for the dataset, or None."""
+    names, token = set(), None
+    while True:
+        kw = {"ContinuationToken": token} if token else {}
+        resp = s3.list_objects_v2(Bucket=BUCKET, Prefix="ops/rounds/", MaxKeys=1000, **kw)
+        for obj in resp.get("Contents", []):
+            parts = obj["Key"].split("/")
+            if len(parts) == 4 and parts[3] == f"{dataset}.sh":
+                names.add(parts[2])
+        token = resp.get("NextContinuationToken")
+        if not token:
+            return max(names) if names else None
+
+
+def check_order(s3, round_name, datasets):
+    """The waiter only moves forward: a round that sorts below an instance's latest round would be skipped."""
+    for d in datasets:
+        latest = latest_round(s3, d)
+        if latest is not None and round_name < latest:
+            sys.exit(f"{round_name} sorts before {latest}, already published for {d}: the waiter would skip it; rename the round")
+
+
 def ready(s3, need_layout, names=DATASETS):
     keys = ["READY"] + (["layout"] if need_layout else [])
     return {d: all(exists(s3, f"ops/status/recal-{d}.{k}") for k in keys) for d in names}
@@ -73,6 +96,7 @@ def ready(s3, need_layout, names=DATASETS):
 def publish_ready(s3, round_name, datasets, pin):
     prefix = f"ops/rounds/{round_name}/"
     src = HERE / round_name
+    check_order(s3, round_name, datasets)
     state = ready(s3, True, tuple(datasets))
     published = []
     for d in datasets:
@@ -129,6 +153,7 @@ def main():
     if exists(s3, prefix):
         sys.exit(f"{prefix} is already published")
     src = HERE / args.round
+    check_order(s3, args.round, DATASETS)
     pin = resolve_pin(args.pin)
     s3.upload_file(str(src / "BRANCH"), BUCKET, prefix + "BRANCH")
     for d in DATASETS:

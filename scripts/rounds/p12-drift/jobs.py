@@ -96,7 +96,7 @@ def post(dataset, cell, budget, threads):
     absent = [str(p) for p in arms.values() if not p.exists()]
     if absent:
         raise SystemExit(f"timed Aker / Proximity+ runs of p03-aker are missing (run it first): {absent}")
-    timing = [f"timing_compose={lat}", "timing_every=1", f"stream={stream}"]
+    timing = [f"timing_compose={lat}", "timing_every=1", "timing_compose_every=50", "log_served=True", f"stream={stream}"]
     steps = []
     replay = ["none"]
     for variant, extra in VARIANTS.items():

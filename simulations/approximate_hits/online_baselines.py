@@ -150,6 +150,9 @@ class Base:
                                         aff_ret_sum=float(ret[aff & served].sum()))
         res = {"log": self.log, "events": self.events,
                "cost": dict(self.cost, vectors_fetched=self.fetched)}
+        ak = getattr(self, "ak", None)
+        if ak is not None and hasattr(ak, "status"):
+            res["aker_final_status"] = ak.status()
         T = getattr(self, "timing", None)
         if T is not None:
             lat, hit = np.array(T["lat"]) * 1e3, np.array(T["hit"], dtype=bool)
@@ -481,7 +484,9 @@ class QVCacheCore(QVCache):
         self.timing = None
         graph = bool(getattr(args, "timing_compose", None)) or bool(getattr(args, "qv_graph", False))
         if getattr(args, "timing_compose", None):
-            self.timing = {"compose": np.load(args.timing_compose), "every": args.timing_every, "lat": [], "hit": [], "dt": []}
+            self.timing = {"compose": np.load(args.timing_compose), "every": args.timing_every,
+                           "compose_every": getattr(args, "timing_compose_every", 0) or args.timing_every,
+                           "lat": [], "hit": [], "dt": []}
         self.core = QVCore(self.D["db"].shape[1], self.k, self.n_mini, int(self.cap), float(args.qv_D),
                            float(args.qv_alpha), self.mu, np.ascontiguousarray(self.P), self.lo, self.hi,
                            int(args.qv_buckets), graph)
@@ -504,7 +509,7 @@ class QVCacheCore(QVCache):
             dt = _t.perf_counter() - a0
             pos = s + i - self.a.warmup
             if T is not None and pos >= 0 and pos % T["every"] == 0:
-                j = pos // T["every"]
+                j = pos // T["compose_every"]
                 T["lat"].append(dt + (0.0 if hit else float(T["compose"][j]) if j < len(T["compose"]) else np.nan))
                 T["hit"].append(bool(hit))
                 T["dt"].append(dt)
@@ -550,7 +555,9 @@ class AkerRealSim(Base):
                         args.aker_real_at, args.aker_real_al)
         self.timing = None
         if getattr(args, "timing_compose", None):
-            self.timing = {"compose": np.load(args.timing_compose), "every": args.timing_every, "lat": [], "hit": [], "dt": []}
+            self.timing = {"compose": np.load(args.timing_compose), "every": args.timing_every,
+                           "compose_every": getattr(args, "timing_compose_every", 0) or args.timing_every,
+                           "lat": [], "hit": [], "dt": []}
 
     def n_entries(self):
         return 0
@@ -571,7 +578,7 @@ class AkerRealSim(Base):
             hit = kind in (1, 2, 4)
             pos = s + i - self.a.warmup
             if T is not None and pos >= 0 and pos % T["every"] == 0:
-                j = pos // T["every"]
+                j = pos // T["compose_every"]
                 T["lat"].append(dt + (0.0 if hit else float(T["compose"][j]) if j < len(T["compose"]) else np.nan))
                 T["hit"].append(bool(hit))
                 T["dt"].append(dt)

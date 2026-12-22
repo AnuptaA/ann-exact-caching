@@ -43,7 +43,8 @@ def test_timed_part_and_replay(monkeypatch, tmp_path):
     by = {s[0]: s for s in steps}
     for v in ("none", "debt", "hold"):
         a = parse(by[f"{cell}_drift_{v}_timed_s0"][1])
-        assert a.timing_every == 1 and a.timing_compose.endswith("backend_s50_lat.npy") and a.seed == 0 and a.stream == "shift"
+        assert a.timing_every == 1 and a.timing_compose_every == 50 and a.log_served
+        assert a.timing_compose.endswith("backend_s50_lat.npy") and a.seed == 0 and a.stream == "shift"
         assert by[f"{cell}_drift_{v}_timed_s0"][2].endswith("ogreedy.json")
     qv = by[f"{cell}_qvcache_timed"]
     assert "baseline_runs.py qv-drift" in qv[1] and "--stream shift" in qv[1] and "--qv-res qvcache_det" in qv[1]

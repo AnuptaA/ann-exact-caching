@@ -51,9 +51,23 @@ def qvcache_timed(cell, budget):
     """The timed recording of the final QVCache setting, or None."""
     import baseline_settings as bs
     final = bs.qv_cell_dir(cell, budget) / "final.json"
-    if not final.exists():
+    if not final.exists() or not qvcache_meets_target(cell, budget):
         return None
     return bs.qv_cell_dir(cell, budget) / "runs" / f"timed_{json.loads(final.read_text())['setting']}.json"
+
+
+def qvcache_meets_target(cell, budget):
+    """False when the final setting misses the retention target: such a finalist is not an arm."""
+    import baseline_settings as bs
+    final = bs.qv_cell_dir(cell, budget) / "final.json"
+    return bool(json.loads(final.read_text()).get("meets_target_fresh", False))
+
+
+def qvcache_unmet(cell, budget):
+    """True when QVCache has a final setting for the cell and it misses the target."""
+    import baseline_settings as bs
+    final = bs.qv_cell_dir(cell, budget) / "final.json"
+    return final.exists() and not qvcache_meets_target(cell, budget)
 
 
 def derive_table(dataset):
@@ -98,6 +112,9 @@ def baseline_arms(dataset, cell):
             out[b] = {arm: ours for arm in ARMS}
             continue
         missing = [arm for arm in ARMS if arm not in got]
+        if missing == ["qvcache"] and qvcache_unmet(cell, b):
+            print(f"p06b: no QVCache setting meets the target at {cell}@{b:g}: no qvcache arm", flush=True)
+            missing = []
         if missing:
             raise SystemExit(f"{path}: {cell}@{b:g} lacks {missing}")
         out[b] = {arm: str(common.REPO / p) if not Path(p).is_absolute() else p for arm, p in got.items()}
@@ -110,7 +127,13 @@ def post(dataset, cell, budget, threads):
     arms = F01.multi_arms(dataset, cell, baseline_arms(dataset, cell))
     out = common.RUNS / RUN / dataset / f"{cell}_replay_all" / "replay.json"
     args = ["replay", "--cell", cell, "--out", out, "--check", F01.check_path(dataset, cell)] + sum([["--arm", a] for a in arms], [])
-    return [(f"{cell}_replay_all", F01.drv(*args), str(out), [])]
+    steps = [(f"{cell}_replay_all", F01.drv(*args), str(out), [])]
+    unmet = [b for b in F01.replay_budgets(dataset, cell) if qvcache_unmet(cell, b)]
+    if unmet and not common.DRY:
+        note = out.parent / "qvcache_unmet.json"
+        text = json.dumps({"cell": cell, "budgets": unmet, "note": "no QVCache setting meets the retention target"})
+        steps.append((f"{cell}_qvcache_unmet", f"echo '{text}' > {note}", str(note), []))
+    return steps
 
 
 def expected(dataset, cell, budget):

@@ -74,8 +74,9 @@ def test_publish_ready_is_per_dataset_and_never_overwrites(monkeypatch):
     uploads = []
 
     class FakeS3:
-        def list_objects_v2(self, Bucket, Prefix, MaxKeys):
-            return {"KeyCount": int(any(k.startswith(Prefix) for k in store))}
+        def list_objects_v2(self, Bucket, Prefix, MaxKeys, **kw):
+            keys = sorted(k for k in store if k.startswith(Prefix))
+            return {"KeyCount": len(keys), "Contents": [{"Key": k} for k in keys]}
 
         def upload_file(self, path, bucket, key):
             uploads.append(key)
@@ -91,6 +92,27 @@ def test_publish_ready_is_per_dataset_and_never_overwrites(monkeypatch):
     assert done == ["laion"]
     assert uploads == ["ops/rounds/r00-smoke/BRANCH", "ops/rounds/r00-smoke/laion.sh"]
     assert publish.publish_ready(FakeS3(), "r00-smoke", ["laion", "medrag"], pin) == []
+
+
+def test_publish_refuses_a_round_that_sorts_before_the_latest_one(monkeypatch):
+    import publish
+
+    store = {"ops/status/recal-laion.READY", "ops/status/recal-laion.layout",
+             "ops/rounds/p04-qvcache/laion.sh", "ops/rounds/p11-updates/spacev.sh"}
+
+    class FakeS3:
+        def list_objects_v2(self, Bucket, Prefix, MaxKeys, **kw):
+            keys = sorted(k for k in store if k.startswith(Prefix))
+            return {"KeyCount": len(keys), "Contents": [{"Key": k} for k in keys]}
+
+    assert publish.latest_round(FakeS3(), "laion") == "p04-qvcache"
+    assert publish.latest_round(FakeS3(), "medrag") is None
+    with pytest.raises(SystemExit, match="sorts before"):
+        publish.check_order(FakeS3(), "p03-aker", ["laion"])
+    publish.check_order(FakeS3(), "p03-aker", ["medrag"])
+    publish.check_order(FakeS3(), "p05-x", ["laion"])
+    with pytest.raises(SystemExit):
+        publish.publish_ready(FakeS3(), "p03-aker", ["laion"], "a" * 40)
 
 
 def test_update_jobs_use_the_exact_backend():

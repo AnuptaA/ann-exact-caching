@@ -88,18 +88,19 @@ def run(cmd):
 
 
 def probe(index, nodes):
-    """Nodes DiskANN loads when it opens `index` asking for `nodes`, from a fresh process."""
+    """Record (loaded, estimated_loaded, method, points_kb) of opening `index` asking for `nodes`, from a fresh process."""
     cmd = [sys.executable, "simulations/approximate_hits/node_cache_check.py", "--index-dir", str(index), "--nodes", str(nodes)]
     res = subprocess.run(cmd, check=False, capture_output=True, text=True, env=dict(os.environ, PYTHONPATH="."))
     if res.returncode:
         sys.exit(f"node cache probe failed for {index} nodes {nodes}:\n{res.stderr}")
-    return json.loads(res.stdout.strip().splitlines()[-1])["loaded"]
+    return json.loads(res.stdout.strip().splitlines()[-1])
 
 
 def check(a):
     """Raise the sample until the largest node count of the cell loads in full, then probe every count the cell uses.
 
-    Writes nodes_check.json (sample, requested and loaded per count); exits when a count still loads short."""
+    Writes nodes_check.json (sample, requested and loaded per count, and the measurement of the largest count: estimated count,
+    method and memory points; the smaller counts are inferred from it); exits when a count still loads short."""
     counts = {node_count(a.cell, None, None)}
     counts |= {node_count(a.cell, b, 0.0) for b in a.budget_list}
     counts |= {node_count(a.cell, a.phi_budget, p) for p in a.phi_list}
@@ -107,15 +108,17 @@ def check(a):
     samples = [SAMPLE * m for m in SAMPLE_STEPS] + [0] if SAMPLE else [0]
     for sample in samples:
         index = link_dir(a.cell, sample)
-        top = probe(index, counts[-1])
-        print(f"sample {sample or 'own'}: requested {counts[-1]}, loaded {top}", flush=True)
+        measured = probe(index, counts[-1])
+        top = measured["loaded"]
+        print(f"sample {sample or 'own'}: requested {counts[-1]}, loaded {top} (estimate {measured.get('estimated_loaded')})", flush=True)
         if top >= counts[-1]:
             break
     # a cache list is the most visited nodes of the sample, so when the largest count loads in full every smaller one does too
-    checks = [{"requested": n, "loaded": n if top >= counts[-1] else probe(index, n)} for n in counts]
+    checks = [{"requested": n, "loaded": n if top >= counts[-1] else probe(index, n)["loaded"],
+               "measured": n == counts[-1], "inferred": n != counts[-1] and top >= counts[-1]} for n in counts]
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps({"cell": a.cell, "sample": sample, "checks": checks}, indent=1))
+    out.write_text(json.dumps({"cell": a.cell, "sample": sample, "measurement": measured, "checks": checks}, indent=1))
     short = [c for c in checks if c["loaded"] != c["requested"]]
     if short:
         sys.exit(f"node cache loads fewer nodes than charged at sample {sample or 'own'}: {short}")

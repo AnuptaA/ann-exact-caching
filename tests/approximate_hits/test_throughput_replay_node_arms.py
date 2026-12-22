@@ -52,3 +52,21 @@ def test_node_arms_run_in_the_same_invocation(tmp_path, monkeypatch):
     assert (rows["none"]["nodes"], rows["ours@0.1"]["nodes"]) == (7, 7)
     assert (rows["node@0.1"]["nodes"], rows["node@0.2"]["nodes"]) == (123, 456)
     assert all(r["qps"] > 0 for r in rows.values())
+
+
+@pytest.mark.parametrize("timing", [
+    {"every": 50, "hit": [True, False] * 100, "dt_ms": [0.01] * 200},
+    {"every": 1, "hit": [True, False] * 20, "dt_ms": [0.01] * 40},
+])
+def test_replay_refuses_arms_that_do_not_cover_the_stream(tmp_path, monkeypatch, timing):
+    np.savez(tmp_path / "streams.npz", trace=np.arange(400) % 50)
+    w = SimpleNamespace(name="fake", stream="trace", prep_dir=tmp_path, node_cache=lambda: 7,
+                        backend_info=lambda: {"L": 10, "W": 4, "n_db": 50})
+    monkeypatch.setattr("simulations.approximate_hits.workloads.get", lambda name: w)
+    arm = tmp_path / "ours.json"
+    arm.write_text(json.dumps({"args": {"warmup": 0}, "timing": timing}))
+    argv = ["throughput_replay.py", "--workload", "fake", "--arm", f"ours={arm}", "--warm", "0", "--n", "200",
+            "--index-dir", str(tmp_path), "--device", "fake", "--out", str(tmp_path / "out.json")]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit, match="every request timed"):
+        tr.main()

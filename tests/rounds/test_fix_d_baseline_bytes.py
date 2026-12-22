@@ -249,8 +249,8 @@ def test_bytes_check_file(monkeypatch, tmp_path):
     rec = json.loads((tmp_path / "bytes_check.json").read_text())
     assert rec["mode"] == "aker" and "within" in rec and rec["budget_bytes"] == 1_000_000
     (tmp_path / "aker.json").write_text("{}")
-    bs.write_bytes_check("c", 0.01, 10, "prox", tmp_path)
-    assert "error" in json.loads((tmp_path / "bytes_check.json").read_text())
+    with pytest.raises(SystemExit, match="no aker_final_status"):
+        bs.write_bytes_check("c", 0.01, 10, "prox", tmp_path)
 
 
 # c01-clean-baselines

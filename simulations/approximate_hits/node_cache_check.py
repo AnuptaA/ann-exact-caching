@@ -61,6 +61,7 @@ def open_captured(index_dir: str, nodes: int, threads: int):
 
 
 MIN_KB_PER_NODE = 0.2     # a cached node holds at least its vector and its neighbor list
+TOLERANCE = 0.01          # measurement noise of the memory method; a larger shortfall is reported as loaded
 
 
 def rss_kb() -> int:
@@ -87,18 +88,19 @@ def measure_kb(index_dir: str, nodes: int, threads: int) -> int:
     return json.loads(res.stdout.strip().splitlines()[-1])["delta_kb"]
 
 
-def loaded_from_deltas(nodes: int, points: list[tuple[int, int]], tolerance: float = 0.05) -> int:
+def loaded_from_deltas(nodes: int, points: list[tuple[int, int]], tolerance: float = TOLERANCE) -> tuple[int, float]:
     """Nodes loaded when `nodes` were requested, from (requested, memory kB) points of fresh processes at nodes // 8, // 4, // 2
     and nodes. The memory has a constant part (sample searches, visit counters) and a part per cached node. The slope comes
-    from the two smallest points, which load in full; the count at `nodes` is then read off the memory above the second point."""
+    from the two smallest points, which load in full; the count at `nodes` is then read off the memory above the second point.
+    Returns (loaded, estimate): loaded is `nodes` when the estimate is within the tolerance, else the estimate."""
     (n1, d1), (n2, d2) = points[0], points[1]
     slope = (d2 - d1) / (n2 - n1)
     if slope < MIN_KB_PER_NODE:
         raise SystemExit(f"memory grows by {slope:.3f} kB per node, below one node's size: {points}")
     loaded = n2 + (points[-1][1] - d2) / slope
     if loaded >= (1 - tolerance) * nodes:
-        return nodes
-    return max(0, int(loaded))
+        return nodes, loaded
+    return max(0, int(loaded)), loaded
 
 
 def main() -> int:
@@ -119,8 +121,9 @@ def main() -> int:
         print(json.dumps({"requested": a.nodes, "loaded": loaded, "method": "message"}))
         return 0
     points = [(n, measure_kb(a.index_dir, n, a.threads)) for n in (a.nodes // 8, a.nodes // 4, a.nodes // 2, a.nodes)]
-    loaded = loaded_from_deltas(a.nodes, points)
-    print(json.dumps({"requested": a.nodes, "loaded": loaded, "method": "memory", "points_kb": points}))
+    loaded, estimate = loaded_from_deltas(a.nodes, points)
+    print(json.dumps({"requested": a.nodes, "loaded": loaded, "estimated_loaded": round(estimate), "method": "memory",
+                      "points_kb": points}))
     return 0
 
 

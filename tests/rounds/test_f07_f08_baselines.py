@@ -62,8 +62,18 @@ def test_phase7_dry_run_covers_every_arm(dry):
     cmd = load("p03-aker").post("spacev", "spacev-aker-0.6", 0.01, 8)[1][1]
     assert "AKER_MAX_REQUESTS=30000" in cmd and "--rounds 2" in cmd and "_dry" in cmd
     qv = [s[0] for s in load("p04-qvcache").post("medrag", "medrag-ip-100k", 0.001, 8)]
-    for kind in ("build_qvcache", "cell", "tune", "refine", "final", "tuned", "timed", "final_T0.8", "timed_T0.8", "k5_final", "untuned"):
+    for kind in ("build_qvcache", "cell", "tune", "refine", "final", "tuned", "timed", "refine_T0.8", "final_T0.8", "timed_T0.8_g2", "k5_final", "untuned"):
         assert any(n.endswith(kind) for n in qv), kind
+
+
+def test_qvcache_t_sweep_refines_at_the_floor_before_its_final(dry):
+    steps = {s[0]: s for s in load("p04-qvcache").post("medrag", "medrag-ip-100k", 0.001, 8)}
+    names = list(steps)
+    refine = next(n for n in names if n.endswith("refine_T0.8"))
+    final = next(n for n in names if n.endswith("final_T0.8"))
+    assert names.index(refine) < names.index(final)
+    assert f"--target {0.8 - bs.QV_TOL:g}" in steps[refine][1]
+    assert f"--target 0.8 --tol {bs.QV_TOL:g}" in steps[final][1]
 
 
 def test_dry_results_do_not_mix_with_real_ones(monkeypatch):
@@ -171,6 +181,7 @@ def test_timed_aker_command_parses(monkeypatch, tmp_path):
         assert args.method == "aker" and args.aker_real and args.k == 100 and args.timing_compose.endswith("-k100/backend_s50_lat.npy")
         assert args.backend_file.endswith("spacev-aker-0.99-k100/diskann.npz") and args.aker_real_delta == 0
         assert (args.aker_real_prox == 0.05) == (mode == "prox")
+        assert args.timing_every == 1 and args.timing_compose_every == 50
 
 
 def test_byte_models_size_baselines_from_the_same_budget():

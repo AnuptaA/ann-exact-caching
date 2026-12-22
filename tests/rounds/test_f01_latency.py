@@ -260,7 +260,8 @@ def _fake_counts(monkeypatch, driver, cap_by_sample):
     monkeypatch.setattr(driver, "SAMPLE", 5000)
     monkeypatch.setattr(driver, "node_count", lambda cell, b, phi: 100 if b is None else int(1000 * b * 100 * (1 - (phi or 0.0)) + 100))
     monkeypatch.setattr(driver, "link_dir", lambda cell, sample: sample)
-    monkeypatch.setattr(driver, "probe", lambda index, n: min(n, cap_by_sample[index]))
+    monkeypatch.setattr(driver, "probe", lambda index, n: {"requested": n, "loaded": min(n, cap_by_sample[index]),
+                                                          "estimated_loaded": float(min(n, cap_by_sample[index]))})
 
 
 def test_node_check_raises_the_sample_until_every_count_loads(monkeypatch, tmp_path):
@@ -270,6 +271,8 @@ def test_node_check_raises_the_sample_until_every_count_loads(monkeypatch, tmp_p
     rec = json.loads((tmp_path / "nc" / "nodes_check.json").read_text())
     assert rec["sample"] == 20000 and all(c["loaded"] == c["requested"] for c in rec["checks"])
     assert [c["requested"] for c in rec["checks"]] == sorted(c["requested"] for c in rec["checks"])
+    assert rec["measurement"]["estimated_loaded"] == rec["measurement"]["requested"]
+    assert [c["measured"] for c in rec["checks"]].count(True) == 1
     path = tmp_path / "nc" / "nodes_check.json"
     assert driver.verified(path, 1100)[1:] == (20000, 1100)
 
@@ -382,13 +385,17 @@ def test_f01b_manifest_is_derived_from_f07_outputs(f01, monkeypatch, tmp_path):
         f.write_text("{}")
     d = bs.qv_cell_dir(cell, budget)
     (d / "runs").mkdir(parents=True)
-    (d / "final.json").write_text(json.dumps({"setting": "s1"}))
+    (d / "final.json").write_text(json.dumps({"setting": "s1", "meets_target_fresh": True}))
     (d / "runs" / "timed_s1.json").write_text("{}")
     got = b.derive_table(dataset)[f"{cell}@{budget:g}"]
     assert set(got) == set(b.ARMS)
     assert got["qvcache"].endswith("timed_s1.json")
     (d / "runs" / "timed_s1.json").unlink()
     assert "qvcache" not in b.derive_table(dataset)[f"{cell}@{budget:g}"]
+    (d / "runs" / "timed_s1.json").write_text("{}")
+    (d / "final.json").write_text(json.dumps({"setting": "s1", "meets_target_fresh": False}))
+    assert "qvcache" not in b.derive_table(dataset)[f"{cell}@{budget:g}"]
+    assert b.qvcache_unmet(cell, budget)
 
 
 def test_round_stops_after_a_failed_step(monkeypatch, tmp_path):

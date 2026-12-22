@@ -20,6 +20,8 @@ DIR = "third_party_patches/qvcache-det"
 BUILD_MARKER = f"{common.RES}/qvcache_det/ok"
 SETTINGS = f"{common.PY} scripts/rounds/baseline_settings.py"
 SIM = f"{common.PY} simulations/approximate_hits"
+# marker suffix of the T-sweep steps, which now refine at T - tol like Aker: finals made without it are not reused
+SWEEP_GEN = "_g2"
 
 
 def cells(dataset):
@@ -93,11 +95,16 @@ def post(dataset, cell, budget, threads):
                           [str(bs.tuned_path("qvcache", cell, budget, T, k))]))
         else:
             env = bs.qv_env(k, bs.QV_TUNE_CPUSET)
-            steps.append((f"{key}_final_T{T:g}", f"{env} {SIM}/qv_det_final.py {c} --workers {workers(dataset)}{final_args(T)}",
-                          str(d / final_name(T)), [str(d / final_name(T))]))
-            steps.append((f"{key}_tuned_T{T:g}", f"{SETTINGS} tuned-qv {cell} {budget:g} {T:g} {k}",
-                          str(bs.tuned_path("qvcache", cell, budget, T, k)), [str(bs.tuned_path("qvcache", cell, budget, T, k))]))
-        tail = "" if T == bs.T0 else f"_T{T:g}"
+            refined = d / "runs" / f"REFINED_T{T:g}{SWEEP_GEN}"
+            finished = d / f"FINAL_T{T:g}{SWEEP_GEN}"
+            tuned = bs.tuned_path("qvcache", cell, budget, T, k)
+            steps.append((f"{key}_refine_T{T:g}", f"{env} {SIM}/qv_det_refine.py {c} --workers {workers(dataset)} "
+                          f"--target {T - bs.QV_TOL:g} && touch {refined}", str(refined), []))
+            steps.append((f"{key}_final_T{T:g}", f"{env} {SIM}/qv_det_final.py {c} --workers {workers(dataset)}{final_args(T)} "
+                          f"&& touch {finished}", str(finished), [str(d / final_name(T))]))
+            steps.append((f"{key}_tuned_T{T:g}", f"{SETTINGS} tuned-qv {cell} {budget:g} {T:g} {k} && touch {d}/TUNED_T{T:g}{SWEEP_GEN}",
+                          f"{d}/TUNED_T{T:g}{SWEEP_GEN}", [str(tuned)]))
+        tail = "" if T == bs.T0 else f"_T{T:g}{SWEEP_GEN}"
         env = bs.qv_env(k, bs.QV_TIMED_CPUSET)
         steps.append((f"{key}_timed{tail}", f"{env} {SIM}/qv_det_final.py {c} --workers 1 --timed{final_args(T)}",
                       f"{d}/TIMED{tail}", []))

@@ -463,7 +463,7 @@ def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False, 
     if stream != "trace" and (common.REPO / shifted).exists():
         lat = shifted
     sets += ["method=aker", "aker_real=True", "aker_real_delta=0", "mini_cache_share=0", "debt_budget=none", f"k={k}",
-             f"timing_compose={lat}", f"stream={stream}"]
+             f"timing_compose={lat}", "timing_every=1", "timing_compose_every=50", f"stream={stream}"]
     if k == 100:           # DiskANN at its k = 100 search list: answers and latency
         sets += [f"backend_file={backend_file(cell, 100)}",
                  f"timing_compose={common.RES}/timing_v6/{cell}-k100/backend_s50_lat.npy"]
@@ -497,9 +497,8 @@ def write_bytes_check(cell, budget, k, mode, out):
     status = run.get("aker_final_status")
     n_db, d, coord = cell_geometry(cell)
     if status is None:
-        check = dict(error="no final status in aker.json")
-    else:
-        check = aker_bytes_check(status, d, coord, k, budget * n_db * d * coord, aker=mode == "aker")
+        raise SystemExit(f"{out / 'aker.json'} has no aker_final_status: the byte check cannot run")
+    check = aker_bytes_check(status, d, coord, k, budget * n_db * d * coord, aker=mode == "aker", tol=0.0)
     (out / "bytes_check.json").write_text(json.dumps(dict(cell=cell, budget=budget, k=k, mode=mode, **check), indent=1))
     if not check.get("within", False):
         print(f"WARNING bytes check {cell} b{budget:g} k{k} {mode}: {check}", flush=True)

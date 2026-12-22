@@ -61,6 +61,7 @@ def test_timed_run_and_report_steps(monkeypatch, tmp_path):
     lat.write_bytes(b"")
     timed, report = run.post("triviaqa", cell, budget, 8)
     a = parse(timed[1])
+    assert a.timing_every == 1 and a.timing_compose_every == 50 and a.log_served
     assert a.timing_compose.endswith("triviaqa-ip-0.6-lance/backend_s50_lat.npy") and a.seed == 0 and a.core_shell_code == "pq"
     assert "lance_report.py --cell triviaqa-ip-0.6" in report[1] and report[2].endswith("triviaqa-ip-0.6_b0.1_report/report.json") and "--tag _b0.1" in report[1]
     files = run.expected("triviaqa", cell, budget)
