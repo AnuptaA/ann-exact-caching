@@ -6,7 +6,7 @@ PY="${RECAL_PY:-.venv-core/bin/python}"
 export RECAL_DRY=1 RECAL_RUNS=/data/runs/dry22 RECAL_LOGS=/data/logs/dry22 RECAL_S3=s3://${RECAL_BUCKET:?set RECAL_BUCKET}/runs/dry22
 OUT=/data/runs/dry22/p16a-dry-fixes/$DS
 mkdir -p "$OUT"
-ROUNDS="p01e-latency p03-aker p16c-aker-timed p04-qvcache p06b-replay p12-drift p13-lance p17a-scale-ours p18-scale-aker p19-scale-qvcache"
+ROUNDS="p01e-latency p03-aker p16c-aker-timed p04-qvcache p06b-replay p12-drift p13-lance p17a-scale-ours p18-scale-aker"
 : > "$OUT/phases.tsv"
 bad=0
 for r in $ROUNDS; do

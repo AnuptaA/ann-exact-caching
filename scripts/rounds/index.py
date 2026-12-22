@@ -22,7 +22,7 @@ PHASES = {
     "p01": "latency", "p02": "headline", "p03": "baselines", "p04": "baselines", "p05": "baselines", "p06": "latency",
     "p07": "k and threshold sweeps", "p08": "k and threshold sweeps", "p09": "k and threshold sweeps", "p10": "ablations",
     "p11": "drift and updates", "p12": "drift and updates", "p13": "lance", "p16": "scaling", "p17": "scaling",
-    "p18": "scaling", "p19": "scaling", "p20": "ablations", "p21": "drift and updates",
+    "p18": "scaling", "p20": "ablations", "p21": "drift and updates",
 }
 
 
