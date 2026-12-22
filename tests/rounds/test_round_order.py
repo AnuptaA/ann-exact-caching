@@ -15,6 +15,7 @@ NEEDS = {
     "p16b-qvcache-rerun": ["p04-qvcache"],
     "p16d-qvcache-rerun": ["p04-qvcache"],
     "p17a-scale-ours": ["p16-scale-prep", "p17-scale-prep10m"],
+    "p17b-scale-ours-rerun": ["p16-scale-prep", "p17-scale-prep10m", "p17a-scale-ours"],
     "p18b-scale-aker": ["p03-aker", "p16-scale-prep", "p17-scale-prep10m"],
     "p20-sensitivity": ["p02-headline"],
     "p21-drift-extra": ["p12-drift", "p03-aker", "p04-qvcache"],
@@ -22,7 +23,7 @@ NEEDS = {
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 28
+    assert len(FINAL) == 29
 
 
 def test_dependencies_sort_first():
