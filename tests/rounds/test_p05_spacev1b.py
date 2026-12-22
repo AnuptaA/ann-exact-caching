@@ -23,7 +23,7 @@ def test_fetch_script_parses():
 
 def test_markers_match_p16():
     jobs = load("jobs")
-    steps = {name: marker for name, _, marker, _ in jobs.post("spacev", "spacev1b", 0.0)}
+    steps = {name: marker for name, _, marker, _ in jobs.post("spacev", "spacev1b", 0.0, 4)}
     assert steps["fetch_pieces"] == "datasets/aker/spacev1b/base/vectors_3.bin"
     assert steps["base_100m"] == "datasets/aker/spacev1b/spacev-100m-f32.npy"
 
