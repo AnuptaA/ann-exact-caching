@@ -11,6 +11,7 @@ NEEDS = {
     "p09-vark": ["p02-headline", "p08-k100prep"],
     "p10-ablations": ["p02-headline"],
     "p12-drift": ["p03-aker", "p04-qvcache"],
+    "p16b-qvcache-rerun": ["p04-qvcache"],
     "p17-scale-ours": ["p16-scale-prep"],
     "p18-scale-aker": ["p03-aker", "p16-scale-prep"],
     "p19-scale-qvcache": ["p04-qvcache", "p16-scale-prep"],
@@ -20,7 +21,7 @@ NEEDS = {
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 21
+    assert len(FINAL) == 22
 
 
 def test_dependencies_sort_first():

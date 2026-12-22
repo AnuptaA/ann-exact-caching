@@ -304,3 +304,12 @@ def test_p03b_redoes_only_k100(monkeypatch):
     assert names == ["build_aker", "spacev-aker-0.99_b0.01_tune_k100", "spacev-aker-0.99_b0.01_select_k100",
                      "spacev-aker-0.99_b0.01_aker_timed_k100", "spacev-aker-0.99_b0.01_prox_timed_k100"]
     assert all(e.endswith("_k100.json") or "_k100/" in e for e in mod.expected("spacev", "spacev-aker-0.99", 0.01))
+
+
+def test_p16b_reruns_only_the_spacev_099_cell():
+    mod = load("p16b-qvcache-rerun")
+    assert mod.cells("spacev") == [("spacev-aker-0.99", 0.01)]
+    assert mod.cells("triviaqa") == [] and mod.cells("laion") == [] and mod.cells("medrag") == []
+    names = [s[0] for s in mod.post("spacev", "spacev-aker-0.99", 0.01, 4)]
+    assert "spacev-aker-0.99_b0.01_final" in names and "spacev-aker-0.99_b0.01_k100_final" in names
+    assert mod.RUN == "p04-qvcache"

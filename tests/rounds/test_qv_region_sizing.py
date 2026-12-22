@@ -38,8 +38,10 @@ def _setup(tmp_path, monkeypatch, end_regions):
         cap = int(extra[extra.index("--capacity") + 1])
         charged = int(extra[extra.index("--regions-charged") + 1])
         n_end = end_regions(len(calls))
+        capped = {"max_regions": int(extra[extra.index("--max-regions") + 1])} if "--max-regions" in extra else {}
         (runs / f"{name}.json").write_text(json.dumps(dict(
-            args=dict(args, capacity=cap, regions_charged=charged), retention=0.95, hit_rate=0.4, pca_regions={"end": n_end})))
+            args=dict(args, capacity=cap, regions_charged=charged, **capped), retention=0.95, hit_rate=0.4,
+            pca_regions={"end": n_end})))
 
     monkeypatch.setattr(fin, "RES", tmp_path)
     monkeypatch.setattr(fin, "_run", fake_run)
@@ -78,3 +80,16 @@ def test_infeasible_candidates_are_skipped_and_recorded(tmp_path, monkeypatch):
     plan, infeasible = fin.feasible_candidates("w", "0.001", [uncapped, capped], "_q", 3)
     assert [t for t, _ in plan] == ["b"]
     assert [x["setting"] for x in infeasible] == ["a"] and infeasible[0]["max_regions"] == 0
+
+
+def test_capped_candidates_are_confirmed_when_every_uncapped_one_outgrows_the_budget(tmp_path, monkeypatch):
+    cell_dir, calls = _setup(tmp_path, monkeypatch, lambda i: 80000 if i == 1 else 3000)
+    (cell_dir / "cell.json").write_text(json.dumps(dict(budget_bytes=14_000_000, native_coord_bytes=COORD, dim=D, budget=1000)))
+    capped = dict(D=0.0, mini=2, p=0.9, pca_dim=16, buckets=8, max_regions=5000)
+    (cell_dir / "runs" / "cap_q40000.json").write_text(json.dumps(
+        dict(args=capped, retention=0.92, hit_rate=0.3, pca_regions={"end": 5000})))
+    fin.main()
+    out = json.loads((cell_dir / "final.json").read_text())
+    assert out["setting"] == "cap" and out["max_regions"] == 5000
+    assert out["regions_within_charge"] is True and out["regions_charged"] == 5000
+    assert [name for name, _ in calls] == ["full_D0_m2_p0.5_r16x8", "full_cap"]
