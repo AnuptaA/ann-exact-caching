@@ -32,7 +32,7 @@ def post(dataset, cell, budget, threads):
     z, n = bs.scale_split(cell)
     src = f"spacev-aker-{z}"
     marker = f"{common.RES}/online/{cell}/PREP_DONE"
-    if n <= BIG:
+    if n <= BIG or n == bs.BASE_N:
         return [(f"{cell}_prep", f"OMP_NUM_THREADS={threads} {SIM}/scale_prep.py {src} {n}", marker, [])]
     check = f"{common.RES}/online/{src}/SCALE_CHECK_OK"
     return [

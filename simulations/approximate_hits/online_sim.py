@@ -809,6 +809,9 @@ class Sim:
         self.lam = select_weighted(s, y, w, threshold_grid(s), self.cal_target(), self.a.delta,
                                    start=getattr(self, "lam_start", None), min_neff=getattr(self.a, "min_neff", 0.0)) \
             if len(s) >= 2 else None
+        if getattr(self.a, "uncalibrated", False) and len(s) >= 2:
+            # ablation: serve when the predicted recall is at least T (the logistic model's score is the logit)
+            self.lam = float(np.log(self.T / (1 - self.T))) if getattr(self.a, "model", "logistic") == "logistic" else float(self.T)
         self.neff = neff_at(s, w, self.lam) if self.lam is not None else None
         if getattr(self.a, "debt_auto", False) and getattr(self, "debt_B", None) is None and self.lam is not None \
                 and getattr(self.a, "debt_budget", 0.0) > 0:
@@ -2601,6 +2604,8 @@ class Sim:
                     sc, Xs, ns = cache.scores(qs, self.model)
                     sv = (sc >= self.lam if self.lam is not None and cache.n_cached() >= self.k
                           else np.zeros(len(qs), bool))
+                    if getattr(a, "oracle_serve", False):           # ablation: serve a query when its true recall is at least T
+                        sv = (self.y(qs, ns) >= self.T) & (cache.n_cached() >= self.k)
                     if s < getattr(self, "hold_until", 0):          # alarm, zero-risk mode: serve nothing until calibrated
                         sv = np.zeros(len(qs), bool)
                     if self.mini is not None:
@@ -3111,6 +3116,10 @@ def make_parser():
                          "inserted vector to every entry center, brute force; cost['updates'] probe_*). Timing only, no effect on results")
     ap.add_argument("--freeze-lambda-at", type=int, default=0,
                     help="reference runs: stop recalibrating lambda after this request (0 = never, -1 = after the warm-up)")
+    ap.add_argument("--uncalibrated", action=argparse.BooleanOptionalAction, default=False,
+                    help="ablation, no calibration: lambda is the score of predicted recall T (serve when the predicted recall is at least T)")
+    ap.add_argument("--oracle-serve", action=argparse.BooleanOptionalAction, default=False,
+                    help="ablation: serve a query exactly when the answer the cache would give has true recall at least T")
     ap.add_argument("--audit-target", type=int, default=30,
                     help="raise the audit rate to aim at this many audits per batch "
                          "(0 = fixed rate)")

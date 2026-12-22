@@ -25,6 +25,8 @@ import boto3
 
 BUCKET = os.environ.get("RECAL_BUCKET") or sys.exit("set RECAL_BUCKET to the results bucket name")
 DATASETS = ("spacev", "triviaqa", "laion", "medrag")
+INSTANCES = DATASETS + ("triviaqa2",)
+TRIVIAQA2_ENV = "export RECAL_S3_LABEL=triviaqa2 RECAL_OWN_LATENCY=1\n"
 HERE = Path(__file__).parent
 REPO = HERE.parent.parent
 
@@ -88,12 +90,25 @@ def check_order(s3, round_name, datasets):
             sys.exit(f"{round_name} sorts before {latest}, already published for {d}: the waiter would skip it; rename the round")
 
 
-def ready(s3, need_layout, names=DATASETS):
+def ready(s3, need_layout, names=INSTANCES):
     keys = ["READY"] + (["layout"] if need_layout else [])
     return {d: all(exists(s3, f"ops/status/recal-{d}.{k}") for k in keys) for d in names}
 
 
-def publish_ready(s3, round_name, datasets, pin):
+def instance_script(src, instance, steps=None):
+    """The round's script of the instance. triviaqa2 runs the triviaqa script with its own result folder in S3 and its own latency
+    measurements; steps (untimed or timed) limits the post steps it runs."""
+    own = src / f"{instance}.sh"
+    if own.exists():
+        return own.read_text()
+    if instance != "triviaqa2":
+        raise SystemExit(f"{own} is missing")
+    env = TRIVIAQA2_ENV + (f"export RECAL_STEPS={steps}\n" if steps else "")
+    first, _, rest = (src / "triviaqa.sh").read_text().partition("\n")
+    return f"{first}\n{env}{rest}"
+
+
+def publish_ready(s3, round_name, datasets, pin, steps=None):
     prefix = f"ops/rounds/{round_name}/"
     src = HERE / round_name
     check_order(s3, round_name, datasets)
@@ -105,7 +120,7 @@ def publish_ready(s3, round_name, datasets, pin):
             continue
         if not exists(s3, prefix + "BRANCH"):
             s3.upload_file(str(src / "BRANCH"), BUCKET, prefix + "BRANCH")
-        s3.put_object(Bucket=BUCKET, Key=key, Body=pinned_script((src / f"{d}.sh").read_text(), pin).encode())
+        s3.put_object(Bucket=BUCKET, Key=key, Body=pinned_script(instance_script(src, d, steps), pin).encode())
         published.append(d)
     return published
 
@@ -116,7 +131,7 @@ def per_dataset(args):
     pin = resolve_pin(args.pin)
     print(f"pinned to {pin}", flush=True)
     while True:
-        for d in publish_ready(s3, args.round, todo, pin):
+        for d in publish_ready(s3, args.round, todo, pin, args.steps):
             print(f"{time.strftime('%H:%M:%S')} published {args.round}/{d}.sh", flush=True)
         todo = [d for d in todo if not exists(s3, f"ops/rounds/{args.round}/{d}.sh")]
         if not todo or not args.watch:
@@ -134,14 +149,15 @@ def main():
     ap.add_argument("--pin", help="commit SHA to run the round at (default: origin/recal)")
     ap.add_argument("--per-dataset", action="store_true")
     ap.add_argument("--watch", action="store_true")
-    ap.add_argument("--datasets", nargs="+", default=list(DATASETS), choices=DATASETS)
+    ap.add_argument("--datasets", nargs="+", default=list(DATASETS), choices=INSTANCES)
+    ap.add_argument("--steps", choices=("untimed", "timed"), help="post steps triviaqa2 runs (RECAL_STEPS)")
     args = ap.parse_args()
     if args.per_dataset:
         per_dataset(args)
         return
     s3 = boto3.client("s3")
     while args.when_ready:
-        state = ready(s3, args.wait_layout)
+        state = ready(s3, args.wait_layout, DATASETS)
         print(time.strftime("%H:%M:%S"), {d: int(v) for d, v in state.items()}, flush=True)
         if all(state.values()):
             break

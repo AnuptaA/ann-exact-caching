@@ -730,3 +730,28 @@ def test_second_round_is_refused_while_the_lock_is_held(tmp_path):
         common.hold_round_lock(path)
     first.close()
     common.hold_round_lock(path).close()
+
+
+def test_second_triviaqa_instance_gets_its_own_s3_folder_and_a_merge(monkeypatch, tmp_path):
+    import publish
+    import merge_results
+
+    src = tmp_path / "p99-x"
+    src.mkdir()
+    (src / "triviaqa.sh").write_text("#!/bin/bash\nexec run.py p99-x triviaqa\n")
+    text = publish.instance_script(src, "triviaqa2", "untimed")
+    assert "RECAL_S3_LABEL=triviaqa2" in text and "RECAL_OWN_LATENCY=1" in text and "RECAL_STEPS=untimed" in text
+    assert text.startswith("#!/bin/bash\n") and text.endswith("exec run.py p99-x triviaqa\n")
+    assert "RECAL_S3_LABEL" not in publish.instance_script(src, "triviaqa")
+    monkeypatch.setattr(common, "S3", "s3://b/runs/final")
+    monkeypatch.setattr(common, "S3_LABEL", "triviaqa2")
+    assert common.s3_dir("p04-qvcache", "triviaqa") == "s3://b/runs/final/p04-qvcache/triviaqa2"
+    root = tmp_path / "p04-qvcache"
+    for label, step in (("triviaqa", "a_final"), ("triviaqa2", "b_final")):
+        (root / label / step).mkdir(parents=True)
+        (root / label / step / "f.json").write_text(label)
+    assert merge_results.merge(root, ["triviaqa", "triviaqa2"], tmp_path / "out") == 2
+    assert (tmp_path / "out" / "b_final" / "f.json").read_text() == "triviaqa2"
+    (root / "triviaqa2" / "a_final").mkdir()
+    with pytest.raises(SystemExit):
+        merge_results.merge(root, ["triviaqa", "triviaqa2"], tmp_path / "out2")

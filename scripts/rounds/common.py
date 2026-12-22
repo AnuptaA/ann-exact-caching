@@ -30,6 +30,11 @@ RUNS = Path(os.environ.get("RECAL_RUNS", "/data/runs/final"))
 LOGS = Path(os.environ.get("RECAL_LOGS", "/data/logs"))
 BUCKET = os.environ.get("RECAL_BUCKET")
 S3 = os.environ.get("RECAL_S3") or (f"s3://{BUCKET}/runs/final" if BUCKET else None)
+S3_LABEL = os.environ.get("RECAL_S3_LABEL")     # result folder name in S3 instead of the dataset (the second TriviaQA instance)
+
+
+def s3_dir(rnd, dataset):
+    return f"{S3}/{rnd}/{S3_LABEL or dataset}"
 PRESET = "final"
 # Dry run (RECAL_DRY=1): one cell per dataset, one job of each kind, short streams; the same scripts, so crashes, paths and
 # arguments are exercised without the matrix.
@@ -405,7 +410,7 @@ def run_job(rnd, dataset, name, sets, timeout):
     out.mkdir(parents=True, exist_ok=True)
     if gone:
         (out / "FAILED").write_text("missing inputs: " + ", ".join(gone) + "\n")
-        sync(out, f"{S3}/{rnd}/{dataset}/{name}")
+        sync(out, f"{s3_dir(rnd, dataset)}/{name}")
         return name, "missing: " + ", ".join(gone)
     for item in sets:
         if item.startswith("save_state="):
@@ -426,7 +431,7 @@ def run_job(rnd, dataset, name, sets, timeout):
     (out / "job.json").write_text(json.dumps(meta, indent=1))
     set_marker(out, rc)
     subprocess.run(["cp", str(log_dir / f"{dataset}_{name}.log"), str(out / "log.txt")])
-    sync(out, f"{S3}/{rnd}/{dataset}/{name}")
+    sync(out, f"{s3_dir(rnd, dataset)}/{name}")
     return name, "ok" if rc == 0 else f"failed rc {rc}"
 
 
@@ -480,7 +485,7 @@ def run_post(rnd, dataset, name, cmd, marker, keep):
                                                   "returncode": rc, "skipped": skipped}, indent=1))
     if not (skipped and (out / "DONE").exists()):
         set_marker(out, rc)
-    sync(out, f"{S3}/{rnd}/{dataset}/{name}")
+    sync(out, f"{s3_dir(rnd, dataset)}/{name}")
     return name, "skipped" if skipped else ("ok" if rc == 0 else f"failed rc {rc}")
 
 
@@ -557,5 +562,5 @@ def main(rnd, dataset):
     summary.write_text(json.dumps(dict(results), indent=1))
     state = {name: working_state_report(RUNS / rnd / dataset / name) for name, _ in results}
     (LOGS / rnd / f"{dataset}_working_state.json").write_text(json.dumps({k: v for k, v in state.items() if v}, indent=1))
-    sync(LOGS / rnd, f"{S3}/{rnd}/{dataset}/_logs")
+    sync(LOGS / rnd, f"{s3_dir(rnd, dataset)}/_logs")
     return 0 if all(s in ("ok", "skipped") for _, s in results) else 1

@@ -12,15 +12,15 @@ NEEDS = {
     "p10-ablations": ["p02-headline"],
     "p12-drift": ["p03c-aker-timed", "p04-qvcache"],
     "p16b-qvcache-rerun": ["p04-qvcache"],
-    "p17a-scale-ours": ["p16-scale-prep"],
-    "p18-scale-aker": ["p03-aker", "p16-scale-prep"],
+    "p17a-scale-ours": ["p16-scale-prep", "p17-scale-prep10m"],
+    "p18-scale-aker": ["p03-aker", "p16-scale-prep", "p17-scale-prep10m"],
     "p20-sensitivity": ["p02-headline"],
     "p21-drift-extra": ["p12-drift", "p03-aker", "p04-qvcache"],
 }
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 24
+    assert len(FINAL) == 25
 
 
 def test_dependencies_sort_first():

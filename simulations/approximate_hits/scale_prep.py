@@ -35,9 +35,16 @@ def main():
     for f in ("q.npy", "streams.npz", "clusters.npy"):
         if (src / f).exists() and not (dst / f).exists():
             os.link(src / f, dst / f)
-    db = load_base_f32(meta["trace"])[:n]
+    base = load_base_f32(meta["trace"])
+    db = base[:n]
+    if n == len(base) and (src / "top500.npy").exists():     # the whole base: its own exact top-500
+        if not (dst / "top500.npy").exists():
+            os.link(src / "top500.npy", dst / "top500.npy")
+        (dst / "meta.json").write_text(json.dumps({"kind": "trace", "trace": meta["trace"], "n_db_prefix": n, "source": src_name}))
+        (dst / "PREP_DONE").touch()
+        return
     q = np.ascontiguousarray(np.load(src / "q.npy"), dtype=np.float32)
-    logger.info(f"{src_name}: exact top-500 of {len(q)} queries over the first {n} of {len(load_base_f32(meta['trace']))} vectors")
+    logger.info(f"{src_name}: exact top-500 of {len(q)} queries over the first {n} of {len(base)} vectors")
     t0 = time.time()
     db_ = np.ascontiguousarray(db)
     top = exact_topk(q, db_, 500, chunk=256) if n <= 2_000_000 else exact_topk_blocked(q, db_, 500)

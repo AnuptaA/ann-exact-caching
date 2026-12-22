@@ -93,7 +93,8 @@ DRY_AKER = dict(prox=[0.02, 0.1], init=[0.01, 0.1], alpha_t=[0.25], rounds=2)
 AKER_PREFIX_DRY = 15000
 
 # Phase 8: SPACEV prefixes of the 10M base (the 10M point is the headline run), smallest first
-SCALE_N = (1_000_000, 3_000_000, 30_000_000, 100_000_000)
+BASE_N = 10_000_000       # the headline cell's database; its scaling point uses exact labels like the others
+SCALE_N = (1_000_000, 3_000_000, BASE_N, 30_000_000, 100_000_000)
 SCALE_Z = ("0.6", "0.99")
 SCALE_B = (0.01, 0.1)
 

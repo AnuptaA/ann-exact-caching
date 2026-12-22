@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 
 pytest.importorskip("simulations.approximate_hits.cachecore")
@@ -47,3 +48,23 @@ def test_admission_and_ball_size_ablations_run(name):
     # the 400-entry fixture has no free memory and no large balls, so these two cannot change it
     _, res = fx.run_sim("core_static", ABLATIONS[name])
     assert sum(b["served"] for b in res["log"]) > 0
+
+
+def test_no_calibration_serves_at_the_predicted_recall_threshold():
+    _, res = fx.run_sim("core_static", ["--uncalibrated"])
+    lam = {b["lambda"] for b in res["log"] if b["lambda"] is not None}
+    assert len(lam) == 1 and lam.pop() == pytest.approx(np.log(0.9 / 0.1))
+    assert fx.run("core_static", ["--uncalibrated"]) != fx.run("core_static")
+
+
+def test_oracle_serve_never_serves_below_the_target():
+    _, res = fx.run_sim("core_static", ["--oracle-serve"])
+    served = sum(b["served"] for b in res["log"])
+    assert served > 0
+    assert sum(b["served_retention_sum"] for b in res["log"]) / served >= 0.9
+
+
+def test_best_ball_only_serving_changes_the_answers_and_still_serves():
+    _, res = fx.run_sim("core_static", ["--core-serve-balls", "1"])
+    assert sum(b["served"] for b in res["log"]) > 0
+    assert fx.run("core_static", ["--core-serve-balls", "1"]) != fx.run("core_static")

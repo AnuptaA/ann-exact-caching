@@ -18,20 +18,21 @@ def test_ablation_switches(monkeypatch, tmp_path):
     assert a["noshell"].f == 1.0 and a["ballk"].max_ball_k == 10 and a["bestball"].core_serve_balls == 1
     assert a["nodebt"].debt_budget == 0 and not a["nodebt"].debt_auto and a["nocal"].freeze_lambda_at == -1
     assert (a["sq4"].core_shell_code, a["sq4"].bits, a["sq4"].f) == ("sq", 4, 0.85)
+    assert a["nocalib"].uncalibrated and a["oracle"].oracle_serve
     assert a["exact"].backend_file is None and all(a[k].backend_file for k in ("noshell", "ballk", "sq4"))
-    assert len(a) == 7 and not {"mini", "noadmit", "k20", "sq8", "sq16"} & set(a)
+    assert len(a) == 9 and not {"mini", "noadmit", "k20", "sq8", "sq16"} & set(a)
 
 
 def test_ablations_run_one_seed_and_no_constants(monkeypatch, tmp_path):
     lib.tuned_repo(tmp_path, monkeypatch)
     run = lib.load_jobs("p10-ablations")
-    assert len(run.jobs("medrag", "medrag-ip-100k", 0.001, 8)) == 7
+    assert len(run.jobs("medrag", "medrag-ip-100k", 0.001, 8)) == 9
     total = sum(len(run.jobs(d, c, b, 8)) for d in common.CELLS for c, b in run.cells(d))
-    assert total == 6 * 7
+    assert total == 6 * 9
 
 
 def test_dry_runs_every_arm_once(monkeypatch, tmp_path):
     lib.tuned_repo(tmp_path, monkeypatch)
     run = lib.load_jobs("p10-ablations")
     cells, jobs = common.dry_trim(run.cells("spacev"), lambda c, b: run.jobs("spacev", c, b, 8))
-    assert cells == [("spacev-aker-0.6", 0.01)] and len(jobs) == 7
+    assert cells == [("spacev-aker-0.6", 0.01)] and len(jobs) == 9

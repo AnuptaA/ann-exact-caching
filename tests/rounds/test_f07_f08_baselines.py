@@ -143,7 +143,7 @@ def test_qv_grid_caps():
 
 
 def test_scale_rounds(dry):
-    assert bs.scale_cells()[0] == ("spacev-aker-0.6-n1000000", 0.01) and len(bs.scale_cells()) == 16
+    assert bs.scale_cells()[0] == ("spacev-aker-0.6-n1000000", 0.01) and len(bs.scale_cells()) == 20
     assert bs.scale_split("spacev-aker-0.99-n30000000") == ("0.99", 30000000)
     prep = load("p16-scale-prep")
     assert [s[0] for s in prep.post("spacev", "spacev-aker-0.6-n30000000", 0.01, 8)] == [
@@ -157,7 +157,7 @@ def test_scale_rounds(dry):
         steps = load(rnd).post("spacev", "spacev-aker-0.6-n1000000", 0.01, 8)
         assert any(s[0].endswith("select") or s[0].endswith("tuned") for s in steps)
     assert [mod.cells("scale") for mod in (prep, ours)] == [[], []]
-    assert len(prep.cells("spacev")) == 16
+    assert len(prep.cells("spacev")) == 20
     assert all(not (REPO / "scripts/rounds" / r / "scale.sh").exists() and (REPO / "scripts/rounds" / r / "spacev.sh").exists()
                for r in ("p16-scale-prep", "p17a-scale-ours", "p18-scale-aker"))
     assert all("f07" < r for r in ("p16-scale-prep", "p17a-scale-ours", "p18-scale-aker"))
@@ -349,10 +349,15 @@ def test_p16b_reruns_only_the_spacev_099_cell():
     assert mod.RUN == "p04-qvcache"
 
 
-def test_scaling_ours_includes_the_10m_cell_on_exact_labels():
+def test_scaling_includes_the_10m_point_on_exact_labels_through_a_prefix_prep():
+    cell = "spacev-aker-0.99-n10000000"
+    assert (cell, 0.1) in bs.scale_cells() and bs.labels_of(cell) == "exact"
     ours = load("p17a-scale-ours")
-    cells = ours.cells("spacev")
-    assert len(cells) == 20 and ("spacev-aker-0.99", 0.1) in cells
-    (name, sets), = ours.jobs("spacev", "spacev-aker-0.99", 0.1, 8)
+    (name, sets), = ours.jobs("spacev", cell, 0.1, 8)
     cmd = common.run_command(sets)
-    assert "--backend-file" not in cmd and "--core-shell-code sq" in cmd
+    assert "--backend-file" not in cmd and "--core-shell-code sq" in cmd and f"online/{cell}" in cmd
+    prep = load("p17-scale-prep10m")
+    assert prep.cells("spacev") == [c for c in bs.scale_cells() if c[0].endswith("n10000000")] and len(prep.cells("spacev")) == 4
+    assert prep.cells("laion") == []
+    assert "scale_prep.py spacev-aker-0.99 10000000" in prep.post("spacev", cell, 0.1, 8)[0][1]
+    assert [s[0] for s in load("p16-scale-prep").post("spacev", cell, 0.1, 8)] == [f"{cell}_prep"]
