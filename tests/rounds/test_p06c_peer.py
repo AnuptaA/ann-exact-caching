@@ -1,0 +1,100 @@
+import json
+import sys
+
+import pytest
+
+from roundlib import REPO  # isort: skip
+
+sys.path.insert(0, str(REPO / "scripts" / "rounds"))
+
+import baseline_settings as bs
+import common
+import peer
+
+CELLS = [("c-a", 0.01), ("c-a", 0.1), ("c-b", 0.01)]
+
+
+def test_wanted_cells(monkeypatch):
+    monkeypatch.delenv("RECAL_CELLS", raising=False)
+    assert common.wanted_cells(CELLS) == CELLS
+    monkeypatch.setenv("RECAL_CELLS", "c-a:0.1,c-b:0.01")
+    assert common.wanted_cells(CELLS) == [("c-a", 0.1), ("c-b", 0.01)]
+    monkeypatch.setenv("RECAL_CELLS", "c-z:0.1")
+    with pytest.raises(SystemExit):
+        common.wanted_cells(CELLS)
+
+
+def test_fetch_writes_final_tuned_and_run_stub(monkeypatch, tmp_path):
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    monkeypatch.setattr(common, "RES", "res")
+    monkeypatch.setattr(common, "S3", "s3://b/runs/final")
+    monkeypatch.setattr(peer, "LABELS", ["one", "two"])
+    final = {"setting": "s1", "meets_target_fresh": True}
+    tuned = {"setting": "s1", "args": {"D": 3, "mini": 4}}
+    tuned_name = bs.tuned_path("qvcache", "c-a", 0.1).name
+    store = {
+        f"s3://b/runs/final/p04-qvcache/two/c-a_b0.1_final/final.json": final,
+        f"s3://b/runs/final/p04-qvcache/two/c-a_b0.1_tuned/{tuned_name}": tuned,
+    }
+    monkeypatch.setattr(peer, "read_s3", store.get)
+    assert peer.fetch_qv("c-a", 0.1, 0) == 0
+    d = tmp_path / bs.qv_cell_dir("c-a", 0.1)
+    assert json.loads((d / "final.json").read_text()) == final
+    assert json.loads((d / "runs" / "full_s1.json").read_text()) == {"args": tuned["args"]}
+    assert json.loads((tmp_path / bs.tuned_path("qvcache", "c-a", 0.1)).read_text()) == tuned
+
+
+def test_fetch_ignores_mismatched_setting(monkeypatch):
+    monkeypatch.setattr(common, "S3", "s3://b/runs/final")
+    monkeypatch.setattr(peer, "LABELS", ["one"])
+    name = bs.tuned_path("qvcache", "c-a", 0.1).name
+    store = {
+        "s3://b/runs/final/p04-qvcache/one/c-a_b0.1_final/final.json": {"setting": "s1"},
+        f"s3://b/runs/final/p04-qvcache/one/c-a_b0.1_tuned/{name}": {"setting": "s2", "args": {}},
+    }
+    monkeypatch.setattr(peer, "read_s3", store.get)
+    assert peer.find_peer("c-a", 0.1) is None
+    assert peer.fetch_qv("c-a", 0.1, 0) == 1
+
+
+def test_skip_markers_cover_untimed_steps(monkeypatch, tmp_path):
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    monkeypatch.setattr(common, "RES", "res")
+    cell, budget = "triviaqa-ip-0.6", 0.1
+    assert peer.skip_markers([(cell, budget)]) == 0
+    d = tmp_path / bs.qv_cell_dir(cell, budget)
+    for name in ("final.json", "runs/TUNED", "runs/REFINED"):
+        assert (d / name).exists()
+    assert (tmp_path / bs.tuned_path("qvcache", cell, budget)).exists()
+    assert len(list(d.glob("CELL_*"))) == 1
+    assert peer.skip_markers([(cell, budget)]) == 1
+
+
+def test_find_peer_ignores_skip_marker_final(monkeypatch):
+    monkeypatch.setattr(common, "S3", "s3://b/runs/final")
+    monkeypatch.setattr(peer, "LABELS", ["one", "two"])
+    name = bs.tuned_path("qvcache", "c-a", 0.1).name
+    store = {
+        "s3://b/runs/final/p04-qvcache/one/c-a_b0.1_final/final.json": {},
+        f"s3://b/runs/final/p04-qvcache/one/c-a_b0.1_tuned/{name}": {},
+        "s3://b/runs/final/p04-qvcache/two/c-a_b0.1_final/final.json": {"setting": "s1"},
+        f"s3://b/runs/final/p04-qvcache/two/c-a_b0.1_tuned/{name}": {"setting": "s1", "args": {}},
+    }
+    monkeypatch.setattr(peer, "read_s3", lambda uri: store.get(uri) or None)
+    assert peer.find_peer("c-a", 0.1)[0]["setting"] == "s1"
+
+
+def test_merge_tuned_settings_keeps_other_cells(tmp_path):
+    path = tmp_path / "tuned_settings.json"
+    path.write_text(json.dumps({"med|0.001": {"aker": {"a": 1}}, "tq|0.01": {"aker": {"a": 2}}}))
+    peer.merge_tuned_settings({"tq|0.01": {"qvcache": {"b": 3}}, "tq|0.1": {"aker": {"a": 4}}}, path)
+    data = json.loads(path.read_text())
+    assert data["med|0.001"] == {"aker": {"a": 1}}
+    assert data["tq|0.01"] == {"aker": {"a": 2}, "qvcache": {"b": 3}}
+    assert data["tq|0.1"] == {"aker": {"a": 4}}
+
+
+def test_input_syncs_skip_large_diskann_index():
+    syncs = {src: extra for src, _, extra in peer.input_syncs()}
+    assert "ann_pq_*" in syncs["diskann/index_study/aker_tqa/index"]
+    assert "diskann/index_study/aker_tqa" not in syncs

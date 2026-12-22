@@ -455,6 +455,18 @@ def wanted_step(name):
     return not kind or is_timed_step(name) == (kind == "timed")
 
 
+def wanted_cells(cells):
+    """RECAL_CELLS=cell:budget,cell:budget keeps only those cells; unset keeps all."""
+    spec = os.environ.get("RECAL_CELLS")
+    if not spec:
+        return cells
+    keep = {(c, float(b)) for c, b in (item.rsplit(":", 1) for item in spec.split(","))}
+    chosen = [(c, b) for c, b in cells if (c, float(b)) in keep]
+    if len(chosen) != len(keep):
+        raise SystemExit(f"RECAL_CELLS names a cell this round does not have: {spec}")
+    return chosen
+
+
 def run_post(rnd, dataset, name, cmd, marker, keep):
     """A command run after the jobs (one at a time): not run when its marker file exists; files in keep are copied to the run folder.
     An existing job record and log are never overwritten: a skipped step adds an entry to job.skipped.json, a rerun archives them."""
@@ -528,7 +540,7 @@ def main(rnd, dataset):
     spec.loader.exec_module(mod)
     workers = int(os.environ.get("RECAL_PAR", PARALLEL[dataset]))
     threads = max(1, (os.cpu_count() or 32) // workers)
-    cells = mod.cells(dataset) if hasattr(mod, "cells") else [CELLS[dataset]]
+    cells = wanted_cells(mod.cells(dataset) if hasattr(mod, "cells") else [CELLS[dataset]])
     lock = None if DRY else hold_round_lock()
     ensure_packages()
     ensure_core()
