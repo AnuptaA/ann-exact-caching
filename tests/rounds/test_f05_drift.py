@@ -153,6 +153,6 @@ def test_step_filter_and_timed_aker_run(monkeypatch):
     monkeypatch.setenv("RECAL_STEPS", "both")
     with pytest.raises(SystemExit):
         common.wanted_step("x")
-    assert common.aker_timed_run("medrag") == "p23-aker-timed"
+    assert common.aker_timed_run("medrag") == "p24-aker-timed"
     assert common.aker_timed_run("triviaqa") == "p03c-aker-timed"
     assert common.aker_timed_run("spacev") == "p16c-aker-timed"

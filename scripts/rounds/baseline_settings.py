@@ -470,7 +470,7 @@ def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False, 
     if data.get("stamp") != baseline_stamp.digest(aker_stamp(cell, budget, k)):
         raise SystemExit(f"{tuned_path('aker', cell, budget, T, k)} is not stamped for this grid and budget: rerun its tuning")
     tuned = data[mode]
-    sets = ["preset=final"] + common.base_sets(cell, budget, out, None, 1, seed=0)
+    sets = ["preset=final"] + common.base_sets(cell, budget, out, None, 1, seed=0, design_ef1=True)
     lat = f"{common.RES}/timing_v6/{cell}/backend_s50_lat.npy"
     shifted = f"{common.RES}/timing_v6/{cell}/backend_s50_{stream}_lat.npy"
     if stream != "trace" and (common.REPO / shifted).exists():

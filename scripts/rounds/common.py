@@ -437,7 +437,7 @@ def run_job(rnd, dataset, name, sets, timeout):
 
 def aker_timed_run(dataset):
     """The round whose outputs hold the timed Aker and Proximity+ runs (the name has to sort after the dataset's latest round: TriviaQA has only reached p01e)."""
-    return {"medrag": "p23-aker-timed", "triviaqa": "p03c-aker-timed"}.get(dataset, "p16c-aker-timed")
+    return {"medrag": "p24-aker-timed", "triviaqa": "p03c-aker-timed"}.get(dataset, "p16c-aker-timed")
 
 
 TIMED_STEP = re.compile(r"(^|_)timed|_replay|own_latency|nodes_check")

@@ -361,3 +361,8 @@ def test_scaling_includes_the_10m_point_on_exact_labels_through_a_prefix_prep():
     assert prep.cells("laion") == []
     assert "scale_prep.py spacev-aker-0.99 10000000" in prep.post("spacev", cell, 0.1, 8)[0][1]
     assert [s[0] for s in load("p16-scale-prep").post("spacev", cell, 0.1, 8)] == [f"{cell}_prep"]
+
+
+def test_timed_aker_sets_need_no_tuned_ef1_at_other_budgets():
+    sets = common.base_sets("medrag-ip-100k", 0.0003, "/tmp/out", None, 1, design_ef1=True)
+    assert any(s.startswith("core_ef1=") for s in sets)

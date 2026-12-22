@@ -1,7 +1,7 @@
-"""p23-aker-timed: the timed Aker and Proximity+ steps of p03-aker (tuning and selection are not repeated), with every request timed,
+"""p24-aker-timed: the timed Aker and Proximity+ steps of p03-aker (tuning and selection are not repeated), with every request timed,
 the final Aker status recorded and the byte check exact. Outputs go under this round's name; p06b-replay and p12-drift read them
 there (common.aker_timed_run). The name has to sort after the dataset's latest round because the waiter only moves forward:
-p03c on TriviaQA, p16c on SPACEV and LAION, p23 on MedRAG (same code).
+p03c on TriviaQA, p16c on SPACEV and LAION, p24 on MedRAG (same code).
 The timed steps need p03-aker's tuned settings, so p03-aker must have run on the instance."""
 import importlib.util
 import sys
