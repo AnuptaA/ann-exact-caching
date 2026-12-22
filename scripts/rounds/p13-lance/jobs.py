@@ -91,6 +91,7 @@ def post(dataset, cell, budget, threads):
     steps = []
     if not (common.REPO / lat_file(cell)).exists():
         raise SystemExit(f"no LanceDB latency file for {cell}: {lat_file(cell)}")
+    common.require_own_latency(lat_file(cell))
     suffix = tag(dataset, cell, budget)
     name = f"{cell}{suffix}_R{R}_lancepq_timed_s0"
     sets = lance_run_sets(dataset, cell, budget, name, threads, 0) + [f"timing_compose={lat_file(cell)}", "timing_every=1", f"timing_compose_every={LAT_EVERY}", "log_served=True"]

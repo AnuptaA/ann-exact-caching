@@ -29,7 +29,7 @@ def jobs(dataset, cell, budget, threads):
     if (common.REPO / common.tuning_file(cell, budget)).exists():
         return []
     out = common.RUNS / RUN / dataset / f"state_{cell}"
-    sets = common.base_sets(cell, budget, out, COLD_START_QUERIES, threads) + [f"save_state={state_file(cell, budget)}"]
+    sets = common.base_sets(cell, budget, out, COLD_START_QUERIES, threads, design_ef1=True) + [f"save_state={state_file(cell, budget)}"]
     return [(f"state_{cell}", sets)]
 
 

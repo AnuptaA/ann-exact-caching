@@ -24,6 +24,7 @@ def test_headline_matrix_and_commands(monkeypatch, tmp_path):
     assert run.cells("medrag")[0] == ("medrag-ip-100k", 0.001)
 
 
+@pytest.mark.real_tuning
 def test_every_budget_reads_its_own_tuned_ef1_and_a_missing_file_stops(monkeypatch, tmp_path):
     lib.tuned_repo(tmp_path, monkeypatch)
     run = lib.load_jobs("p02-headline")

@@ -48,7 +48,7 @@ def stream_of(cell):
 def lat_file(cell, stream):
     """DiskANN latencies of the stream (a shifted-stream file when the backend timing left one), as p03-aker takes them."""
     shifted = f"{common.RES}/timing_v6/{cell}/backend_s50_{stream}_lat.npy"
-    if (common.REPO / shifted).exists():
+    if (common.REPO / shifted).exists() and not common.own_latency():
         return shifted
     return f"{common.RES}/timing_v6/{cell}/backend_s50_lat.npy"
 
@@ -72,7 +72,7 @@ def base(dataset, cell, budget, name, threads, seed, labels=True):
 def jobs(dataset, cell, budget, threads):
     baselines.tuned(cell, budget)     # fail before the runs when an input of the timed part is missing
     stream = stream_of(cell)
-    if not (common.REPO / lat_file(cell, stream)).exists():
+    if not common.own_latency() and not (common.REPO / lat_file(cell, stream)).exists():
         raise SystemExit(f"no DiskANN latency file for {cell}: {lat_file(cell, stream)}")
     out = []
     if stream == "shift":
@@ -90,14 +90,14 @@ def timed_name(cell, arm):
 def post(dataset, cell, budget, threads):
     stream = stream_of(cell)
     lat = lat_file(cell, stream)
-    if not (common.REPO / lat).exists():
+    if not common.own_latency() and not (common.REPO / lat).exists():
         raise SystemExit(f"no DiskANN latency file for {cell}: {lat}")
     arms = {mode: phase7_aker(dataset, cell, budget, mode, stream) for mode in ("aker", "prox")}
     absent = [str(p) for p in arms.values() if not p.exists()]
     if absent:
         raise SystemExit(f"timed Aker / Proximity+ runs of p03-aker are missing (run it first): {absent}")
     timing = [f"timing_compose={lat}", "timing_every=1", "timing_compose_every=50", "log_served=True", f"stream={stream}"]
-    steps = []
+    steps = common.own_latency_steps(cell)
     replay = ["none"]
     for variant, extra in VARIANTS.items():
         name = timed_name(cell, f"drift_{variant}")

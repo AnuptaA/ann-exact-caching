@@ -16,7 +16,7 @@ UPDATE_STREAM = ["data_change=shell", "schedule=gradual"]
 def jobs(dataset, cell, budget, threads):
     def sets(name, extra):
         out = common.RUNS / RUN / dataset / name
-        return ["preset=v9"] + common.base_sets(cell, budget, out, MAX_QUERIES, threads, labels=not name.startswith("upd_")) + extra
+        return ["preset=v9"] + common.base_sets(cell, budget, out, MAX_QUERIES, threads, labels=not name.startswith("upd_"), design_ef1=True) + extra
 
     plan = [("v9", []), ("bytes_f32", ["memory_accounting=bytes", "pool_dtype=float32"])]
     if dataset not in FLOAT32_BASE:       # native equals float32 there: the same run twice

@@ -86,7 +86,7 @@ PQ_DIR = {"spacev": "backends/spacev10m/diskann", "triviaqa": "backends/index_st
 DEEP_R = 100     # deep list asked on every miss (r07/r07b: the best value that meets the recall constraint)
 
 
-def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=True, variant=None):
+def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=True, variant=None, design_ef1=False):
     """Every option of a run that the final preset does not set: the cell's data, size and labels."""
     fam = family(cell)
     R = min(DEEP_R, L[fam])
@@ -98,11 +98,11 @@ def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=Tru
     tuning = REPO / tuning_input(cell, budget, variant)
     if tuning.exists():
         ef1 = json.loads(tuning.read_text())["stage1"]["ef"]
-    elif variant:
-        raise SystemExit(f"no tuned ef1 for {cell} variant {variant}: {tuning}")
-    else:
+    elif design_ef1 and not variant:
         ef1 = EF1_DESIGN[family(cell)]
-        print(f"core_ef1={ef1} from the design table for {cell} (no tuning file requested)", flush=True)
+        print(f"core_ef1={ef1} from the design table for {cell} (the tuning rounds start from it)", flush=True)
+    else:
+        raise SystemExit(f"no tuned ef1 for {cell} b{budget:g}{' ' + variant if variant else ''}: {tuning}")
     sets.append(f"core_ef1={ef1}")
     sets.append(f"core_pq_dir={RES}/{PQ_DIR[fam]}")
     if max_queries or DRY:
@@ -185,6 +185,45 @@ def block_cores(arm):
 
 def block_spec(arm):
     return ",".join(str(cpu) for cpu in block_cores(arm))
+
+
+LATENCY_PROVENANCE = "latency_host.json"
+LATENCY_DRIVER = "scripts/rounds/p01e-latency/driver.py"
+
+
+def own_latency():
+    """RECAL_OWN_LATENCY=1: this machine measures the DiskANN latency files its timed steps compose, and uses no others."""
+    return os.environ.get("RECAL_OWN_LATENCY") == "1"
+
+
+def own_latency_dir(cell):
+    return f"{RES}/timing_v6/{cell}"
+
+
+def require_own_latency(lat_path):
+    """With RECAL_OWN_LATENCY=1 a latency file must come from a measurement made on this host."""
+    if not own_latency():
+        return
+    import socket
+
+    mark = Path(lat_path).parent / LATENCY_PROVENANCE
+    try:
+        host = json.loads((REPO / mark).read_text())["host"]
+    except (OSError, KeyError, ValueError):
+        raise SystemExit(f"{lat_path}: no record that this machine measured it ({mark})")
+    if host != socket.gethostname():
+        raise SystemExit(f"{lat_path} was measured on {host}, not on {socket.gethostname()}")
+
+
+def own_latency_steps(cell):
+    """Node check and normal + deep latency of the cell at its base node cache, into timing_v6/<cell> (only with RECAL_OWN_LATENCY=1)."""
+    if not own_latency():
+        return []
+    out = own_latency_dir(cell)
+    check = f"{out}/nodes_check.json"
+    drv = f"{PY} {LATENCY_DRIVER}"
+    return [(f"{cell}_own_latency_check", f"{drv} check --cell {cell} --out {check}", check, []),
+            (f"{cell}_own_latency", f"{drv} latency --cell {cell} --check {check} --out {out}", f"{out}/{LATENCY_PROVENANCE}", [])]
 
 
 def pin_command(cmd, arm):

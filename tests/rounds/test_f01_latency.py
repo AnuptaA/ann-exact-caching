@@ -300,6 +300,7 @@ def test_check_step_comes_first_and_every_point_names_it(f01):
     assert "rc-diffusiondb_nodes_check/nodes_check.json" in f01.expected("laion", "rc-diffusiondb", 0.01)
 
 
+@pytest.mark.real_tuning
 def test_ours_runs_use_the_ef1_tuned_for_their_budget(f01):
     steps = {s[0]: s for s in f01.post("laion", "rc-diffusiondb", 0.03, 8)}
     a = parse(steps["rc-diffusiondb_b0.03_ours"][1])
@@ -310,6 +311,7 @@ def test_ours_runs_use_the_ef1_tuned_for_their_budget(f01):
     assert phi.budget == 0.005 and phi.core_ef1 == 32
 
 
+@pytest.mark.real_tuning
 def test_f01_stops_when_a_budgets_tuning_is_missing(f01, tmp_path):
     (tmp_path / common.tuning_file("rc-diffusiondb", 0.03, f01.DEEP.variant("laion"))).unlink()
     with pytest.raises(SystemExit):
@@ -419,3 +421,31 @@ def test_round_stops_after_a_failed_step(monkeypatch, tmp_path):
     monkeypatch.setattr(common, "run_post", lambda r, d, name, *a: ran.append(name) or (name, "failed rc 1" if name == "a1" else "ok"))
     assert common.main("x01-stop", "spacev") == 1
     assert ran == ["a1"]
+
+
+def test_own_latency_steps_only_with_the_switch(monkeypatch, tmp_path):
+    monkeypatch.delenv("RECAL_OWN_LATENCY", raising=False)
+    assert common.own_latency_steps("triviaqa-ip-0.6") == []
+    monkeypatch.setenv("RECAL_OWN_LATENCY", "1")
+    check, latency = common.own_latency_steps("triviaqa-ip-0.6")
+    assert "driver.py check --cell triviaqa-ip-0.6" in check[1] and "driver.py latency" in latency[1]
+    assert latency[2].endswith(f"timing_v6/triviaqa-ip-0.6/{common.LATENCY_PROVENANCE}")
+
+
+def test_latency_file_must_be_measured_on_this_host(monkeypatch, tmp_path):
+    import socket
+
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    lat = tmp_path / "res" / "timing_v6" / "c" / "backend_s50_lat.npy"
+    lat.parent.mkdir(parents=True)
+    monkeypatch.delenv("RECAL_OWN_LATENCY", raising=False)
+    common.require_own_latency(str(lat))
+    monkeypatch.setenv("RECAL_OWN_LATENCY", "1")
+    with pytest.raises(SystemExit, match="no record"):
+        common.require_own_latency(str(lat))
+    mark = lat.parent / common.LATENCY_PROVENANCE
+    mark.write_text(json.dumps({"host": "elsewhere"}))
+    with pytest.raises(SystemExit, match="elsewhere"):
+        common.require_own_latency(str(lat))
+    mark.write_text(json.dumps({"host": socket.gethostname()}))
+    common.require_own_latency(str(lat))

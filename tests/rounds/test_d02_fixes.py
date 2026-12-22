@@ -1,3 +1,4 @@
+import pytest
 import json
 import re
 import sys
@@ -69,6 +70,7 @@ def test_dry_writes_never_use_real_result_folders(monkeypatch):
     assert not any("_dry" in p for p in real_paths)
 
 
+@pytest.mark.real_tuning
 def test_dry_tuning_input_falls_back_to_real_file(monkeypatch, tmp_path):
     dry = _common(monkeypatch, True, "/data/runs/dry7", REPO=tmp_path, RES="res")
     (tmp_path / "res/tuning_core/c").mkdir(parents=True)

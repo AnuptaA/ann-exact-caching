@@ -52,7 +52,7 @@ def jobs(dataset, cell, budget, threads):
         return []
     name, m, pool = final_variant(dataset)
     job = f"state_{cell}_b{budget:g}_{name}"
-    sets = common.base_sets(cell, budget, common.RUNS / RUN / dataset / job, TUNE.COLD_START_QUERIES, threads)
+    sets = common.base_sets(cell, budget, common.RUNS / RUN / dataset / job, TUNE.COLD_START_QUERIES, threads, design_ef1=True)
     sets += TUNE.accounting_sets(m, pool) + [f"save_state={common.state_file(cell, budget, name)}"]
     return [(job, sets)]
 

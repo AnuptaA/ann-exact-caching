@@ -246,6 +246,7 @@ def _jobs_module(rnd):
     return mod
 
 
+@pytest.mark.real_tuning
 def test_ef1_round_saves_a_state_and_tunes_every_decision_cell(monkeypatch, tmp_path):
     mod = _jobs_module("r00f-ef1")
     monkeypatch.setattr(common, "REPO", tmp_path)
@@ -263,6 +264,7 @@ def test_ef1_round_saves_a_state_and_tunes_every_decision_cell(monkeypatch, tmp_
     assert seen == ["spacev-aker-0.6", "spacev-aker-0.99", "triviaqa-ip-0.6", "triviaqa-ip-0.99", "rc-diffusiondb", "medrag-ip-100k"]
 
 
+@pytest.mark.real_tuning
 def test_ef1_round_skips_a_tuned_cell(monkeypatch, tmp_path):
     mod = _jobs_module("r00f-ef1")
     monkeypatch.setattr(common, "REPO", tmp_path)
@@ -341,6 +343,7 @@ def test_r01_counts_and_commands_parse(monkeypatch, tmp_path):
     assert [v[0] for v in tune.variants("laion")] == ["f32_m8", "f32_m16", "f32_m32"]
 
 
+@pytest.mark.real_tuning
 def test_r01_runs_read_the_tuned_search_list_of_their_variant(monkeypatch, tmp_path):
     import json
 
@@ -350,8 +353,8 @@ def test_r01_runs_read_the_tuned_search_list_of_their_variant(monkeypatch, tmp_p
     cell, budget = acc.cells("medrag")[0]
     with pytest.raises(SystemExit):
         acc.jobs("medrag", cell, budget, 8)
-    for m, ef in ((8, 16), (16, 32), (32, 64)):
-        f = tmp_path / common.tuning_file(cell, budget, f"f32_m{m}")
+    for tail, ef in (("f32_m8", 16), ("f32_m16", 32), ("f32_m32", 64), (None, 64)):
+        f = tmp_path / common.tuning_file(cell, budget, tail)
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(json.dumps({"stage1": {"ef": ef}}))
     sets = dict(j for j in acc.jobs("medrag", cell, budget, 8))
@@ -393,6 +396,7 @@ def test_r01a_state_commands_parse_and_carry_the_variant(monkeypatch, tmp_path):
                 assert f"save_state={common.state_file(cell, budget, variant)}" in sets
 
 
+@pytest.mark.real_tuning
 def test_r02_arms_reuse_the_r01_choice_and_time_every_arm(monkeypatch, tmp_path):
     import json
 
@@ -671,6 +675,7 @@ def test_a_round_refuses_to_start_without_a_results_bucket(monkeypatch):
         raise AssertionError("main ran without a bucket")
 
 
+@pytest.mark.real_tuning
 def test_missing_tuning_file_stops_a_variant_job_only(monkeypatch):
     monkeypatch.setattr(common, "DRY", False)
     cell, budget = common.CELLS["spacev"]
@@ -680,7 +685,9 @@ def test_missing_tuning_file_stops_a_variant_job_only(monkeypatch):
         assert "no tuned ef1" in str(e)
     else:
         raise AssertionError("a variant job ran without its tuning file")
-    assert any(s.startswith("core_ef1=") for s in common.base_sets(cell, budget, "out", None, 1))
+    with pytest.raises(SystemExit, match="no tuned ef1"):
+        common.base_sets(cell, budget, "out", None, 1)
+    assert any(s.startswith("core_ef1=") for s in common.base_sets(cell, budget, "out", None, 1, design_ef1=True))
 
 
 def load_round(name):

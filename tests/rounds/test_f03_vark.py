@@ -16,6 +16,7 @@ def test_k_settings_follow_the_series_rule():
                                                    "max_ball_k=500", "core_ef2=2048"]
 
 
+@pytest.mark.real_tuning
 def test_vark_commands_parse_and_k100_uses_its_labels(monkeypatch, tmp_path):
     lib.tuned_repo(tmp_path, monkeypatch)
     run = lib.load_jobs("p09-vark")
@@ -33,6 +34,7 @@ def test_vark_commands_parse_and_k100_uses_its_labels(monkeypatch, tmp_path):
         assert len(run.expected(dataset, cell, budget)) == 3 * 4
 
 
+@pytest.mark.real_tuning
 def test_k100_needs_its_tuned_ef1(monkeypatch, tmp_path):
     lib.tuned_repo(tmp_path, monkeypatch, extra_variants=())
     run = lib.load_jobs("p09-vark")

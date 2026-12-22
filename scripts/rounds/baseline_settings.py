@@ -467,6 +467,8 @@ def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False, 
     if k == 100:           # DiskANN at its k = 100 search list: answers and latency
         sets += [f"backend_file={backend_file(cell, 100)}",
                  f"timing_compose={common.RES}/timing_v6/{cell}-k100/backend_s50_lat.npy"]
+    for f in [x.split("=", 1)[1] for x in sets if x.startswith("timing_compose=")]:
+        common.require_own_latency(f)
     tp = os.environ.get("TP", str(TP))
     boost = f"{tp}/boost-install/lib:{tp}/faiss-install/lib64"
     sp = aker_series.parse(tuned["series"])

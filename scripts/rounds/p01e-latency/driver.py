@@ -141,6 +141,21 @@ def point(a):
                                          "requested": nodes, "loaded": loaded, "sample": sample}))
 
 
+def latency(a):
+    """Normal and deep DiskANN latency of the cell at its base node cache, measured on this machine into a.out (timing_v6/<cell>)."""
+    import socket
+
+    nodes = node_count(a.cell, None, None)
+    idx, sample, loaded = verified(a.check, nodes)
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    run(["taskset", "-c", common.block_spec("diskann"), sys.executable, "scripts/prep/alone.py", "--prep", str(RES / "online" / a.cell),
+         "--stream", "trace", "--nodes", str(nodes), "--index-dir", str(idx), "--sample-every", str(SAMPLE_EVERY),
+         "--k-deep", str(K_DEEP), "--out", str(out / "backend_s50.json")])
+    (out / common.LATENCY_PROVENANCE).write_text(json.dumps({"host": socket.gethostname(), "cell": a.cell, "nodes": nodes,
+                                                             "loaded": loaded, "sample": sample}))
+
+
 def replay(a):
     nodes = node_count(a.cell, a.budget, a.phi)
     idx, _, _ = verified(a.check, nodes)
@@ -163,7 +178,7 @@ def replay(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["nodes", "check", "point", "replay"])
+    ap.add_argument("what", choices=["nodes", "check", "point", "latency", "replay"])
     ap.add_argument("--cell", required=True)
     ap.add_argument("--budget", type=float, default=None)
     ap.add_argument("--phi", type=float, default=None)
@@ -181,6 +196,8 @@ def main():
         check(a)
     elif a.what == "point":
         point(a)
+    elif a.what == "latency":
+        latency(a)
     else:
         replay(a)
 

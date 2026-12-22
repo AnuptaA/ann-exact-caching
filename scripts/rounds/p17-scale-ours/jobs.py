@@ -24,7 +24,7 @@ def jobs(dataset, cell, budget, threads):
     for seed in SEEDS:
         name = f"{cell}_b{budget:g}_s{seed}"
         run_dir = common.RUNS / RUN / dataset / name
-        sets = common.base_sets(cell, budget, run_dir, None, threads, seed=seed, labels=False)
+        sets = common.base_sets(cell, budget, run_dir, None, threads, seed=seed, labels=False, design_ef1=True)
         out.append((name, ["preset=final"] + sets + OWN_CODES))
     return out
 

@@ -83,7 +83,7 @@ def tune_steps(cell, budget, T, k):
 
 
 def post(dataset, cell, budget, threads):
-    steps = [("build_aker", bs.aker_build_command(), BUILD_MARKER, [])]
+    steps = [("build_aker", bs.aker_build_command(), BUILD_MARKER, [])] + common.own_latency_steps(cell)
     for T, k in [(bs.T0, 10)] + variants(cell, budget):
         steps += tune_steps(cell, budget, T, k)
         steps += [timed_step(dataset, cell, budget, T, k, mode) for mode in ("aker", "prox")]
