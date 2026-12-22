@@ -70,3 +70,19 @@ def test_replay_refuses_arms_that_do_not_cover_the_stream(tmp_path, monkeypatch,
     monkeypatch.setattr(sys, "argv", argv)
     with pytest.raises(SystemExit, match="every request timed"):
         tr.main()
+
+
+def test_replay_with_only_untimed_arms_does_not_crash(tmp_path, monkeypatch):
+    np.savez(tmp_path / "streams.npz", trace=np.arange(400) % 50)
+    np.save(tmp_path / "q.npy", np.zeros((50, 4), np.float32))
+    w = SimpleNamespace(name="fake", stream="trace", prep_dir=tmp_path, node_cache=lambda: 7,
+                        backend_info=lambda: {"L": 10, "W": 4, "n_db": 50})
+    monkeypatch.setattr("simulations.approximate_hits.workloads.get", lambda name: w)
+    monkeypatch.setattr(tr, "worker", fake_worker)
+    monkeypatch.setattr(tr, "DiskShare", FakeDisk)
+    out = tmp_path / "out.json"
+    argv = ["throughput_replay.py", "--workload", "fake", "--arm", "none", "--warm", "0", "--n", "100",
+            "--clients", "2", "--backend-procs", "2", "--index-dir", str(tmp_path), "--device", "fake", "--out", str(out)]
+    monkeypatch.setattr(sys, "argv", argv)
+    tr.main()
+    assert [r["arm"] for r in json.loads(out.read_text())] == ["none"]

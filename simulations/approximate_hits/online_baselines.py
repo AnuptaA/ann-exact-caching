@@ -510,7 +510,7 @@ class QVCacheCore(QVCache):
             pos = s + i - self.a.warmup
             if T is not None and pos >= 0 and pos % T["every"] == 0:
                 j = pos // T["compose_every"]
-                T["lat"].append(dt + (0.0 if hit else float(T["compose"][j]) if j < len(T["compose"]) else np.nan))
+                T["lat"].append(dt + (0.0 if hit else float(T["compose"][j]) if j < len(T["compose"]) else float(np.mean(T["compose"]))))
                 T["hit"].append(bool(hit))
                 T["dt"].append(dt)
             if hit:
@@ -579,7 +579,7 @@ class AkerRealSim(Base):
             pos = s + i - self.a.warmup
             if T is not None and pos >= 0 and pos % T["every"] == 0:
                 j = pos // T["compose_every"]
-                T["lat"].append(dt + (0.0 if hit else float(T["compose"][j]) if j < len(T["compose"]) else np.nan))
+                T["lat"].append(dt + (0.0 if hit else float(T["compose"][j]) if j < len(T["compose"]) else float(np.mean(T["compose"]))))
                 T["hit"].append(bool(hit))
                 T["dt"].append(dt)
             if hit:

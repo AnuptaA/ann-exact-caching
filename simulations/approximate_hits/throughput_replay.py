@@ -531,7 +531,7 @@ def main():
         if t and (t.get("every", 1) != 1 or len(t["hit"]) < want):
             raise SystemExit(f"arm {name} timed every {t.get('every', 1)} request(s), {len(t['hit'])} of {want}: "
                              f"the replay needs every request timed")
-    n = min(want, *[len(t["hit"]) for _, t in arms if t])
+    n = min([want] + [len(t["hit"]) for _, t in arms if t])
     qids = post[:n]
     if a.backend == "pgvector" and a.pg_prewarm:
         import psycopg

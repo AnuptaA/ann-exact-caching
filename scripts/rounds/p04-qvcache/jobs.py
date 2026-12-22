@@ -20,7 +20,7 @@ DIR = "third_party_patches/qvcache-det"
 BUILD_MARKER = f"{common.RES}/qvcache_det/ok"
 SETTINGS = f"{common.PY} scripts/rounds/baseline_settings.py"
 SIM = f"{common.PY} simulations/approximate_hits"
-# marker suffix of the T-sweep steps, which now refine at T - tol like Aker: finals made without it are not reused
+# T-sweep markers carry this suffix so finals made without the refine step are not reused
 SWEEP_GEN = "_g2"
 
 
