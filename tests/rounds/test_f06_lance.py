@@ -76,6 +76,8 @@ def test_spacev_latency_file_fallback(monkeypatch, tmp_path):
     alt.parent.mkdir(parents=True)
     alt.write_bytes(b"")
     assert run.lat_file(cell).endswith("backend_timing/spacev-aker-0.6-lance/lat_normal.npy")
+    steps = run.post("spacev", cell, 0.01, 8)
+    assert parse(steps[0][1]).timing_compose_every == 50 and parse(steps[0][1]).timing_every == 1
 
 
 def test_dry_run_short(monkeypatch, tmp_path):

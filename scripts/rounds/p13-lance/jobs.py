@@ -20,7 +20,7 @@ MAX_BALL_K = 50
 SEEDS = (0,)
 # decision budget -> the two budgets run (1% and 10%; MedRAG 0.1% and 0.3%)
 BUDGETS = {0.01: (0.01, 0.1), 0.001: (0.001, 0.003)}
-LAT_EVERY = {"backend_s50_lat.npy": 50, "lat_normal.npy": 10}
+LAT_EVERY = 50     # both latency files time every 50th request (lance_backend.py, lance_depth_latency.py default)
 PQ = ["core_shell_code=pq", "f=0.99"]
 
 
@@ -93,7 +93,7 @@ def post(dataset, cell, budget, threads):
         raise SystemExit(f"no LanceDB latency file for {cell}: {lat_file(cell)}")
     suffix = tag(dataset, cell, budget)
     name = f"{cell}{suffix}_R{R}_lancepq_timed_s0"
-    sets = lance_run_sets(dataset, cell, budget, name, threads, 0) + [f"timing_compose={lat_file(cell)}", "timing_every=1", f"timing_compose_every={LAT_EVERY[Path(lat_file(cell)).name]}", "log_served=True"]
+    sets = lance_run_sets(dataset, cell, budget, name, threads, 0) + [f"timing_compose={lat_file(cell)}", "timing_every=1", f"timing_compose_every={LAT_EVERY}", "log_served=True"]
     run_dir = common.RUNS / RUN / dataset / name
     steps.append((name, common.run_command(["preset=final"] + sets), str(run_dir / "ogreedy.json"), []))
     report = common.RUNS / RUN / dataset / f"{cell}{suffix}_report"
