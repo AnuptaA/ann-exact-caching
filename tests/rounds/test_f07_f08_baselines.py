@@ -124,6 +124,14 @@ def test_grids_are_constants_in_the_commands():
     assert len(bs.qv_grid()) == 58 and bs.QV_TOL == bs.AKER_TOL == 0.01 and bs.LABELS == "diskann"
 
 
+def test_scaling_prefixes_use_exact_labels_and_the_others_diskann():
+    scale = "spacev-aker-0.6-n30000000"
+    assert bs.labels_of(scale) == "exact" and bs.labels_of("spacev-aker-0.6") == "diskann"
+    assert "--backend-file" not in bs.aker_tune_cmd(scale, 0.01)
+    assert bs.aker_stamp(scale, 0.01)["labels"] == "exact" and bs.qv_stamp(scale, 0.01)["labels"] == "exact"
+    assert bs.aker_stamp("spacev-aker-0.6", 0.01)["labels"] == "diskann"
+
+
 def test_qv_grid_caps():
     g = bs.qv_grid()
     assert len(set(g)) == len(g) and all(len(x) == 6 for x in g)

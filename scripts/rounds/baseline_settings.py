@@ -121,6 +121,12 @@ VARYK_CELLS = {("spacev-aker-0.99", 0.01), ("triviaqa-ip-0.6", 0.01), ("medrag-i
 DRIFT = {"spacev-aker-0.6": "multishift", "triviaqa-ip-0.6": "shift", "rc-diffusiondb": "shift", "medrag-ip-100k": "shift"}
 
 
+def labels_of(cell):
+    """Label source of a cell: the scaling prefixes have no DiskANN index and use the exact top-500 lists (the reference
+    design's Fig. 23). Their results sit under the same folders as the others, which are told apart by cell name."""
+    return "exact" if re.search(r"-n\d+$", cell) else LABELS
+
+
 def dry_tag():
     return common.dry_tag()
 
@@ -179,7 +185,7 @@ def model_digest():
 def aker_stamp(cell, budget, k=10):
     """What an Aker tuning folder must have been made with to be reused (the T sweep shares it)."""
     dry = common.DRY
-    stamp = dict(kind="aker", cell=cell, budget=budget, k=k, labels=LABELS, dry=dry,
+    stamp = dict(kind="aker", cell=cell, budget=budget, k=k, labels=labels_of(cell), dry=dry,
                 prefix=AKER_PREFIX_DRY if dry else AKER_PREFIX, max_requests=common.DRY_QUERIES if dry else None,
                 prox=DRY_AKER["prox"] if dry else PROX_GRID, init=DRY_AKER["init"] if dry else INIT_GRID,
                 alpha_t=DRY_AKER["alpha_t"] if dry else ALPHA_T, model=model_digest())
@@ -190,7 +196,7 @@ def aker_stamp(cell, budget, k=10):
 
 def qv_stamp(cell, budget, k=10):
     dry = common.DRY
-    stamp = dict(kind="qvcache", cell=cell, budget=budget, k=k, labels=LABELS, dry=dry, max_queries=common.DRY_QUERIES if dry else None,
+    stamp = dict(kind="qvcache", cell=cell, budget=budget, k=k, labels=labels_of(cell), dry=dry, max_queries=common.DRY_QUERIES if dry else None,
                 prefix=qv_prefix(), regions=QV_REGIONS, grid=baseline_stamp.digest(qv_grid()), model=model_digest())
     if k == 100:
         stamp["backend"] = "k100"
@@ -281,7 +287,7 @@ def aker_tune_cmd(cell, budget, T=T0, k=10):
            f"{env}{common.PY} simulations/approximate_hits/aker_real/aker_tune.py {cell}:{budget:g} --workers {TUNE_WORKERS.get(fam, 8)} "
            f"--no-pin --target {T - AKER_TOL:g} --rounds {rounds} --k {k} --prox-grid {' '.join(map(str, prox))} "
            f"--init-grid {' '.join(map(str, init))} --alpha-t {' '.join(map(str, at))}")
-    if LABELS == "diskann":
+    if labels_of(cell) == "diskann":
         cmd += f" --backend-file {backend_file(cell, k)} --backend-target 0.95"
     return cmd
 
@@ -384,7 +390,7 @@ def calib_dir(cell, budget, k=10):
 
 def calib_stamp(cell, budget, k, n_db):
     prefix = common.DRY_QUERIES if common.DRY else AKER_PREFIX
-    return dict(cell=cell, budget=budget, k=k, n_db=n_db, prefix=prefix, labels=LABELS, model=model_digest())
+    return dict(cell=cell, budget=budget, k=k, n_db=n_db, prefix=prefix, labels=labels_of(cell), model=model_digest())
 
 
 def calibrated_ratios(cell, budget, k=10):
@@ -401,7 +407,7 @@ def calibrated_ratios(cell, budget, k=10):
     nominal = aker_pool_slots(budget, n_db, d, coord, k, NOMINAL_RATIOS) / n_db
     prefix = stamp["prefix"]
     cmd = aker_calibrate.eval_cmd(common.PY, common.REPO, f"simulations/approximate_hits/results/online/{cell}", budget, k,
-                                  out / "calib_run.json", nominal, prefix, backend_file(cell, k) if LABELS == "diskann" else None)
+                                  out / "calib_run.json", nominal, prefix, backend_file(cell, k) if labels_of(cell) == "diskann" else None)
     return aker_calibrate.calibrate(stamp, out, cmd, aker_calibrate.eval_env(os.environ.get("TP", TP), common.REPO), common.REPO)
 
 
@@ -432,7 +438,7 @@ def select_aker(cell, budget, T=T0, k=10):
     frac = float(pool_file.read_text()) if pool_file.exists() else None
     if frac is None and not common.DRY:
         raise SystemExit(f"{pool_file} missing: the tuning did not record its pool size")
-    out = dict(cell=cell, budget=budget, T=T, k=k, labels=LABELS, tol=AKER_TOL, pool_frac=frac,
+    out = dict(cell=cell, budget=budget, T=T, k=k, labels=labels_of(cell), tol=AKER_TOL, pool_frac=frac,
                stamp=baseline_stamp.digest(aker_stamp(cell, budget, k)), runs={m: len(c) for m, c in cand.items()})
     for mode, cs in cand.items():
         ok = [c for c in cs if c["ret"] >= T - AKER_TOL]
@@ -519,7 +525,7 @@ def qv_cell(cell, budget, k=10, out=None):
     out = out or qv_cell_dir(cell, budget, k)
     if not baseline_stamp.ensure_dir(out, qv_stamp(cell, budget, k)):
         quarantine_tuned("qvcache", cell, budget, k)
-    if LABELS == "diskann":
+    if labels_of(cell) == "diskann":
         np.save(out / "top.npy", np.load(backend_file(cell, k))["answer_0.95"])
         top = out / "top.npy"
     else:
@@ -589,7 +595,7 @@ def tuned_qv(cell, budget, T=T0, k=10):
     run = json.loads((d / "runs" / f"full_{fin['setting']}.json").read_text())
     a = run["args"]
     cell_cfg = json.loads((d / "cell.json").read_text()) if (d / "cell.json").exists() else {}
-    out = dict(cell=cell, budget=budget, T=T, k=k, labels=LABELS, tol=QV_TOL, setting=fin["setting"], hit=fin["hit_mean"],
+    out = dict(cell=cell, budget=budget, T=T, k=k, labels=labels_of(cell), tol=QV_TOL, setting=fin["setting"], hit=fin["hit_mean"],
                capacity_points=cell_cfg.get("budget"), budget_bytes=cell_cfg.get("budget_bytes"),
                ret=fin["retention_mean"], meets=fin["meets_target_fresh"],
                args={x: a[x] for x in ("D", "mini", "p", "pca_dim", "buckets", "memory_L", "strategy", "max_regions",
