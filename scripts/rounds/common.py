@@ -430,6 +430,26 @@ def run_job(rnd, dataset, name, sets, timeout):
     return name, "ok" if rc == 0 else f"failed rc {rc}"
 
 
+def aker_timed_run(dataset):
+    """The round whose outputs hold the timed Aker and Proximity+ runs (the name has to sort after the dataset's latest round: TriviaQA has only reached p01e)."""
+    return {"medrag": "p23-aker-timed", "triviaqa": "p03c-aker-timed"}.get(dataset, "p16c-aker-timed")
+
+
+TIMED_STEP = re.compile(r"(^|_)timed|_replay|own_latency|nodes_check|_oldbudget|_vectoronly")
+
+
+def is_timed_step(name):
+    return bool(TIMED_STEP.search(name))
+
+
+def wanted_step(name):
+    """RECAL_STEPS=untimed or timed keeps only that kind of post step; unset keeps all."""
+    kind = os.environ.get("RECAL_STEPS")
+    if kind not in (None, "", "untimed", "timed"):
+        raise SystemExit(f"RECAL_STEPS must be untimed or timed, not {kind!r}")
+    return not kind or is_timed_step(name) == (kind == "timed")
+
+
 def run_post(rnd, dataset, name, cmd, marker, keep):
     """A command run after the jobs (one at a time): not run when its marker file exists; files in keep are copied to the run folder.
     An existing job record and log are never overwritten: a skipped step adds an entry to job.skipped.json, a rerun archives them."""
@@ -520,6 +540,7 @@ def main(rnd, dataset):
         for cell, budget in cells:
             steps = mod.post(dataset, cell, budget, max(1, (os.cpu_count() or 32) // 2)) or []
             steps = [steps] if isinstance(steps, tuple) else steps
+            steps = [st for st in steps if wanted_step(st[0])]
             if DRY:
                 steps = [st for i, st in enumerate(steps) if job_kind(cell, st[0]) not in {job_kind(cell, x[0]) for x in steps[:i]}]
             for step in steps:

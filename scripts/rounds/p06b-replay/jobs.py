@@ -2,7 +2,7 @@
 none, ours@<b>, aker@<b>, proximity@<b>, qvcache@<b> for every budget of p01e-latency.
 
 The tuned baselines' timed recordings (every request timed, replay-ready: the same json shape as ours, with a "timing" record)
-are found by code in the outputs of p03-aker (aker.json of the timed aker and prox steps) and p04-qvcache (timed_<setting>.json
+are found by code in the outputs of the timed-Aker round (common.aker_timed_run) (aker.json of the timed aker and prox steps) and p04-qvcache (timed_<setting>.json
 of the final setting) and written to <RUNS>/p06b-replay/<dataset>/timed_arms.json:
     {"<cell>@<budget>": {"aker": "<path>", "proximity": "<path>", "qvcache": "<path>"}}
 RECAL_BASELINE_ARMS names a manifest of that shape instead. Missing recordings stop the round. With RECAL_DRY=1 a missing
@@ -72,7 +72,7 @@ def qvcache_unmet(cell, budget):
 
 def derive_table(dataset):
     """{"<cell>@<budget>": {arm: path}} from the f07 outputs that exist (an arm is left out when its recording is missing)."""
-    f07 = _load("p03-aker")
+    f07 = _load(common.aker_timed_run(dataset))
     table = {}
     for cell, _ in F01.cells(dataset):
         for b in F01.budgets(dataset, cell):

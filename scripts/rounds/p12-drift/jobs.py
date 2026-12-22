@@ -3,7 +3,7 @@ MedRAG shift), 1% (MedRAG 0.1%), DiskANN labels, R = 100. Ours: none (recalibrat
 stop) and hold (score alarm, nothing served for a batch). One seed (0): the oracle lines (stationary stream of each phase) run in
 parallel; the timed runs, the baselines and the closed-loop replay per batch of 1,000 requests run serially after. The extra shifts
 (gradual, unservable) are p21-drift-extra.
-Baselines: timed Aker and Proximity+ on the drift stream come from p03-aker (run it first; the replay reads its outputs) and QVCache
+Baselines: timed Aker and Proximity+ on the drift stream come from the timed-Aker round (common.aker_timed_run; run it first; the replay reads its outputs) and QVCache
 (docker) runs here, on the setting tuned by p04-qvcache. The oracle needs the stream key "shift" (phase_shift), so SPACEV's multishift has none."""
 import importlib.util
 import sys
@@ -56,7 +56,7 @@ def lat_file(cell, stream):
 def phase7_aker(dataset, cell, budget, mode, stream):
     """The timed Aker or Proximity+ run of p03-aker on this stream (baseline_settings.out_dir of its timed step)."""
     name = f"{cell}_b{budget:g}_{mode}_timed_{stream}"
-    return common.RUNS / "p03-aker" / dataset / name / "out" / "aker.json"
+    return common.RUNS / common.aker_timed_run(dataset) / dataset / name / "out" / "aker.json"
 
 
 def run_dir(dataset, name):
@@ -95,7 +95,7 @@ def post(dataset, cell, budget, threads):
     arms = {mode: phase7_aker(dataset, cell, budget, mode, stream) for mode in ("aker", "prox")}
     absent = [str(p) for p in arms.values() if not p.exists()]
     if absent:
-        raise SystemExit(f"timed Aker / Proximity+ runs of p03-aker are missing (run it first): {absent}")
+        raise SystemExit(f"timed Aker / Proximity+ runs of the timed-Aker round are missing (run it first): {absent}")
     timing = [f"timing_compose={lat}", "timing_every=1", "timing_compose_every=50", "log_served=True", f"stream={stream}"]
     steps = common.own_latency_steps(cell)
     replay = ["none"]

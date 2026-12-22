@@ -380,7 +380,7 @@ def test_f01b_manifest_is_derived_from_f07_outputs(f01, monkeypatch, tmp_path):
     dataset = "medrag"
     cell, _ = b.cells(dataset)[0]
     budget = b.F01.budgets(dataset, cell)[0]
-    f07 = b._load("p03-aker")
+    f07 = b._load(common.aker_timed_run(dataset))
     for mode in ("aker", "prox"):
         f = f07.out_dir(dataset, cell, budget, bs.T0, 10, mode) / "aker.json"
         f.parent.mkdir(parents=True)

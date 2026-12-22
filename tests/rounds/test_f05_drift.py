@@ -51,7 +51,7 @@ def test_timed_part_and_replay(monkeypatch, tmp_path):
     assert qv[2].endswith("runs/qv.json") and "QV_DIR=" in qv[1]
     replay = by[f"{cell}_replay"][1]
     assert replay.count("--arm ") == 7 and "--arm none" in replay and "--per-batch 1000" in replay and "--stream-name shift" in replay
-    assert f"--arm aker={tmp_path}/runs/p03-aker/triviaqa/{cell}_b0.01_aker_timed_shift/out/aker.json" in replay
+    assert f"--arm aker={tmp_path}/runs/p03c-aker-timed/triviaqa/{cell}_b0.01_aker_timed_shift/out/aker.json" in replay
     assert "--k-deep 100" in replay and f"--workload {cell}" in replay and "--n 1000000" in replay
 
 
@@ -120,3 +120,22 @@ def test_dry_run_keeps_every_arm_kind(monkeypatch, tmp_path):
     assert len(jobs) == 2
     steps = run.post("triviaqa", cell, budget, 8)
     assert len({common.job_kind(cell, s[0]) for s in steps}) == 5
+
+
+def test_step_filter_and_timed_aker_run(monkeypatch):
+    for name in ("x_aker_timed", "x_replay", "x_own_latency", "x_nodes_check", "timed_T0.9"):
+        assert common.is_timed_step(name)
+    for name in ("x_aker_tune", "x_build_aker", "x_final_T0.9"):
+        assert not common.is_timed_step(name)
+    monkeypatch.delenv("RECAL_STEPS", raising=False)
+    assert common.wanted_step("x_replay") and common.wanted_step("x_aker_tune")
+    monkeypatch.setenv("RECAL_STEPS", "untimed")
+    assert not common.wanted_step("x_replay") and common.wanted_step("x_aker_tune")
+    monkeypatch.setenv("RECAL_STEPS", "timed")
+    assert common.wanted_step("x_replay") and not common.wanted_step("x_aker_tune")
+    monkeypatch.setenv("RECAL_STEPS", "both")
+    with pytest.raises(SystemExit):
+        common.wanted_step("x")
+    assert common.aker_timed_run("medrag") == "p23-aker-timed"
+    assert common.aker_timed_run("triviaqa") == "p03c-aker-timed"
+    assert common.aker_timed_run("spacev") == "p16c-aker-timed"

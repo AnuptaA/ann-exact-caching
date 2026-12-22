@@ -2,15 +2,15 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2] / "scripts" / "rounds"
-FINAL = sorted(d.name for d in ROOT.glob("p[0-9][0-9]*-*") if d.is_dir())
+FINAL = sorted(d.name for d in ROOT.glob("p[0-9][0-9]*-*") if d.is_dir() and "dry" not in d.name)
 
 # round: rounds whose outputs or images it needs
 NEEDS = {
-    "p06b-replay": ["p01e-latency", "p03-aker", "p04-qvcache"],
+    "p06b-replay": ["p01e-latency", "p03c-aker-timed", "p04-qvcache"],
     "p07-tsweep": ["p02-headline", "p03-aker", "p04-qvcache"],
     "p09-vark": ["p02-headline", "p08-k100prep"],
     "p10-ablations": ["p02-headline"],
-    "p12-drift": ["p03-aker", "p04-qvcache"],
+    "p12-drift": ["p03c-aker-timed", "p04-qvcache"],
     "p16b-qvcache-rerun": ["p04-qvcache"],
     "p17a-scale-ours": ["p16-scale-prep"],
     "p18-scale-aker": ["p03-aker", "p16-scale-prep"],
@@ -21,7 +21,7 @@ NEEDS = {
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 22
+    assert len(FINAL) == 25
 
 
 def test_dependencies_sort_first():
@@ -29,3 +29,8 @@ def test_dependencies_sort_first():
         assert name in FINAL
         for other in needs:
             assert other in FINAL and other < name, f"{name} needs {other}"
+
+
+def test_dry_rounds_sort_after_each_instances_latest_round():
+    assert "p16a-dry-fixes" > "p16-scale-prep" and "p16a-dry-fixes" < "p16b-qvcache-rerun"
+    assert "p22-dry-fixes" > "p21-drift-extra"
