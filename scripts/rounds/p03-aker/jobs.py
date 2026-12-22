@@ -39,25 +39,26 @@ def tune_marker(cell, budget, T, k):
     return bs.aker_tune_marker(cell, budget, T, k)
 
 
-def is_timed(T, k, stream):
-    """Only the T = 0.9, k = 10 runs (latency figure) and the drift streams (throughput replay) are timed; the T and k sweeps are not."""
-    return stream != "trace" or (T == bs.T0 and k == 10)
+def is_timed(dataset, T, k, stream):
+    """Only the T = 0.9, k = 10 runs (latency figure) and SPACEV's drift stream (throughput replay) are timed; the T and k sweeps
+    and the other datasets' drift streams are not."""
+    return dataset == "spacev" if stream != "trace" else (T == bs.T0 and k == 10)
 
 
-def run_name(cell, budget, T, k, mode, stream="trace"):
+def run_name(dataset, cell, budget, T, k, mode, stream="trace"):
     tail = ("" if stream == "trace" else f"_{stream}") + ("" if T == bs.T0 else f"_T{T:g}") + ("" if k == 10 else f"_k{k}")
-    return f"{cell}_b{budget:g}_{mode}_{'timed' if is_timed(T, k, stream) else 'untimed'}{tail}"
+    return f"{cell}_b{budget:g}_{mode}_{'timed' if is_timed(dataset, T, k, stream) else 'untimed'}{tail}"
 
 
 def out_dir(dataset, cell, budget, T, k, mode, stream="trace"):
-    return common.RUNS / RUN / dataset / run_name(cell, budget, T, k, mode, stream) / "out"
+    return common.RUNS / RUN / dataset / run_name(dataset, cell, budget, T, k, mode, stream) / "out"
 
 
 def timed_step(dataset, cell, budget, T, k, mode, stream="trace"):
     out = out_dir(dataset, cell, budget, T, k, mode, stream)
-    verb = "timed-aker" if is_timed(T, k, stream) else "untimed-aker"
+    verb = "timed-aker" if is_timed(dataset, T, k, stream) else "untimed-aker"
     cmd = f"{SETTINGS} {verb} {mode} {cell} {budget:g} {T:g} {k} {out} {stream}"
-    return (run_name(cell, budget, T, k, mode, stream), cmd, str(out / "aker.json"), [])
+    return (run_name(dataset, cell, budget, T, k, mode, stream), cmd, str(out / "aker.json"), [])
 
 
 def vec_out(dataset, cell, budget, mode):

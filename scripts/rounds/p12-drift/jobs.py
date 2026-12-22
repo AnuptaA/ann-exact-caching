@@ -53,10 +53,18 @@ def lat_file(cell, stream):
     return f"{common.RES}/timing_v6/{cell}/backend_s50_lat.npy"
 
 
+def timed(dataset):
+    """Only SPACEV's drift stream is timed (throughput replay); the other datasets report hit rate, recall of hits and debt per batch."""
+    return dataset == "spacev"
+
+
 def phase7_aker(dataset, cell, budget, mode, stream):
-    """The timed Aker or Proximity+ run of p03-aker on this stream (baseline_settings.out_dir of its timed step)."""
-    name = f"{cell}_b{budget:g}_{mode}_timed_{stream}"
-    return common.RUNS / common.aker_timed_run(dataset) / dataset / name / "out" / "aker.json"
+    """The Aker or Proximity+ run of p03-aker on this stream: timed (the timed-Aker round) for SPACEV; for the others the untimed
+    run of p03-aker, or the timed one an earlier p03-aker left (same hit rate and recall)."""
+    names = [f"{cell}_b{budget:g}_{mode}_{kind}_{stream}" for kind in ("timed", "untimed")]
+    roots = [common.aker_timed_run(dataset)] if timed(dataset) else ["p03-aker"]
+    paths = [common.RUNS / root / dataset / name / "out" / "aker.json" for root in roots for name in names]
+    return next((p for p in paths if p.exists()), paths[0])
 
 
 def run_dir(dataset, name):
@@ -72,7 +80,7 @@ def base(dataset, cell, budget, name, threads, seed, labels=True):
 def jobs(dataset, cell, budget, threads):
     baselines.tuned(cell, budget)     # fail before the runs when an input of the timed part is missing
     stream = stream_of(cell)
-    if not common.own_latency() and not (common.REPO / lat_file(cell, stream)).exists():
+    if timed(dataset) and not common.own_latency() and not (common.REPO / lat_file(cell, stream)).exists():
         raise SystemExit(f"no DiskANN latency file for {cell}: {lat_file(cell, stream)}")
     out = []
     if stream == "shift":
@@ -83,36 +91,46 @@ def jobs(dataset, cell, budget, threads):
     return out
 
 
-def timed_name(cell, arm):
-    return f"{cell}_{arm}_timed_s0"
+def timed_name(cell, arm, dataset="spacev"):
+    return f"{cell}_{arm}_{'timed_' if timed(dataset) else ''}s0"
+
+
+def qv_name(cell, dataset):
+    return f"{cell}_qvcache_{'timed' if timed(dataset) else 'drift'}"
 
 
 def post(dataset, cell, budget, threads):
     stream = stream_of(cell)
-    lat = lat_file(cell, stream)
-    if not common.own_latency() and not (common.REPO / lat).exists():
-        raise SystemExit(f"no DiskANN latency file for {cell}: {lat}")
+    is_timed = timed(dataset)
     arms = {mode: phase7_aker(dataset, cell, budget, mode, stream) for mode in ("aker", "prox")}
     absent = [str(p) for p in arms.values() if not p.exists()]
     if absent:
-        raise SystemExit(f"timed Aker / Proximity+ runs of the timed-Aker round are missing (run it first): {absent}")
-    timing = [f"timing_compose={lat}", "timing_every=1", "timing_compose_every=50", "log_served=True", f"stream={stream}"]
-    steps = common.own_latency_steps(cell)
+        raise SystemExit(f"Aker / Proximity+ drift runs of p03-aker or the timed-Aker round are missing (run it first): {absent}")
+    sets_timing = ["log_served=True", f"stream={stream}"]
+    steps = []
+    if is_timed:
+        lat = lat_file(cell, stream)
+        if not common.own_latency() and not (common.REPO / lat).exists():
+            raise SystemExit(f"no DiskANN latency file for {cell}: {lat}")
+        sets_timing = [f"timing_compose={lat}", "timing_every=1", "timing_compose_every=50"] + sets_timing
+        steps = common.own_latency_steps(cell)
     replay = ["none"]
     for variant, extra in VARIANTS.items():
-        name = timed_name(cell, f"drift_{variant}")
+        name = timed_name(cell, f"drift_{variant}", dataset)
         out = run_dir(dataset, name)
-        sets = base(dataset, cell, budget, name, threads, 0) + timing + extra
+        sets = base(dataset, cell, budget, name, threads, 0) + sets_timing + extra
         steps.append((name, common.run_command(["preset=final"] + sets), str(out / "ogreedy.json"), []))
         replay.append(f"ours_{variant}={out / 'ogreedy.json'}")
     replay += [f"{mode}={path}" for mode, path in arms.items()]
-    name = f"{cell}_qvcache_timed"
+    name = qv_name(cell, dataset)
     out = run_dir(dataset, name)
     queries = DRY_QUERIES if common.DRY else 0
     cmd = baselines.qv_drift_command(cell, budget, stream, out, None, f"{common.RES}/online/{cell}",
-                                     f"{common.RES}/backends/{cell}/diskann.npz", queries)
+                                     f"{common.RES}/backends/{cell}/diskann.npz", queries, timed=is_timed)
     steps.append((name, cmd, str(out / "runs" / "qv.json"), []))
     replay.append(f"qvcache={out / 'runs' / 'qv.json'}")
+    if not is_timed:
+        return steps
     name = f"{cell}_replay"
     out = run_dir(dataset, name) / "replay.json"
     steps.append((name, baselines.replay_command(cell, stream, replay, R, out, DRY_REPLAY_N if common.DRY else 1000000),
@@ -124,11 +142,12 @@ def expected(dataset, cell, budget):
     """Files (relative to RUNS/p12-drift/<dataset>) of a complete cell; the timed Aker and Proximity+ files are p03-aker's."""
     files = []
     for variant in VARIANTS:
-        run = timed_name(cell, f"drift_{variant}")
+        run = timed_name(cell, f"drift_{variant}", dataset)
         files += [f"{run}/ogreedy.json", f"{run}/DONE"]
     if stream_of(cell) == "shift":
         for phase in ("A", "B"):
             files += [f"{cell}_oracle{phase}_s0/ogreedy.json", f"{cell}_oracle{phase}_s0/DONE"]
-    files += [f"{cell}_qvcache_timed/runs/qv.json", f"{cell}_qvcache_timed/DONE",
-              f"{cell}_replay/replay.json", f"{cell}_replay/DONE"]
+    files += [f"{qv_name(cell, dataset)}/runs/qv.json", f"{qv_name(cell, dataset)}/DONE"]
+    if timed(dataset):
+        files += [f"{cell}_replay/replay.json", f"{cell}_replay/DONE"]
     return files

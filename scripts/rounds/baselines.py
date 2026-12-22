@@ -67,12 +67,12 @@ def eval_aker_command(mode, setting, prep, budget, delta, out, extra=()):
             f"{py} -u simulations/approximate_hits/aker_real/eval_aker_real.py " + " ".join(args))
 
 
-def qv_drift_command(cell, budget, stream, out_dir, warmup, prep, backend_file, max_queries=0):
-    """QVCache on a drift stream (docker image qvcache-vldb26, timed): scripts/rounds/baseline_runs.py qv-drift, on the setting
-    tuned by p04-qvcache (its folder is baseline_settings.qv_res(): dry runs have their own)."""
-    return (f"QV_DIR={bs.QV_DIR} QV_CPUSET={bs.QV_TIMED_CPUSET} {common.PY} scripts/rounds/baseline_runs.py qv-drift --cell {cell} --budget {budget} --stream {stream} "
+def qv_drift_command(cell, budget, stream, out_dir, warmup, prep, backend_file, max_queries=0, timed=True):
+    """QVCache on a drift stream (docker image qvcache-vldb26, timed unless timed is False): scripts/rounds/baseline_runs.py qv-drift,
+    on the setting tuned by p04-qvcache (its folder is baseline_settings.qv_res(): dry runs have their own)."""
+    return (f"QV_DIR={bs.QV_DIR} QV_CPUSET={bs.QV_TIMED_CPUSET if timed else bs.QV_TUNE_CPUSET} {common.PY} scripts/rounds/baseline_runs.py qv-drift --cell {cell} --budget {budget} --stream {stream} "
             f"--out {out_dir} --prep {prep} --backend-file {backend_file} --qv-res {bs.qv_res()}" + (f" --warmup {warmup}" if warmup else "")
-            + (f" --max-queries {max_queries}" if max_queries else ""))
+            + (f" --max-queries {max_queries}" if max_queries else "") + ("" if timed else " --untimed"))
 
 
 def replay_command(cell, stream, arms, k_deep, out, n=1000000):

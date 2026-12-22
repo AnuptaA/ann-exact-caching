@@ -627,7 +627,7 @@ def main(argv):
     elif cmd == "timed-aker":
         return timed_aker(a[0], a[1], float(a[2]), float(a[3]), int(a[4]), a[5], a[6] if len(a) > 6 else "trace")
     elif cmd == "untimed-aker":
-        return timed_aker(a[0], a[1], float(a[2]), float(a[3]), int(a[4]), a[5], "trace", timed=False)
+        return timed_aker(a[0], a[1], float(a[2]), float(a[3]), int(a[4]), a[5], a[6] if len(a) > 6 else "trace", timed=False)
     elif cmd == "timed-aker-vec":
         return timed_aker(a[0], a[1], float(a[2]), float(a[3]), int(a[4]), a[5], "trace", vector_only=True, timed=False)
     elif cmd == "stamp-aker":

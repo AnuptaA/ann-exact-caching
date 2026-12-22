@@ -35,24 +35,41 @@ def test_untimed_jobs_and_oracle(dataset, stream, oracle, monkeypatch, tmp_path)
         assert args[f"{cell}_oracleA_s0"].debt_budget == 60 and args[f"{cell}_oracleA_s0"].backend_file
 
 
-def test_timed_part_and_replay(monkeypatch, tmp_path):
-    cell, budget = setup("triviaqa", monkeypatch, tmp_path)
-    steps = run.post("triviaqa", cell, budget, 8)
+def test_timed_part_and_replay_on_spacev(monkeypatch, tmp_path):
+    cell, budget = setup("spacev", monkeypatch, tmp_path)
+    steps = run.post("spacev", cell, budget, 8)
     names = [s[0] for s in steps]
     assert names == [f"{cell}_drift_{v}_timed_s0" for v in ("none", "debt")] + [f"{cell}_qvcache_timed", f"{cell}_replay"]
     by = {s[0]: s for s in steps}
     for v in ("none", "debt"):
         a = parse(by[f"{cell}_drift_{v}_timed_s0"][1])
         assert a.timing_every == 1 and a.timing_compose_every == 50 and a.log_served
-        assert a.timing_compose.endswith("backend_s50_lat.npy") and a.seed == 0 and a.stream == "shift"
+        assert a.timing_compose.endswith("backend_s50_lat.npy") and a.seed == 0 and a.stream == "multishift"
         assert by[f"{cell}_drift_{v}_timed_s0"][2].endswith("ogreedy.json")
     qv = by[f"{cell}_qvcache_timed"]
-    assert "baseline_runs.py qv-drift" in qv[1] and "--stream shift" in qv[1] and "--qv-res qvcache_det" in qv[1]
-    assert qv[2].endswith("runs/qv.json") and "QV_DIR=" in qv[1]
+    assert "baseline_runs.py qv-drift" in qv[1] and "--stream multishift" in qv[1] and "--qv-res qvcache_det" in qv[1]
+    assert qv[2].endswith("runs/qv.json") and "QV_DIR=" in qv[1] and "--untimed" not in qv[1]
     replay = by[f"{cell}_replay"][1]
-    assert replay.count("--arm ") == 6 and "--arm none" in replay and "--per-batch 1000" in replay and "--stream-name shift" in replay
-    assert f"--arm aker={tmp_path}/runs/p03c-aker-timed/triviaqa/{cell}_b0.01_aker_timed_shift/out/aker.json" in replay
+    assert replay.count("--arm ") == 6 and "--arm none" in replay and "--per-batch 1000" in replay and "--stream-name multishift" in replay
+    assert f"--arm aker={tmp_path}/runs/p16c-aker-timed/spacev/{cell}_b0.01_aker_timed_multishift/out/aker.json" in replay
     assert "--k-deep 100" in replay and f"--workload {cell}" in replay and "--n 1000000" in replay
+
+
+@pytest.mark.parametrize("dataset", ["triviaqa", "laion", "medrag"])
+def test_other_datasets_drift_untimed_without_replay(dataset, monkeypatch, tmp_path):
+    cell, budget = setup(dataset, monkeypatch, tmp_path)
+    steps = run.post(dataset, cell, budget, 8)
+    names = [s[0] for s in steps]
+    assert names == [f"{cell}_drift_{v}_s0" for v in ("none", "debt")] + [f"{cell}_qvcache_drift"]
+    assert not any(common.is_timed_step(n) for n in names)
+    for s in steps[:2]:
+        a = parse(s[1])
+        assert not a.timing_compose and a.log_served and a.stream == "shift"
+    assert "--untimed" in steps[2][1] and "--cpuset" not in steps[2][1]
+    assert {f.split("/")[0] for f in run.expected(dataset, cell, budget)} >= set(names)
+    assert not any("replay" in f for f in run.expected(dataset, cell, budget))
+    for name, _ in run.jobs(dataset, cell, budget, 8):
+        assert f"{name}/ogreedy.json" in set(run.expected(dataset, cell, budget))
 
 
 def test_replay_needs_the_phase7_aker_runs(monkeypatch, tmp_path):
@@ -73,8 +90,8 @@ def test_dry_run_is_short(monkeypatch, tmp_path):
     cell, budget = setup("laion", monkeypatch, tmp_path)
     assert {parse(common.run_command(s)).max_queries for _, s in run.jobs("laion", cell, budget, 8)} == {60000}
     by = {s[0]: s for s in run.post("laion", cell, budget, 8)}
-    assert "--n 3000" in by[f"{cell}_replay"][1] and "--max-queries 60000" in by[f"{cell}_qvcache_timed"][1]
-    assert parse(by[f"{cell}_drift_debt_timed_s0"][1]).max_queries == 60000
+    assert "--max-queries 60000" in by[f"{cell}_qvcache_drift"][1]
+    assert parse(by[f"{cell}_drift_debt_s0"][1]).max_queries == 60000
 
 
 def test_expected_matches_jobs_and_steps(monkeypatch, tmp_path):
@@ -119,7 +136,7 @@ def test_dry_run_keeps_every_arm_kind(monkeypatch, tmp_path):
     _, jobs = common.dry_trim([(cell, budget)], lambda c, b: run.jobs("triviaqa", c, b, 8))
     assert len(jobs) == 2
     steps = run.post("triviaqa", cell, budget, 8)
-    assert len({common.job_kind(cell, s[0]) for s in steps}) == 4
+    assert len({common.job_kind(cell, s[0]) for s in steps}) == 3
 
 
 def test_step_filter_and_timed_aker_run(monkeypatch):

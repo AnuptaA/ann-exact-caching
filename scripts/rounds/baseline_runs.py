@@ -53,7 +53,7 @@ def qv_drift(a):
     args = qv_cell(a, out)
     extra = ["--D", str(args["D"]), "--mini", str(args["mini"]), "--p", str(args["p"]), "--pca-dim", str(args["pca_dim"]),
              "--buckets", str(args["buckets"]), "--memory-L", str(args.get("memory_L", 128)),
-             "--strategy", args.get("strategy", "SEQUENTIAL_LRU_ADAPTIVE"), "--det", "--timed"]
+             "--strategy", args.get("strategy", "SEQUENTIAL_LRU_ADAPTIVE"), "--det"] + ([] if a.untimed else ["--timed"])
     for key in ("max_regions", "capacity", "regions_charged"):
         if args.get(key):
             extra += [f"--{key.replace('_', '-')}", str(args[key])]
@@ -83,6 +83,7 @@ def main():
     q.add_argument("--backend-target", default="0.95")
     q.add_argument("--warmup", type=int, default=None)
     q.add_argument("--max-queries", type=int, default=0)
+    q.add_argument("--untimed", action="store_true", help="hit rate and recall only")
     q.add_argument("--qv-res", default="qvcache_det", help="the tuning runs' folder under RES (Phase 7: baseline_settings.qv_res())")
     a = ap.parse_args()
     qv_drift(a)
