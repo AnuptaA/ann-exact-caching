@@ -16,7 +16,7 @@ sys.path.insert(0, str(REPO / "scripts" / "rounds"))
 import baseline_settings as bs
 import common
 
-ROUNDS = ("p03-aker", "p04-qvcache", "p16-scale-prep", "p17-scale-ours", "p18-scale-aker", "p19-scale-qvcache")
+ROUNDS = ("p03-aker", "p04-qvcache", "p16-scale-prep", "p17a-scale-ours", "p18-scale-aker", "p19-scale-qvcache")
 
 
 def load(rnd):
@@ -138,7 +138,7 @@ def test_scale_rounds(dry):
     prep = load("p16-scale-prep")
     assert [s[0] for s in prep.post("spacev", "spacev-aker-0.6-n30000000", 0.01, 8)] == [
         "fetch_spacev1b", "base_100m", "spacev-aker-0.6_check", "spacev-aker-0.6-n30000000_prep"]
-    ours = load("p17-scale-ours")
+    ours = load("p17a-scale-ours")
     (name, sets), = [j for j in ours.jobs("spacev", "spacev-aker-0.6-n1000000", 0.01, 8) if j[0].endswith("_s0")]
     cmd = common.run_command(sets)
     assert "--core-shell-code sq" in cmd and "--backend-file" not in cmd and "--max-queries 30000" in cmd
@@ -149,12 +149,12 @@ def test_scale_rounds(dry):
     assert [mod.cells("scale") for mod in (prep, ours)] == [[], []]
     assert len(prep.cells("spacev")) == 16
     assert all(not (REPO / "scripts/rounds" / r / "scale.sh").exists() and (REPO / "scripts/rounds" / r / "spacev.sh").exists()
-               for r in ("p16-scale-prep", "p17-scale-ours", "p18-scale-aker", "p19-scale-qvcache"))
-    assert all("f07" < r for r in ("p16-scale-prep", "p17-scale-ours", "p18-scale-aker", "p19-scale-qvcache"))
+               for r in ("p16-scale-prep", "p17a-scale-ours", "p18-scale-aker", "p19-scale-qvcache"))
+    assert all("f07" < r for r in ("p16-scale-prep", "p17a-scale-ours", "p18-scale-aker", "p19-scale-qvcache"))
 
 
 def test_dry_trim_picks_the_smallest_scale_prefix(dry):
-    mod = load("p17-scale-ours")
+    mod = load("p17a-scale-ours")
     cells, js = common.dry_trim(mod.cells("spacev"), lambda c, b: mod.jobs("spacev", c, b, 8))
     assert cells == [("spacev-aker-0.6-n1000000", 0.01)] and len(js) == 1
 

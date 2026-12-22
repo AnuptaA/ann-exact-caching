@@ -86,7 +86,8 @@ PQ_DIR = {"spacev": "backends/spacev10m/diskann", "triviaqa": "backends/index_st
 DEEP_R = 100     # deep list asked on every miss (r07/r07b: the best value that meets the recall constraint)
 
 
-def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=True, variant=None, design_ef1=False):
+def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=True, variant=None, design_ef1=False,
+              tuning_cell=None):
     """Every option of a run that the final preset does not set: the cell's data, size and labels."""
     fam = family(cell)
     R = min(DEEP_R, L[fam])
@@ -95,7 +96,7 @@ def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=Tru
             f"out={out}", f"core_threads={threads}", f"seed={seed}"]
     if labels:       # update cells run on the exact backend: online_sim refuses index labels with a changing database
         sets += [f"backend_file={RES}/backends/{cell}/diskann.npz", "backend_target=0.95"]
-    tuning = REPO / tuning_input(cell, budget, variant)
+    tuning = REPO / tuning_input(tuning_cell or cell, budget, variant)
     if tuning.exists():
         ef1 = json.loads(tuning.read_text())["stage1"]["ef"]
     elif design_ef1 and not variant:

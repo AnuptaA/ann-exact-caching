@@ -703,9 +703,22 @@ def test_rounds_without_tuning_files_build_their_jobs(monkeypatch):
     e01 = load_round("e01-tune-budgets")
     cell, budget = e01.cells("spacev")[0]
     assert e01.jobs("spacev", cell, budget, 4) is not None
-    p17 = load_round("p17-scale-ours")
-    (c, b), = [x for x in p17.cells("spacev")][:1]
-    assert p17.jobs("spacev", c, b, 4)
+
+
+@pytest.mark.real_tuning
+def test_scale_prefixes_use_the_search_list_tuned_for_the_10m_cell(monkeypatch, tmp_path):
+    monkeypatch.setattr(common, "DRY", False)
+    p17 = load_round("p17a-scale-ours")
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    monkeypatch.setattr(common, "RES", "res")
+    c, b = [x for x in p17.cells("spacev") if x[0] == "spacev-aker-0.99-n30000000" and x[1] == 0.1][0]
+    with pytest.raises(SystemExit, match="no tuned ef1"):
+        p17.jobs("spacev", c, b, 4)
+    f = tmp_path / common.tuning_file("spacev-aker-0.99", 0.1, "native_m16")
+    f.parent.mkdir(parents=True)
+    f.write_text(json.dumps({"stage1": {"ef": 128}}))
+    (name, sets), = p17.jobs("spacev", c, b, 4)
+    assert "core_ef1=128" in sets and "budget=0.1" in sets
 
 
 def test_second_round_is_refused_while_the_lock_is_held(tmp_path):

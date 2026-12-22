@@ -102,6 +102,11 @@ def scale_cells():
     return [(f"spacev-aker-{z}-n{n}", b) for n in SCALE_N for z in SCALE_Z for b in SCALE_B]
 
 
+def scale_parent(cell):
+    """'spacev-aker-0.6' of 'spacev-aker-0.6-n1000000': the 10M cell the prefix is a smaller or larger copy of."""
+    return re.sub(r"-n\d+$", "", cell)
+
+
 def scale_split(cell):
     """('0.6', 1000000) of 'spacev-aker-0.6-n1000000'."""
     m = re.match(r"spacev-aker-([0-9.]+)-n(\d+)$", cell)

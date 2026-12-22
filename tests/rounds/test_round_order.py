@@ -12,7 +12,7 @@ NEEDS = {
     "p10-ablations": ["p02-headline"],
     "p12-drift": ["p03-aker", "p04-qvcache"],
     "p16b-qvcache-rerun": ["p04-qvcache"],
-    "p17-scale-ours": ["p16-scale-prep"],
+    "p17a-scale-ours": ["p16-scale-prep"],
     "p18-scale-aker": ["p03-aker", "p16-scale-prep"],
     "p19-scale-qvcache": ["p04-qvcache", "p16-scale-prep"],
     "p20-sensitivity": ["p02-headline", "p19-scale-qvcache"],
