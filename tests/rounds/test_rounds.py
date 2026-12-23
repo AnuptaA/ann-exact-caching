@@ -753,37 +753,47 @@ def test_second_triviaqa_instance_gets_its_own_s3_folder_and_a_merge(monkeypatch
     assert merge_results.merge(root, ["triviaqa", "triviaqa2"], tmp_path / "out") == 2
     assert (tmp_path / "out" / "b_final" / "f.json").read_text() == "triviaqa2"
     (root / "triviaqa2" / "a_final").mkdir()
+    (root / "triviaqa2" / "a_final" / "f.json").write_text("other")
     with pytest.raises(SystemExit):
         merge_results.merge(root, ["triviaqa", "triviaqa2"], tmp_path / "out2")
 
 
-def test_merge_ignores_placeholders_and_shared_build_steps(tmp_path):
+def _step(root, label, name, files):
+    d = root / label / name
+    d.mkdir(parents=True, exist_ok=True)
+    for fname, text in files.items():
+        (d / fname).write_text(text)
+
+
+BOOK = {"DONE": "rc 0", "log.txt": "skipped: x exists", "job.json": '{"skipped": true}'}
+
+
+def test_merge_skipped_and_copied_steps(tmp_path):
     import merge_results
 
     root = tmp_path / "p04-qvcache"
-    for label, name, text in (
-        ("triviaqa2", "c_final", "{}"),
-        ("triviaqa-laion", "c_final", '{"setting": 1}'),
-        ("triviaqa2", "build_qvcache", "a"),
-        ("triviaqa-laion", "build_qvcache", "b"),
-    ):
-        (root / label / name).mkdir(parents=True, exist_ok=True)
-        (root / label / name / "f.json").write_text(text)
-    (root / "triviaqa2" / "d_final").mkdir()
-    (root / "triviaqa2" / "d_final" / "job.json").write_text('{"skipped": true}')
-    (root / "triviaqa-laion" / "d_final").mkdir()
-    (root / "triviaqa-laion" / "d_final" / "f.json").write_text("real")
+    # skipped on one instance (marker, log, DONE), run on the other
+    _step(root, "triviaqa2", "c_final", {"final.json": "{}", **BOOK})
+    _step(root, "triviaqa-laion", "c_final", {"final.json": '{"setting": 1}', "runs.json": "r", **BOOK})
+    # built on every instance, nothing but bookkeeping
+    for label in ("triviaqa2", "triviaqa-laion"):
+        _step(root, label, "build_qvcache", BOOK)
+    # one-file copy of a four-file folder
+    _step(root, "triviaqa-medrag", "c_final", {"final.json": '{"setting": 1}'})
     out = tmp_path / "out"
-    assert merge_results.merge(root, ["triviaqa2", "triviaqa-laion"], out) == 3
-    assert (out / "c_final" / "f.json").read_text() == '{"setting": 1}'
-    assert (out / "d_final" / "f.json").read_text() == "real"
+    assert merge_results.merge(root, ["triviaqa2", "triviaqa-laion", "triviaqa-medrag"], out) == 2
+    assert (out / "c_final" / "runs.json").exists()
+    out2 = tmp_path / "out2"
+    assert merge_results.merge(root, ["triviaqa-medrag", "triviaqa-laion"], out2) == 2
+    assert (out2 / "c_final" / "runs.json").exists()
 
 
-def test_merge_accepts_identical_copies(tmp_path):
+def test_merge_rejects_different_results(tmp_path):
     import merge_results
 
     root = tmp_path / "p04-qvcache"
-    for label in ("triviaqa-medrag", "triviaqa-laion"):
-        (root / label / "x_final").mkdir(parents=True)
-        (root / label / "x_final" / "final.json").write_text('{"a": 1}')
-    assert merge_results.merge(root, ["triviaqa-medrag", "triviaqa-laion"], tmp_path / "out") == 1
+    _step(root, "a", "x_final", {"final.json": '{"setting": 1}', **BOOK})
+    _step(root, "b", "x_final", {"final.json": '{"setting": 2}', **BOOK})
+    with pytest.raises(SystemExit):
+        merge_results.merge(root, ["a", "b"], tmp_path / "out")
+
