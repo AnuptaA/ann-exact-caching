@@ -36,3 +36,12 @@ def test_dry_runs_every_arm_once(monkeypatch, tmp_path):
     run = lib.load_jobs("p10-ablations")
     cells, jobs = common.dry_trim(run.cells("spacev"), lambda c, b: run.jobs("spacev", c, b, 8))
     assert cells == [("spacev-aker-0.6", 0.01)] and len(jobs) == 9
+
+
+def test_p10b_runs_only_missing_arms_on_spacev_and_medrag():
+    from roundlib import load_jobs
+    rerun = load_jobs("p10b-ablations")
+    assert set(rerun.arms("spacev-aker-0.6")) == {"ballk", "bestball", "nocalib", "oracle", "exact"}
+    assert set(rerun.arms("medrag-ip-100k")) == {"ballk", "bestball", "nocalib", "oracle", "exact"}
+    assert len(rerun.arms("rc-diffusiondb")) == 9 and "sq4" in rerun.arms("rc-diffusiondb")
+    assert rerun.P10.RUN == "p10b-ablations"
