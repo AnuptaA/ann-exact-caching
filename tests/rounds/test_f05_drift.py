@@ -156,3 +156,18 @@ def test_step_filter_and_timed_aker_run(monkeypatch):
     assert common.aker_timed_run("medrag") == "p24-aker-timed"
     assert common.aker_timed_run("triviaqa") == "p03c-aker-timed"
     assert common.aker_timed_run("spacev") == "p16c-aker-timed"
+
+
+def test_rerun_round_reuses_ours_and_renames_steps(monkeypatch, tmp_path):
+    cell, budget = setup("spacev", monkeypatch, tmp_path)
+    rerun = load_jobs("p16e-drift-rerun")
+    steps = rerun.post("spacev", cell, budget, 8)
+    assert [s[0] for s in steps] == [f"{cell}_qvcache_timed_r2", f"{cell}_replay_r2"]
+    replay = steps[1][1]
+    for v in ("none", "debt"):
+        assert f"--arm ours_{v}={tmp_path}/runs/p12-drift/spacev/{cell}_drift_{v}_timed_s0/ogreedy.json" in replay
+    assert str(tmp_path / "runs" / "p16e-drift-rerun") in steps[1][2]
+    assert common.is_timed_step(steps[0][0]) and common.is_timed_step(steps[1][0])
+    assert rerun.jobs("spacev", cell, budget, 8) == []
+    assert rerun.expected("spacev", cell, budget) == [f"{cell}_qvcache_timed_r2/runs/qv.json", f"{cell}_qvcache_timed_r2/DONE",
+                                                      f"{cell}_replay_r2/replay.json", f"{cell}_replay_r2/DONE"]

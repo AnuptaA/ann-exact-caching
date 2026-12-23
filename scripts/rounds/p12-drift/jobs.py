@@ -15,6 +15,8 @@ import baselines
 import common
 
 RUN = "p12-drift"
+SUFFIX = ""         # set by a rerun round: names of the QVCache and replay steps
+OURS_RUN = None     # set by a rerun round: the round whose ReCal drift runs are reused
 DRIFT = {"spacev": ("spacev-aker-0.6", 0.01, "multishift"), "triviaqa": ("triviaqa-ip-0.6", 0.01, "shift"),
          "laion": ("rc-diffusiondb", 0.01, "shift"), "medrag": ("medrag-ip-100k", 0.001, "shift")}
 DEBT_OFF = ["debt_budget=0", "debt_auto=False"]
@@ -96,7 +98,7 @@ def timed_name(cell, arm, dataset="spacev"):
 
 
 def qv_name(cell, dataset):
-    return f"{cell}_qvcache_{'timed' if timed(dataset) else 'drift'}"
+    return f"{cell}_qvcache_{'timed' if timed(dataset) else 'drift'}{SUFFIX}"
 
 
 def post(dataset, cell, budget, threads):
@@ -118,6 +120,9 @@ def post(dataset, cell, budget, threads):
     for variant, extra in VARIANTS.items():
         name = timed_name(cell, f"drift_{variant}", dataset)
         out = run_dir(dataset, name)
+        if OURS_RUN:
+            replay.append(f"ours_{variant}={common.RUNS / OURS_RUN / dataset / name / 'ogreedy.json'}")
+            continue
         sets = base(dataset, cell, budget, name, threads, 0) + sets_timing + extra
         steps.append((name, common.run_command(["preset=final"] + sets), str(out / "ogreedy.json"), []))
         replay.append(f"ours_{variant}={out / 'ogreedy.json'}")
@@ -131,7 +136,7 @@ def post(dataset, cell, budget, threads):
     replay.append(f"qvcache={out / 'runs' / 'qv.json'}")
     if not is_timed:
         return steps
-    name = f"{cell}_replay"
+    name = f"{cell}_replay{SUFFIX}"
     out = run_dir(dataset, name) / "replay.json"
     steps.append((name, baselines.replay_command(cell, stream, replay, R, out, DRY_REPLAY_N if common.DRY else 1000000),
                   str(out), []))
@@ -143,11 +148,11 @@ def expected(dataset, cell, budget):
     files = []
     for variant in VARIANTS:
         run = timed_name(cell, f"drift_{variant}", dataset)
-        files += [f"{run}/ogreedy.json", f"{run}/DONE"]
-    if stream_of(cell) == "shift":
+        files += [] if OURS_RUN else [f"{run}/ogreedy.json", f"{run}/DONE"]
+    if stream_of(cell) == "shift" and not OURS_RUN:
         for phase in ("A", "B"):
             files += [f"{cell}_oracle{phase}_s0/ogreedy.json", f"{cell}_oracle{phase}_s0/DONE"]
     files += [f"{qv_name(cell, dataset)}/runs/qv.json", f"{qv_name(cell, dataset)}/DONE"]
     if timed(dataset):
-        files += [f"{cell}_replay/replay.json", f"{cell}_replay/DONE"]
+        files += [f"{cell}_replay{SUFFIX}/replay.json", f"{cell}_replay{SUFFIX}/DONE"]
     return files
