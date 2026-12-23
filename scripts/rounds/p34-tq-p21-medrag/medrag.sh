@@ -1,7 +1,7 @@
 #!/bin/bash
-# p33-tq-p21-medrag: TriviaQA p21-drift-extra (p12-drift ran on MedRAG as p31) hosted on the MedRAG instance, untimed steps only
+# p34-tq-p21-medrag: TriviaQA p21-drift-extra (p12-drift ran on MedRAG as p31) hosted on the MedRAG instance, untimed steps only
 # results in S3 under triviaqa-medrag
-# Needs: the TriviaQA inputs, the QVCache setting of the 0.6 cell at 1% (p04 on triviaqa2) and the untimed Aker and
+# Needs: the TriviaQA inputs (including results/online/triviaqa-ip-0.6/clusters.npy), the QVCache setting of the 0.6 cell at 1% (p04 on triviaqa2) and the untimed Aker and
 # Proximity+ drift runs of p03-aker (triviaqa2), all fetched from S3.
 DS=triviaqa
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
