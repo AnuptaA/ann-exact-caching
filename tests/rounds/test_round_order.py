@@ -26,7 +26,7 @@ NEEDS = {
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 36
+    assert len(FINAL) == 37
 
 
 def test_dependencies_sort_first():
