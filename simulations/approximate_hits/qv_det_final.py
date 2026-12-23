@@ -140,6 +140,14 @@ def select(plan, out_name):
     return missing
 
 
+def with_all_full_runs(w, b, settings):
+    """settings plus every other full-stream run of the cell (they are shared across targets), for the selection only."""
+    known = {tag for tag, _ in settings}
+    extra = [(f.stem[len("full_"):], None) for f in sorted(runs_dir(w, b).glob("full_*.json"))
+             if f.stem[len("full_"):] not in known]
+    return settings + extra
+
+
 def capped_plan(w, b, prefix, top):
     """Full-stream plan of the best region-capped prefix settings, chosen like the uncapped ones; None if there is none.
     A cap bounds the region records, so these fit the budget at any full-stream region count."""
@@ -162,11 +170,15 @@ def main():
     ap.add_argument("--target", type=float, default=0.9, help="11-27, T sweep: the retention target the settings are chosen for; "
                     "the result goes to final_T<target>.json (0.9: final.json); full-stream runs are shared across targets")
     ap.add_argument("--tol", type=float, default=0.0, help="selection floor = target - tol (the file name keeps the target)")
+    ap.add_argument("--pool-full", action="store_true", help="select among every full-stream run of the cell, not only the ones "
+                    "confirmed for this target (a setting chosen for another target may meet this one)")
+    ap.add_argument("--out-suffix", default="", help="appended to the final file name (before .json), so an earlier file is kept")
     ap.add_argument("--top", type=int, default=3, help="prefix settings confirmed on the full stream per cell")
     a = ap.parse_args()
     global TARGET
     TARGET = a.target - a.tol
     out_name = "final.json" if abs(a.target - 0.9) < 1e-9 else f"final_T{a.target:g}.json"
+    out_name = out_name[:-len(".json")] + a.out_suffix + ".json"
     if not a.timed:
         plan = {}
         for c in a.cells:
@@ -179,7 +191,8 @@ def main():
             if not plan[(w, b)]:
                 sys.exit(f"{c}: every candidate setting is infeasible at this budget")
         confirm(plan, a.workers)
-        missing = select(plan, out_name)
+        pool = {k: with_all_full_runs(*k, cs) for k, cs in plan.items()} if a.pool_full else plan
+        missing = select(pool, out_name)
         # every uncapped candidate outgrew the budget on the full stream: confirm the region-capped candidates
         fallback = {}
         for m in missing:
