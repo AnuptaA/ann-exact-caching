@@ -2,6 +2,7 @@
 
   python scripts/rounds/peer.py fetch-qv CELL BUDGET [--wait-minutes N]
   python scripts/rounds/peer.py fetch-inputs
+  python scripts/rounds/peer.py fetch-aker-drift CELL BUDGET STREAM
   python scripts/rounds/peer.py skip-markers CELL BUDGET [CELL BUDGET ...]
 
 Looks for <cell>_b<budget>_final/final.json and <cell>_b<budget>_tuned/<tuned json> under each label in
@@ -11,6 +12,9 @@ the tuned json and the runs/full_<setting>.json stub (its args) that qv_det_fina
 fetch-inputs copies the TriviaQA inputs (inputs/final/triviaqa in the results bucket) into the repo layout of an instance that
 did not prepare them: base vectors, DiskANN labels, PQ files, preps, tuned Aker settings. Existing files of other datasets are
 kept; tuned_settings.json is merged by key.
+
+fetch-aker-drift copies the untimed Aker and Proximity+ drift runs of p03-aker from the first peer label that has them into
+this instance's run folder, where p12-drift looks for them.
 
 skip-markers creates the done-marker files of a p04-qvcache cell, so a p04-qvcache run that has not reached the cell skips
 its untimed steps (the cell runs on another instance). Run it only for cells that have not started.
@@ -59,6 +63,9 @@ def write_peer(cell: str, budget: float, final: dict, tuned: dict) -> None:
     d = common.REPO / bs.qv_cell_dir(cell, budget)
     (d / "runs").mkdir(parents=True, exist_ok=True)
     (d / "final.json").write_text(json.dumps(final, indent=1))
+    pca = d.parent / "base_pca100k.bin"     # the workload's PCA sample is seeded and the same on every instance
+    if pca.exists() and not (d / pca.name).exists():
+        os.link(pca, d / pca.name)
     (d / "runs" / f"full_{final['setting']}.json").write_text(json.dumps({"args": tuned["args"]}, indent=1))
     path = common.REPO / bs.tuned_path("qvcache", cell, budget)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -124,6 +131,23 @@ def fetch_inputs() -> int:
     return 0
 
 
+def fetch_aker_drift(cell: str, budget: float, stream: str) -> int:
+    for mode in ("aker", "prox"):
+        name = f"{cell}_b{budget:g}_{mode}_untimed_{stream}"
+        dst = common.RUNS / "p03-aker" / "triviaqa" / name / "out"
+        for label in LABELS:
+            dst.mkdir(parents=True, exist_ok=True)
+            src = f"{peer_base()}/p03-aker/{label}/{name}/out"
+            subprocess.run(["aws", "s3", "sync", src, str(dst), "--only-show-errors"])
+            if (dst / "aker.json").exists():
+                break
+        else:
+            print(f"no peer drift run {name} under {LABELS}", flush=True)
+            return 1
+    print("fetched the Aker and Proximity+ drift runs", flush=True)
+    return 0
+
+
 def p04_markers(cell: str, budget: float) -> list[Path]:
     """Marker files of the untimed steps of one p04-qvcache cell (k = 10, T = 0.9)."""
     spec = importlib.util.spec_from_file_location("p04_jobs", Path(__file__).parent / "p04-qvcache" / "jobs.py")
@@ -149,12 +173,14 @@ def skip_markers(pairs: list[tuple[str, float]]) -> int:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["fetch-qv", "fetch-inputs", "skip-markers"])
+    ap.add_argument("cmd", choices=["fetch-qv", "fetch-inputs", "fetch-aker-drift", "skip-markers"])
     ap.add_argument("items", nargs="*")
     ap.add_argument("--wait-minutes", type=float, default=0)
     a = ap.parse_args(argv)
     if a.cmd == "fetch-inputs":
         return fetch_inputs()
+    if a.cmd == "fetch-aker-drift":
+        return fetch_aker_drift(a.items[0], float(a.items[1]), a.items[2])
     if a.cmd == "skip-markers":
         return skip_markers([(c, float(b)) for c, b in zip(a.items[::2], a.items[1::2])])
     return fetch_qv(a.items[0], float(a.items[1]), a.wait_minutes)

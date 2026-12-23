@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -135,3 +136,31 @@ def test_replay_entry_follows_both_budgets_of_a_cell(monkeypatch):
     assert names[-1] == "triviaqa-ip-0.6_b0.1_timed" and not any("replay" in n for n in names)
     monkeypatch.setattr(common, "DRY", True)
     assert mod.cells("triviaqa") == mod.P06B.cells("triviaqa")
+
+
+def test_fetch_links_the_workload_pca_sample(monkeypatch, tmp_path):
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    monkeypatch.setattr(common, "RES", "res")
+    d = tmp_path / bs.qv_cell_dir("c-a", 0.01)
+    pca = d.parent / "base_pca100k.bin"
+    pca.parent.mkdir(parents=True)
+    pca.write_bytes(b"sample")
+    peer.write_peer("c-a", 0.01, {"setting": "s1"}, {"setting": "s1", "args": {}})
+    assert (d / "base_pca100k.bin").read_bytes() == b"sample"
+
+
+def test_fetch_aker_drift_names_and_destination(monkeypatch, tmp_path):
+    monkeypatch.setattr(common, "RUNS", tmp_path)
+    monkeypatch.setattr(common, "S3", "s3://b/runs/final")
+    monkeypatch.setattr(peer, "LABELS", ["one"])
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        dst = Path(cmd[4])
+        (dst / "aker.json").write_text("{}")
+
+    monkeypatch.setattr(peer.subprocess, "run", fake_run)
+    assert peer.fetch_aker_drift("c-a", 0.01, "shift") == 0
+    assert calls[0][3] == "s3://b/runs/final/p03-aker/one/c-a_b0.01_aker_untimed_shift/out"
+    assert (tmp_path / "p03-aker" / "triviaqa" / "c-a_b0.01_prox_untimed_shift" / "out" / "aker.json").exists()
