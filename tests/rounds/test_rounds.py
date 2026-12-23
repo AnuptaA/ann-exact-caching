@@ -755,3 +755,25 @@ def test_second_triviaqa_instance_gets_its_own_s3_folder_and_a_merge(monkeypatch
     (root / "triviaqa2" / "a_final").mkdir()
     with pytest.raises(SystemExit):
         merge_results.merge(root, ["triviaqa", "triviaqa2"], tmp_path / "out2")
+
+
+def test_merge_ignores_placeholders_and_shared_build_steps(tmp_path):
+    import merge_results
+
+    root = tmp_path / "p04-qvcache"
+    for label, name, text in (
+        ("triviaqa2", "c_final", "{}"),
+        ("triviaqa-laion", "c_final", '{"setting": 1}'),
+        ("triviaqa2", "build_qvcache", "a"),
+        ("triviaqa-laion", "build_qvcache", "b"),
+    ):
+        (root / label / name).mkdir(parents=True, exist_ok=True)
+        (root / label / name / "f.json").write_text(text)
+    (root / "triviaqa2" / "d_final").mkdir()
+    (root / "triviaqa2" / "d_final" / "job.json").write_text('{"skipped": true}')
+    (root / "triviaqa-laion" / "d_final").mkdir()
+    (root / "triviaqa-laion" / "d_final" / "f.json").write_text("real")
+    out = tmp_path / "out"
+    assert merge_results.merge(root, ["triviaqa2", "triviaqa-laion"], out) == 3
+    assert (out / "c_final" / "f.json").read_text() == '{"setting": 1}'
+    assert (out / "d_final" / "f.json").read_text() == "real"
