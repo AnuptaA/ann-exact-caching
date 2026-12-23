@@ -1,6 +1,6 @@
 #!/bin/bash
-# p30-tq-drift-spacev: TriviaQA drift rounds (p12-drift, p21-drift-extra) hosted on the SPACEV instance, untimed steps only
-# (moved here from MedRAG, which is busy); results in S3 under triviaqa-spacev
+# p32-tq-p21-spacev: TriviaQA p21-drift-extra (p12-drift runs on MedRAG as p31) hosted on the SPACEV instance, untimed steps only
+# results in S3 under triviaqa-spacev
 # Needs: the TriviaQA inputs, the QVCache setting of the 0.6 cell at 1% (p04 on triviaqa2) and the untimed Aker and
 # Proximity+ drift runs of p03-aker (triviaqa2), all fetched from S3.
 DS=triviaqa
@@ -17,7 +17,7 @@ fi
 "$PY" scripts/rounds/peer.py fetch-qv triviaqa-ip-0.6 0.01 --wait-minutes 0 || exit 1
 "$PY" scripts/rounds/peer.py fetch-aker-drift triviaqa-ip-0.6 0.01 shift || exit 1
 bad=0
-for r in p12-drift p21-drift-extra; do
+for r in p21-drift-extra; do
   "$PY" scripts/rounds/run.py "$r" "$DS" || bad=1
 done
 exit $bad
