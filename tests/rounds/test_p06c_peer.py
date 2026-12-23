@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -164,3 +165,30 @@ def test_fetch_aker_drift_names_and_destination(monkeypatch, tmp_path):
     assert peer.fetch_aker_drift("c-a", 0.01, "shift") == 0
     assert calls[0][3] == "s3://b/runs/final/p03-aker/one/c-a_b0.01_aker_untimed_shift/out"
     assert (tmp_path / "p03-aker" / "triviaqa" / "c-a_b0.01_prox_untimed_shift" / "out" / "aker.json").exists()
+
+
+def test_fetch_lance_keeps_existing_reads_and_reports_missing_files(monkeypatch, tmp_path):
+    monkeypatch.setenv("RECAL_BUCKET", "b")
+    monkeypatch.setattr(peer.common, "REPO", tmp_path)
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        dst = Path(cmd[4])
+        if cmd[2] == "sync":
+            for cell in peer.LANCE_CELLS:
+                (dst / f"{cell}-lance").mkdir(parents=True, exist_ok=True)
+                (dst / f"{cell}-lance" / "lance.npz").write_text("x")
+                (dst / f"{cell}-lance" / "lance.json").write_text("{}")
+        else:
+            dst.write_text("fetched")
+        return types.SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(peer.subprocess, "run", fake_run)
+    kept = tmp_path / peer.common.RES / "timing_v6" / "triviaqa-ip-0.6-lance" / "depth" / "lance_s3_reads.json"
+    kept.parent.mkdir(parents=True)
+    kept.write_text("mine")
+    assert peer.fetch_lance() == 0
+    assert kept.read_text() == "mine"
+    assert (kept.parents[2] / "triviaqa-ip-0.99-lance" / "depth" / "lance_s3_reads.json").read_text() == "fetched"
+    assert sum(1 for c in calls if c[2] == "cp") == 1

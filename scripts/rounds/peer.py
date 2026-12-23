@@ -2,6 +2,7 @@
 
   python scripts/rounds/peer.py fetch-qv CELL BUDGET [--wait-minutes N]
   python scripts/rounds/peer.py fetch-inputs
+  python scripts/rounds/peer.py fetch-lance
   python scripts/rounds/peer.py fetch-aker-drift CELL BUDGET STREAM
   python scripts/rounds/peer.py skip-markers CELL BUDGET [CELL BUDGET ...]
 
@@ -12,6 +13,9 @@ the tuned json and the runs/full_<setting>.json stub (its args) that qv_det_fina
 fetch-inputs copies the TriviaQA inputs (inputs/final/triviaqa in the results bucket) into the repo layout of an instance that
 did not prepare them: base vectors, DiskANN labels, PQ files, preps, tuned Aker settings. Existing files of other datasets are
 kept; tuned_settings.json is merged by key.
+
+fetch-lance copies the LanceDB labels (lance.npz and lance.json) of both TriviaQA cells and the S3 read counts of the depth curve
+(lance_s3_reads.json, which the report leaves out without an error when it is missing). Existing files are kept.
 
 fetch-aker-drift copies the untimed Aker and Proximity+ drift runs of p03-aker from the first peer label that has them into
 this instance's run folder, where p12-drift looks for them.
@@ -131,6 +135,30 @@ def fetch_inputs() -> int:
     return 0
 
 
+LANCE_CELLS = ("triviaqa-ip-0.6", "triviaqa-ip-0.99")
+
+
+def fetch_lance() -> int:
+    bucket = os.environ.get("RECAL_BUCKET")
+    if not bucket:
+        raise SystemExit("set RECAL_BUCKET")
+    dst = common.REPO / common.RES / "backends"
+    dst.mkdir(parents=True, exist_ok=True)
+    rc = subprocess.run(["aws", "s3", "sync", f"s3://{bucket}/inputs/final/triviaqa/lance/backends", str(dst), "--only-show-errors"]).returncode
+    for cell in LANCE_CELLS:
+        reads = common.REPO / common.RES / "timing_v6" / f"{cell}-lance" / "depth" / "lance_s3_reads.json"
+        src = f"s3://{bucket}/runs/final/backend/triviaqa/results/timing_v6/{cell}-lance/depth/lance_s3_reads.json"
+        if not reads.exists():
+            reads.parent.mkdir(parents=True, exist_ok=True)
+            rc = rc or subprocess.run(["aws", "s3", "cp", src, str(reads), "--only-show-errors"]).returncode
+        if not (dst / f"{cell}-lance" / "lance.npz").exists() or not (dst / f"{cell}-lance" / "lance.json").exists() or not reads.exists():
+            print(f"missing LanceDB files for {cell}", flush=True)
+            rc = rc or 1
+    if rc == 0:
+        print("LanceDB labels and S3 read counts in place", flush=True)
+    return rc
+
+
 def fetch_aker_drift(cell: str, budget: float, stream: str) -> int:
     for mode in ("aker", "prox"):
         name = f"{cell}_b{budget:g}_{mode}_untimed_{stream}"
@@ -173,12 +201,14 @@ def skip_markers(pairs: list[tuple[str, float]]) -> int:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["fetch-qv", "fetch-inputs", "fetch-aker-drift", "skip-markers"])
+    ap.add_argument("cmd", choices=["fetch-qv", "fetch-inputs", "fetch-lance", "fetch-aker-drift", "skip-markers"])
     ap.add_argument("items", nargs="*")
     ap.add_argument("--wait-minutes", type=float, default=0)
     a = ap.parse_args(argv)
     if a.cmd == "fetch-inputs":
         return fetch_inputs()
+    if a.cmd == "fetch-lance":
+        return fetch_lance()
     if a.cmd == "fetch-aker-drift":
         return fetch_aker_drift(a.items[0], float(a.items[1]), a.items[2])
     if a.cmd == "skip-markers":
