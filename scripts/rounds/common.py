@@ -510,7 +510,9 @@ def working_state_report(run_dir):
     path = Path(run_dir) / "ogreedy.json"
     if not path.exists():
         return None
-    log = json.loads(path.read_text())["log"]
+    log = json.loads(path.read_text()).get("log")
+    if not log:
+        return None
     parts = {k: max((b["aux_bytes"][k] for b in log if b.get("aux_bytes")), default=0) for k in WORKING_STATE}
     total = sum(parts.values())
     charged = max((sum(b["charged_bytes"].values()) for b in log if b.get("charged_bytes")), default=0)

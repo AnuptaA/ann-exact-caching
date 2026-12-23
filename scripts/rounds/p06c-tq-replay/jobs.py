@@ -37,10 +37,10 @@ def qv_steps(cell, budget):
     marker = f"{d}/TIMED"
     c = f"{cell}:{budget:g}"
     wait = 0 if common.DRY else WAIT_MINUTES
-    fetched = d / "final.json"
+    fetched = d / "final.json"      # the cell step comes first: it resets a cell folder whose stamp differs
     return [
-        (f"{key}_timed_peerfetch", f"{PEER} fetch-qv {cell} {budget:g} --wait-minutes {wait}", str(fetched), []),
         P04.pipeline("triviaqa", cell, budget, 10)[0],
+        (f"{key}_timed_peerfetch", f"{PEER} fetch-qv {cell} {budget:g} --wait-minutes {wait}", str(fetched), []),
         (f"{key}_timed", f"{bs.qv_env(10, bs.QV_TIMED_CPUSET)} {P04.SIM}/qv_det_final.py {c} --workers 1 --timed"
                          f"{P04.final_args(bs.T0)} && touch {marker}", marker, []),
     ]

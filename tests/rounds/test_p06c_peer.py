@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import sys
 
@@ -98,3 +99,16 @@ def test_input_syncs_skip_large_diskann_index():
     syncs = {src: extra for src, _, extra in peer.input_syncs()}
     assert "ann_pq_*" in syncs["diskann/index_study/aker_tqa/index"]
     assert "diskann/index_study/aker_tqa" not in syncs
+
+
+def test_cell_step_runs_before_peer_fetch(monkeypatch):
+    spec = importlib.util.spec_from_file_location("p06c_jobs", REPO / "scripts" / "rounds" / "p06c-tq-replay" / "jobs.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    names = [s[0] for s in mod.qv_steps("triviaqa-ip-0.6", 0.01)]
+    assert names == ["triviaqa-ip-0.6_b0.01_cell", "triviaqa-ip-0.6_b0.01_timed_peerfetch", "triviaqa-ip-0.6_b0.01_timed"]
+
+
+def test_working_state_skips_marker_without_log(tmp_path):
+    (tmp_path / "ogreedy.json").write_text("{}")
+    assert common.working_state_report(tmp_path) is None
