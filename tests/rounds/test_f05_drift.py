@@ -171,3 +171,13 @@ def test_rerun_round_reuses_ours_and_renames_steps(monkeypatch, tmp_path):
     assert rerun.jobs("spacev", cell, budget, 8) == []
     assert rerun.expected("spacev", cell, budget) == [f"{cell}_qvcache_timed_r2/runs/qv.json", f"{cell}_qvcache_timed_r2/DONE",
                                                       f"{cell}_replay_r2/replay.json", f"{cell}_replay_r2/DONE"]
+
+
+def test_full_drift_rerun_runs_ours_again_under_its_own_name(monkeypatch, tmp_path):
+    cell, budget = setup("spacev", monkeypatch, tmp_path)
+    rerun = load_jobs("p16f-drift-rerun")
+    steps = rerun.post("spacev", cell, budget, 8)
+    names = [s[0] for s in steps]
+    assert names == [f"{cell}_drift_{v}_timed_s0" for v in ("none", "debt")] + [f"{cell}_qvcache_timed", f"{cell}_replay"]
+    assert all(str(tmp_path / "runs" / "p16f-drift-rerun") in s[2] for s in steps)
+    assert "--log-served" in steps[0][1]
