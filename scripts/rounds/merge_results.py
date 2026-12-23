@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Merge the result folders of one round that two instances wrote under different labels (triviaqa and triviaqa2) into one folder,
 for the figure and table code: merge_results.py ROOT/p04-qvcache OUT triviaqa triviaqa2. A step folder present under two labels
-is an error unless one copy is a placeholder (skip marker) or the step is built on every instance."""
+is an error unless one copy is a placeholder (skip marker) or the step is built on every instance or both copies are identical."""
 import json
 import shutil
 import sys
@@ -29,6 +29,12 @@ def is_placeholder(path: Path) -> bool:
     return True
 
 
+def same_files(a: Path, b: Path) -> bool:
+    files_a = sorted(f.relative_to(a) for f in a.rglob("*") if f.is_file())
+    files_b = sorted(f.relative_to(b) for f in b.rglob("*") if f.is_file())
+    return files_a == files_b and all((a / f).read_bytes() == (b / f).read_bytes() for f in files_a)
+
+
 def merge(round_dir: Path, labels: list[str], out: Path) -> int:
     seen = {}
     for label in labels:
@@ -40,7 +46,7 @@ def merge(round_dir: Path, labels: list[str], out: Path) -> int:
                 if is_placeholder(old):
                     seen[step.name] = label
                     continue
-                if step.name.endswith(BUILT_ON_EVERY_INSTANCE):
+                if step.name.endswith(BUILT_ON_EVERY_INSTANCE) or (step.is_dir() and same_files(old, step)):
                     continue
                 raise SystemExit(f"{step.name} is in both {seen[step.name]} and {label}")
             seen[step.name] = label

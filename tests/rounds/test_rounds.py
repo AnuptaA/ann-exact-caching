@@ -777,3 +777,13 @@ def test_merge_ignores_placeholders_and_shared_build_steps(tmp_path):
     assert merge_results.merge(root, ["triviaqa2", "triviaqa-laion"], out) == 3
     assert (out / "c_final" / "f.json").read_text() == '{"setting": 1}'
     assert (out / "d_final" / "f.json").read_text() == "real"
+
+
+def test_merge_accepts_identical_copies(tmp_path):
+    import merge_results
+
+    root = tmp_path / "p04-qvcache"
+    for label in ("triviaqa-medrag", "triviaqa-laion"):
+        (root / label / "x_final").mkdir(parents=True)
+        (root / label / "x_final" / "final.json").write_text('{"a": 1}')
+    assert merge_results.merge(root, ["triviaqa-medrag", "triviaqa-laion"], tmp_path / "out") == 1
