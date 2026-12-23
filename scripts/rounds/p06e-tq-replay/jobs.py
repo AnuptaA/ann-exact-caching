@@ -1,4 +1,4 @@
-"""p06d-tq-replay: p06b-replay on TriviaQA with the QVCache timed step run here on settings tuned by other instances.
+"""p06e-tq-replay: p06b-replay on TriviaQA with the QVCache timed step run here on settings tuned by other instances.
 
 Per cell and budget: wait for and fetch the peer's QVCache setting (p04-qvcache on triviaqa2 or triviaqa-medrag), build
 the cell file, time QVCache once (same step as p04-qvcache), then the p06b replay once both budgets of the cell have a
@@ -22,11 +22,24 @@ def _load(rnd):
 
 P04 = _load("p04-qvcache")
 P06B = _load("p06b-replay")
-RUN = "p06d-tq-replay"
+RUN = "p06e-tq-replay"
 P06B.RUN = RUN      # the replay and its manifest are written under this round, which is what syncs to S3
 PEER = f"{common.PY} scripts/rounds/peer.py"
 WAIT_MINUTES = 3 * 24 * 60
-cells = P06B.cells
+REPLAY = "replay|"
+
+
+def cells(dataset):
+    """Per cell: the QVCache steps of each budget, then a replay entry. The replay reads the timed recordings of both budgets,
+    so its steps are built only after the entries before it have run. The dry run keeps p06b's one cell with its replay."""
+    base = P06B.cells(dataset)
+    if common.DRY:
+        return base
+    out = []
+    for cell in dict.fromkeys(c for c, _ in base):
+        entries = [(c, b) for c, b in base if c == cell]
+        out += entries + [(REPLAY + cell, entries[-1][1])]
+    return out
 
 
 def jobs(dataset, cell, budget, threads):
@@ -49,8 +62,13 @@ def qv_steps(cell, budget):
 
 
 def post(dataset, cell, budget, threads):
-    return [P04.post_build()] + qv_steps(cell, budget) + P06B.post(dataset, cell, budget, threads)
+    if cell.startswith(REPLAY):
+        return P06B.post(dataset, cell[len(REPLAY):], budget, threads)
+    steps = [P04.post_build()] + qv_steps(cell, budget)
+    return steps + P06B.post(dataset, cell, budget, threads) if common.DRY else steps
 
 
 def expected(dataset, cell, budget):
-    return P06B.expected(dataset, cell, budget)
+    if cell.startswith(REPLAY):
+        return P06B.expected(dataset, cell[len(REPLAY):], budget)
+    return P06B.expected(dataset, cell, budget) if common.DRY else []

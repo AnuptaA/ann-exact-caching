@@ -102,7 +102,7 @@ def test_input_syncs_skip_large_diskann_index():
 
 
 def test_cell_step_runs_before_peer_fetch(monkeypatch):
-    spec = importlib.util.spec_from_file_location("p06c_jobs", REPO / "scripts" / "rounds" / "p06d-tq-replay" / "jobs.py")
+    spec = importlib.util.spec_from_file_location("p06c_jobs", REPO / "scripts" / "rounds" / "p06e-tq-replay" / "jobs.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     names = [s[0] for s in mod.qv_steps("triviaqa-ip-0.6", 0.01)]
@@ -115,9 +115,23 @@ def test_working_state_skips_marker_without_log(tmp_path):
 
 
 def test_replay_output_sits_under_this_round(monkeypatch, tmp_path):
-    spec = importlib.util.spec_from_file_location("p06d_jobs", REPO / "scripts" / "rounds" / "p06d-tq-replay" / "jobs.py")
+    spec = importlib.util.spec_from_file_location("p06d_jobs", REPO / "scripts" / "rounds" / "p06e-tq-replay" / "jobs.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    assert mod.P06B.RUN == "p06d-tq-replay"
+    assert mod.P06B.RUN == "p06e-tq-replay"
     monkeypatch.setattr(common, "RUNS", tmp_path)
-    assert mod.P06B.manifest_path("triviaqa") == tmp_path / "p06d-tq-replay" / "triviaqa" / "timed_arms.json"
+    assert mod.P06B.manifest_path("triviaqa") == tmp_path / "p06e-tq-replay" / "triviaqa" / "timed_arms.json"
+
+
+def test_replay_entry_follows_both_budgets_of_a_cell(monkeypatch):
+    spec = importlib.util.spec_from_file_location("p06e_jobs", REPO / "scripts" / "rounds" / "p06e-tq-replay" / "jobs.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    monkeypatch.setattr(common, "DRY", False)
+    cells = mod.cells("triviaqa")
+    assert cells == [("triviaqa-ip-0.6", 0.01), ("triviaqa-ip-0.6", 0.1), ("replay|triviaqa-ip-0.6", 0.1),
+                     ("triviaqa-ip-0.99", 0.01), ("triviaqa-ip-0.99", 0.1), ("replay|triviaqa-ip-0.99", 0.1)]
+    names = [s[0] for s in mod.post("triviaqa", "triviaqa-ip-0.6", 0.1, 8)]
+    assert names[-1] == "triviaqa-ip-0.6_b0.1_timed" and not any("replay" in n for n in names)
+    monkeypatch.setattr(common, "DRY", True)
+    assert mod.cells("triviaqa") == mod.P06B.cells("triviaqa")
