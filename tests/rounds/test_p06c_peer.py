@@ -102,7 +102,7 @@ def test_input_syncs_skip_large_diskann_index():
 
 
 def test_cell_step_runs_before_peer_fetch(monkeypatch):
-    spec = importlib.util.spec_from_file_location("p06c_jobs", REPO / "scripts" / "rounds" / "p06c-tq-replay" / "jobs.py")
+    spec = importlib.util.spec_from_file_location("p06c_jobs", REPO / "scripts" / "rounds" / "p06d-tq-replay" / "jobs.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     names = [s[0] for s in mod.qv_steps("triviaqa-ip-0.6", 0.01)]
@@ -112,3 +112,12 @@ def test_cell_step_runs_before_peer_fetch(monkeypatch):
 def test_working_state_skips_marker_without_log(tmp_path):
     (tmp_path / "ogreedy.json").write_text("{}")
     assert common.working_state_report(tmp_path) is None
+
+
+def test_replay_output_sits_under_this_round(monkeypatch, tmp_path):
+    spec = importlib.util.spec_from_file_location("p06d_jobs", REPO / "scripts" / "rounds" / "p06d-tq-replay" / "jobs.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.P06B.RUN == "p06d-tq-replay"
+    monkeypatch.setattr(common, "RUNS", tmp_path)
+    assert mod.P06B.manifest_path("triviaqa") == tmp_path / "p06d-tq-replay" / "triviaqa" / "timed_arms.json"

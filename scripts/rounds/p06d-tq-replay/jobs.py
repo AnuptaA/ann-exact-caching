@@ -1,4 +1,4 @@
-"""p06c-tq-replay: p06b-replay on TriviaQA with the QVCache timed step run here on settings tuned by other instances.
+"""p06d-tq-replay: p06b-replay on TriviaQA with the QVCache timed step run here on settings tuned by other instances.
 
 Per cell and budget: wait for and fetch the peer's QVCache setting (p04-qvcache on triviaqa2 or triviaqa-medrag), build
 the cell file, time QVCache once (same step as p04-qvcache), then the p06b replay once both budgets of the cell have a
@@ -22,6 +22,8 @@ def _load(rnd):
 
 P04 = _load("p04-qvcache")
 P06B = _load("p06b-replay")
+RUN = "p06d-tq-replay"
+P06B.RUN = RUN      # the replay and its manifest are written under this round, which is what syncs to S3
 PEER = f"{common.PY} scripts/rounds/peer.py"
 WAIT_MINUTES = 3 * 24 * 60
 cells = P06B.cells
