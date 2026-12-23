@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import baseline_settings as bs
 import common
 
-LABELS = os.environ.get("RECAL_PEER_LABELS", "triviaqa2,triviaqa-medrag,triviaqa-laion").split(",")
+LABELS = os.environ.get("RECAL_PEER_LABELS", "triviaqa2,triviaqa-medrag,triviaqa-laion,triviaqa-spacev").split(",")
 POLL_SECONDS = 300
 
 
