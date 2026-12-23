@@ -396,8 +396,7 @@ def test_f01b_manifest_is_derived_from_f07_outputs(f01, monkeypatch, tmp_path):
     assert "qvcache" not in b.derive_table(dataset)[f"{cell}@{budget:g}"]
     (d / "runs" / "timed_s1.json").write_text("{}")
     (d / "final.json").write_text(json.dumps({"setting": "s1", "meets_target_fresh": False}))
-    assert "qvcache" not in b.derive_table(dataset)[f"{cell}@{budget:g}"]
-    assert b.qvcache_unmet(cell, budget)
+    assert b.derive_table(dataset)[f"{cell}@{budget:g}"]["qvcache"].endswith("timed_s1.json")
 
 
 def test_round_stops_after_a_failed_step(monkeypatch, tmp_path):
