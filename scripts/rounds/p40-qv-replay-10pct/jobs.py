@@ -1,9 +1,11 @@
-"""p39-qv-replay-10pct (SPACEV): the throughput replay of QVCache at 10% for spacev-aker-0.6 and spacev-aker-0.99.
+"""p40-qv-replay-10pct (SPACEV): the throughput replay of QVCache at 10% for spacev-aker-0.6 and spacev-aker-0.99.
 
 p06b-replay left QVCache out of these two replays because its final setting missed the retention target (0.863 and 0.752). QVCache
 is reported as it runs, so the replay is run here with the setting already in final.json (no retuning) and its timed recording from
-p04-qvcache. The replay has two arms in one backend start: none (no cache, to compare with the none arm of the p06b replay of the
-same cell and check that the numbers are comparable) and qvcache@0.1. The finished p06b replays are not rerun or changed.
+p04-qvcache. The replay has three arms in one backend start: none (no cache) and ours@0.1 (the same recording as in the p06b replay
+of the cell), to check that the numbers are comparable with that replay, and qvcache@0.1. ours comes before qvcache because the
+driver reads the warm-up from the first recorded arm and QVCache's recording does not carry it. The finished p06b replays are not
+rerun or changed.
 Timed: run it with nothing else on the machine."""
 import importlib.util
 import sys
@@ -13,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import common
 
-RUN = "p39-qv-replay-10pct"
+RUN = "p40-qv-replay-10pct"
 BUDGET = 0.1
 CELLS = ("spacev-aker-0.6", "spacev-aker-0.99")
 
@@ -41,9 +43,10 @@ def post(dataset, cell, budget, threads):
     recording = P06B.qvcache_timed(cell, budget)
     if recording is None or not (common.REPO / recording).exists():
         raise SystemExit(f"no timed QVCache recording for {cell}@{budget:g}: {recording}")
+    ours = F01.root(dataset) / f"{cell}_b{budget:g}_ours" / "ogreedy.json"
     out = common.RUNS / RUN / dataset / f"{cell}_replay_qv10" / "replay.json"
     args = ["replay", "--cell", cell, "--out", out, "--check", F01.check_path(dataset, cell),
-            "--arm", "none", "--arm", f"qvcache@{budget:g}={common.REPO / recording}"]
+            "--arm", "none", "--arm", f"ours@{budget:g}={ours}", "--arm", f"qvcache@{budget:g}={common.REPO / recording}"]
     return [(f"{cell}_replay_qv10", F01.drv(*args), str(out), [])]
 
 
