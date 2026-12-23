@@ -6,7 +6,7 @@
   python scripts/rounds/peer.py skip-markers CELL BUDGET [CELL BUDGET ...]
 
 Looks for <cell>_b<budget>_final/final.json and <cell>_b<budget>_tuned/<tuned json> under each label in
-RECAL_PEER_LABELS (default triviaqa2,triviaqa-medrag), in RECAL_PEER_S3 (default the round S3 base). Writes final.json,
+RECAL_PEER_LABELS (default triviaqa2,triviaqa-medrag,triviaqa-laion), in RECAL_PEER_S3 (default the round S3 base). Writes final.json,
 the tuned json and the runs/full_<setting>.json stub (its args) that qv_det_final.py --timed reads.
 
 fetch-inputs copies the TriviaQA inputs (inputs/final/triviaqa in the results bucket) into the repo layout of an instance that
@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import baseline_settings as bs
 import common
 
-LABELS = os.environ.get("RECAL_PEER_LABELS", "triviaqa2,triviaqa-medrag").split(",")
+LABELS = os.environ.get("RECAL_PEER_LABELS", "triviaqa2,triviaqa-medrag,triviaqa-laion").split(",")
 POLL_SECONDS = 300
 
 
