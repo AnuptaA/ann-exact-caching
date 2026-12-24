@@ -1,12 +1,12 @@
 #!/bin/bash
-# p59c-dry-cutoffdiag: p59d-cutoff-diag in dry mode on spacev (the 1M prefix, both arms, short streams); results under /data/runs/dry59c
+# p59c-dry-cutoffdiag: p66-cutoff-diag in dry mode on spacev (the 1M prefix, both arms, short streams); results under /data/runs/dry59c
 DS=spacev
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
 PY="${RECAL_PY:-.venv-core/bin/python}"
 export RECAL_DRY=1 RECAL_RUNS=/data/runs/dry59c RECAL_LOGS=/data/logs/dry59c RECAL_S3=s3://${RECAL_BUCKET:?set RECAL_BUCKET}/runs/dry59c
 OUT=/data/runs/dry59c/p59c-dry-cutoffdiag/$DS
 mkdir -p "$OUT"
-ROUNDS="p59d-cutoff-diag"
+ROUNDS="p66-cutoff-diag"
 : > "$OUT/phases.tsv"
 bad=0
 for r in $ROUNDS; do

@@ -1,4 +1,4 @@
-"""p59c-dry-cutoffdiag and p59d-cutoff-diag: cutoff diagnostic runs."""
+"""p59c-dry-cutoffdiag and p66-cutoff-diag: cutoff diagnostic runs."""
 import importlib.util
 import json
 import os
@@ -17,8 +17,8 @@ import common
 
 
 def load():
-    path = REPO / "scripts" / "rounds" / "p59d-cutoff-diag" / "jobs.py"
-    spec = importlib.util.spec_from_file_location("p59d_jobs", path)
+    path = REPO / "scripts" / "rounds" / "p66-cutoff-diag" / "jobs.py"
+    spec = importlib.util.spec_from_file_location("p66_jobs", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -36,11 +36,11 @@ def tuned_repo(tmp_path, monkeypatch):
 
 
 def test_round_files():
-    for rnd in ("p59c-dry-cutoffdiag", "p59d-cutoff-diag"):
+    for rnd in ("p59c-dry-cutoffdiag", "p66-cutoff-diag"):
         d = REPO / "scripts" / "rounds" / rnd
         assert (d / "BRANCH").read_text().strip() == "recal"
         assert (d / "spacev.sh").exists()
-    assert 'ROUNDS="p59d-cutoff-diag"' in (REPO / "scripts/rounds/p59c-dry-cutoffdiag/spacev.sh").read_text()
+    assert 'ROUNDS="p66-cutoff-diag"' in (REPO / "scripts/rounds/p59c-dry-cutoffdiag/spacev.sh").read_text()
 
 
 def all_jobs(mod, cell_list):
