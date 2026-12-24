@@ -782,6 +782,7 @@ class Sim:
     def calibrate(self, t):
         """lambda from the labeled queries of the last --cal-span queries since
         the last reset (weighted normal bound, fixed order)."""
+        self._cutoff_diag = None
         fz = getattr(self.a, "freeze_lambda_at", 0)
         if fz < 0:
             fz = self.a.warmup          # -1: no recalibration after the warm-up
@@ -794,6 +795,8 @@ class Sim:
         if not self.cal:
             self.lam = None
             self.neff = None
+            if getattr(self.a, "cutoff_diag", False):
+                self._cutoff_diag = {"why": "no_labels"}
             return
         self.since_refresh += 1
         if t < getattr(self, "defer_cal_until", -1):      # alarm, audit mode: lambda stays while every hit is audited
@@ -819,9 +822,12 @@ class Sim:
         s = np.concatenate([c[1] for c in self.cal])
         y = np.concatenate([c[2] for c in self.cal])
         w = np.concatenate([c[3] for c in self.cal])
+        diag = {} if getattr(self.a, "cutoff_diag", False) else None
         self.lam = select_weighted(s, y, w, threshold_grid(s), self.cal_target(), self.a.delta,
-                                   start=getattr(self, "lam_start", None), min_neff=getattr(self.a, "min_neff", 0.0)) \
+                                   start=getattr(self, "lam_start", None), min_neff=getattr(self.a, "min_neff", 0.0),
+                                   diag=diag) \
             if len(s) >= 2 else None
+        self._cutoff_diag = diag if len(s) >= 2 or diag is None else {"why": "lt2_labels"}
         if getattr(self.a, "uncalibrated", False) and len(s) >= 2:
             # ablation: serve when the predicted recall is at least T (the logistic model's score is the logit)
             self.lam = float(np.log(self.T / (1 - self.T))) if getattr(self.a, "model", "logistic") == "logistic" else float(self.T)
@@ -2804,6 +2810,8 @@ class Sim:
                 self.calibrate(t)
                 self.log[-1]["n_eff"] = self.neff
                 self.log[-1]["lambda_next"] = self.lam
+                if getattr(a, "cutoff_diag", False):
+                    self.log[-1]["cutoff_diag"] = getattr(self, "_cutoff_diag", None)
                 self.cost.setdefault("calib_s", []).append(_t.perf_counter() - _c0)
                 self.cost.setdefault("calib_cpu_s", []).append(_t.process_time() - _cc0)      # 11-27: CPU seconds (immune to pauses)
                 if getattr(a, "og_dump", None) and self.cal:      # doc 9aw diagnostics: calibration composition
@@ -3131,6 +3139,8 @@ def make_parser():
                     help="reference runs: stop recalibrating lambda after this request (0 = never, -1 = after the warm-up)")
     ap.add_argument("--uncalibrated", action=argparse.BooleanOptionalAction, default=False,
                     help="ablation, no calibration: lambda is the score of predicted recall T (serve when the predicted recall is at least T)")
+    ap.add_argument("--cutoff-diag", action=argparse.BooleanOptionalAction, default=True,
+                    help="log in every batch entry why lambda is defined or not (logging only; changes no decision)")
     ap.add_argument("--oracle-serve", action=argparse.BooleanOptionalAction, default=False,
                     help="ablation: serve the largest set of queries, best true recall first, whose mean recall is at least T")
     ap.add_argument("--audit-target", type=int, default=30,

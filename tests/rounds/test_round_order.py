@@ -26,6 +26,7 @@ NEEDS = {
     "p21-drift-extra": ["p12-drift", "p03-aker", "p04-qvcache"],
     "p40b-decomp-jd": ["p02-headline"],
     "p51-scale-tuned": ["p16-scale-prep", "p17-scale-prep10m", "p50-scale-tune"],
+    "p59d-cutoff-diag": ["p16-scale-prep", "p50-scale-tune"],
     "p55-cachew": ["p01e-latency", "p06b-replay"],
     "p61-headline-newbudgets": ["p02-headline", "p60-ef1-newbudgets"],
     "p62-aker-newbudgets": ["p03-aker"],
@@ -39,7 +40,7 @@ NEEDS = {
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 56
+    assert len(FINAL) == 57
 
 
 def test_dependencies_sort_first():

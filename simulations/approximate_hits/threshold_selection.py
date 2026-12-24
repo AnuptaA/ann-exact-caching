@@ -140,14 +140,41 @@ def neff_at(s, w, lam):
     return float(w.sum() ** 2 / (w * w).sum()) if len(w) else 0.0
 
 
-def select_weighted(s_cal, y_cal, w_cal, grid_desc, target, delta, start=None, min_neff=0.0):
+def _fill_cutoff_diag(diag, n, W, W2, mean, lcb, target, min_neff):
+    """Why select_weighted returns lambda or None, from the per-threshold arrays (strictest threshold first). Logging only.
+    why: defined; ess_none_testable (no threshold reaches the minimum effective sample size); lcb (the strictest testable
+    threshold has its recall lower bound below the target); lcb_and_ess (the same, with stricter thresholds passed over for
+    their effective sample size)."""
+    def num(x):
+        return None if x is None or not np.isfinite(x) else float(x)
+
+    with np.errstate(invalid="ignore", divide="ignore"):
+        ess = np.nan_to_num(W[n] ** 2 / W2[n], nan=0.0)
+    big = n >= 2
+    tested = ess >= min_neff if min_neff > 0 else np.ones(len(n), bool)     # as in select_weighted, min_neff 0 tests every threshold
+    idx = np.flatnonzero(tested)
+    diag.update(n_grid=int(len(n)), n_lt2=int((~big).sum()), n_ess_skipped=int((big & ~tested).sum()), n_tested=int(len(idx)),
+                max_ess=num(ess.max()) if len(ess) else None, target=float(target), min_neff=float(min_neff))
+    if not len(idx):
+        diag["why"] = "ess_none_testable"
+        return
+    i = int(idx[0])
+    first_ok = bool(big[i] and np.nan_to_num(lcb[i] >= target, nan=False))
+    skipped = int((big[:i] & ~tested[:i]).sum())
+    diag.update(first_n=int(n[i]), first_ess=num(ess[i]), first_mean=num(mean[i]), first_lcb=num(lcb[i]),
+                best_lcb=num(np.nanmax(lcb[idx])) if np.isfinite(lcb[idx]).any() else None, n_skipped_before=skipped)
+    diag["why"] = "defined" if first_ok else ("lcb_and_ess" if skipped else "lcb")
+
+
+def select_weighted(s_cal, y_cal, w_cal, grid_desc, target, delta, start=None, min_neff=0.0, diag=None):
     """normal_fixed with inverse-probability weights (a query labeled with
     probability pi gets weight 1 / pi). Per threshold: ratio estimate of the
     mean retention over {s >= lam}, sum w y / sum w, with variance
     sum w^2 (y - mean)^2 / (sum w)^2 (times n / (n - 1)); equals the
     unweighted bound when all weights are 1. Fixed order, stop at the first
     failure. Returns lambda or None (admit nothing). min_neff > 0: thresholds whose effective sample size
-    (sum w)^2 / sum w^2 is below it are passed over (not selectable, and never a failure)."""
+    (sum w)^2 / sum w^2 is below it are passed over (not selectable, and never a failure).
+    diag: a dict that receives why the result is defined or not (see _fill_cutoff_diag); it changes nothing else."""
     if start is not None:
         # walk from the fit split's starting threshold (start_from_fit); stricter ones are skipped
         keep = grid_desc <= start
@@ -163,6 +190,8 @@ def select_weighted(s_cal, y_cal, w_cal, grid_desc, target, delta, start=None, m
         var = (W2YY[n] - 2 * mean * W2Y[n] + mean ** 2 * W2[n]) / W[n] ** 2 * n / (n - 1)
         lcb = mean - z * np.sqrt(np.maximum(var, 0.0))
     ok = (n >= 2) & np.nan_to_num(lcb >= target, nan=False)
+    if diag is not None:
+        _fill_cutoff_diag(diag, n, W, W2, mean, lcb, target, min_neff)
     if min_neff > 0:
         with np.errstate(invalid="ignore", divide="ignore"):
             tested = np.nan_to_num(W[n] ** 2 / W2[n], nan=0.0) >= min_neff
