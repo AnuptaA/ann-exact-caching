@@ -24,11 +24,12 @@ NEEDS = {
     "p20-sensitivity": ["p02-headline"],
     "p21-drift-extra": ["p12-drift", "p03-aker", "p04-qvcache"],
     "p40b-decomp-jd": ["p02-headline"],
+    "p51-scale-tuned": ["p16-scale-prep", "p17-scale-prep10m", "p50-scale-tune"],
 }
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 42
+    assert len(FINAL) == 44
 
 
 def test_dependencies_sort_first():

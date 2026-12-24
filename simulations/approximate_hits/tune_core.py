@@ -63,9 +63,12 @@ def main():
     from simulations.approximate_hits.workloads import get
     from simulations.approximate_hits.prep_io import load_prep
     w = get(a.workload)
-    db, q, _, _ = load_prep(w.prep_dir)
+    db, q, top, _ = load_prep(w.prep_dir)
     st = dict(np.load(a.state or w.state_dir / f"state_b{a.budget:g}.npz", allow_pickle=False))
-    ans = np.load(w.answers_file)[f"answer_{w.target}"][:, :int(st["k"])]
+    if w.answers_file.exists():
+        ans = np.load(w.answers_file)[f"answer_{w.target}"][:, :int(st["k"])]
+    else:       # scaling prefixes run on the exact backend: the labels are the exact top-k
+        ans = np.asarray(top[:, :int(st["k"])])
     warm_all = np.asarray(np.load(w.prep_dir / "streams.npz")[w.stream][:int(st["warmup"])], dtype=np.int64)
     lams = [float(v) for v in a.lam.split(",")] if a.lam else [float(st["lam"])]
     if not all(np.isfinite(lams)):
