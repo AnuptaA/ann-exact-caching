@@ -34,11 +34,12 @@ NEEDS = {
     "p65-tq-qv-timed": ["p04-qvcache", "p64-qvcache-newbudgets"],
     "p70-rcost": ["p01e-latency"],
     "p72-r-sweep": ["p02-headline", "p40b-decomp-jd"],
+    "p74-r250-runs": ["p02-headline", "p72-r-sweep", "p73-r250-labels"],
 }
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 54
+    assert len(FINAL) == 56
 
 
 def test_dependencies_sort_first():
