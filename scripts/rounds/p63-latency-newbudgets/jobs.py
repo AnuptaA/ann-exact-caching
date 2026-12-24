@@ -20,7 +20,9 @@ jobs = P01.jobs
 
 
 def base_lat(dataset, cell):
-    return common.RUNS / "p01e-latency" / dataset / f"{cell}_base" / P01.DEEP_LAT
+    """p01e-latency's DiskANN-alone deep latency; a dry run has no such results and measures its own."""
+    rnd = RUN if common.DRY else "p01e-latency"
+    return common.RUNS / rnd / dataset / f"{cell}_base" / P01.DEEP_LAT
 
 
 def check_step(dataset, cell):
@@ -30,9 +32,12 @@ def check_step(dataset, cell):
 
 
 def post(dataset, cell, budget, threads):
-    return [check_step(dataset, cell),
-            P01.point_step(dataset, f"{cell}_b{budget:g}_node", cell, budget, 0.0),
-            P01.ours_step(dataset, f"{cell}_b{budget:g}_ours", cell, budget, base_lat(dataset, cell), threads, budget)]
+    steps = [check_step(dataset, cell)]
+    if common.DRY:
+        steps.append(P01.point_step(dataset, f"{cell}_base", cell, None))
+    steps += [P01.point_step(dataset, f"{cell}_b{budget:g}_node", cell, budget, 0.0),
+              P01.ours_step(dataset, f"{cell}_b{budget:g}_ours", cell, budget, base_lat(dataset, cell), threads, budget)]
+    return steps
 
 
 def expected(dataset, cell, budget):

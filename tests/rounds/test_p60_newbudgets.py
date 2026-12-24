@@ -118,3 +118,11 @@ def test_timed_round_reads_the_peers_of_p64():
     fetch = next(s for s in steps if s[0].endswith("_timed_peerfetch"))
     assert "RECAL_PEER_ROUND=p64-qvcache-newbudgets" in fetch[1] and "fetch-qv triviaqa-ip-0.6 0.03" in fetch[1]
     assert steps[-1][0] == "triviaqa-ip-0.6_b0.03_timed"
+
+
+def test_dry_latency_run_measures_its_own_base(monkeypatch):
+    mod = load("p63-latency-newbudgets")
+    monkeypatch.setattr(common, "DRY", True)
+    steps = mod.post("spacev", "spacev-aker-0.6", 0.03, 8)
+    assert names(steps)[1] == "spacev-aker-0.6_base"
+    assert "p63-latency-newbudgets/spacev/spacev-aker-0.6_base/backend_deep_lat.npy" in steps[-1][1]
