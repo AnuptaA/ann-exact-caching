@@ -55,7 +55,7 @@ def find_peer(cell: str, budget: float):
     key = f"{cell}_b{budget:g}"
     tuned_name = bs.tuned_path("qvcache", cell, budget).name
     for label in LABELS:
-        root = f"{peer_base()}/p04-qvcache/{label}"
+        root = f"{peer_base()}/{os.environ.get('RECAL_PEER_ROUND', 'p04-qvcache')}/{label}"
         final = read_s3(f"{root}/{key}_final/final.json")
         tuned = read_s3(f"{root}/{key}_tuned/{tuned_name}") if final else None
         if final and tuned and final.get("setting") and tuned.get("setting") == final["setting"]:
