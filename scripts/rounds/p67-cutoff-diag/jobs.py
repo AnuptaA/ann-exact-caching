@@ -1,4 +1,4 @@
-"""p66-cutoff-diag: why the cutoff lambda is undefined. ReCal seed 0 on the final preset with the tuned search list of
+"""p67-cutoff-diag: why the cutoff lambda is undefined. ReCal seed 0 on the final preset with the tuned search list of
 p50-scale-tune at SPACEV 100M, Zipf 0.6, cache 1% (where the policy stops serving mid-stream in p17a and p51) and at 30M, Zipf 0.99,
 cache 1% (the dip), each with the damage budget on (final preset) and off (the nodebt ablation: debt_budget=0, debt_auto=False).
 Every batch entry of ogreedy.json carries cutoff_diag, which names the failing condition when lambda is undefined. Untimed.
@@ -20,7 +20,7 @@ def _p17a():
 
 
 P17A = _p17a()
-RUN = "p66-cutoff-diag"
+RUN = "p67-cutoff-diag"
 CELLS = [("spacev-aker-0.6-n100000000", 0.01), ("spacev-aker-0.99-n30000000", 0.01)]
 DRY_CELLS = [("spacev-aker-0.6-n1000000", 0.01)]
 ARMS = {"debt": [], "nodebt": ["debt_budget=0", "debt_auto=False"]}

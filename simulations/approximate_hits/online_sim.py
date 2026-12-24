@@ -828,6 +828,15 @@ class Sim:
                                    diag=diag) \
             if len(s) >= 2 else None
         self._cutoff_diag = diag if len(s) >= 2 or diag is None else {"why": "lt2_labels"}
+        if diag is not None and len(s) >= 2:
+            # logging only: would a threshold be selectable at aim = T (the aim is raised by the debt)
+            if self.cal_target() > self.T:
+                lam_t = select_weighted(s, y, w, threshold_grid(s), self.T, self.a.delta,
+                                        start=getattr(self, "lam_start", None), min_neff=getattr(self.a, "min_neff", 0.0))
+            else:
+                lam_t = self.lam
+            diag["lam_at_T"] = None if lam_t is None else float(lam_t)
+            diag["pass_at_T"] = lam_t is not None
         if getattr(self.a, "uncalibrated", False) and len(s) >= 2:
             # ablation: serve when the predicted recall is at least T (the logistic model's score is the logit)
             self.lam = float(np.log(self.T / (1 - self.T))) if getattr(self.a, "model", "logistic") == "logistic" else float(self.T)

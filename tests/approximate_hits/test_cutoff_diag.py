@@ -70,3 +70,9 @@ def test_a_run_is_identical_with_and_without_the_diagnostic():
     for e in on["log"]:
         if e["cutoff_diag"] is not None:
             assert (e["cutoff_diag"]["why"] == "defined") == (e["lambda_next"] is not None)
+    for e in on["log"]:
+        d = e["cutoff_diag"]
+        if d is not None and "pass_at_T" in d:
+            assert d["pass_at_T"] == (d["lam_at_T"] is not None)
+            if e["aim"] <= 0.9 + 1e-12 and e["lambda_next"] is not None:
+                assert d["pass_at_T"]
