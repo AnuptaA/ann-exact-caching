@@ -13,6 +13,7 @@ NEEDS = {
     "p10-ablations": ["p02-headline"],
     "p10b-ablations": ["p02-headline"],
     "p10c-oracle": ["p02-headline"],
+    "p10d-oracle": ["p02-headline"],
     "p12-drift": ["p03c-aker-timed", "p04-qvcache"],
     "p16f-drift-rerun": ["p16c-aker-timed", "p16d-qvcache-rerun"],
     "p16e-drift-rerun": ["p12-drift", "p16c-aker-timed", "p16d-qvcache-rerun"],
@@ -30,7 +31,7 @@ NEEDS = {
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 45
+    assert len(FINAL) == 46
 
 
 def test_dependencies_sort_first():

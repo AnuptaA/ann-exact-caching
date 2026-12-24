@@ -45,6 +45,13 @@ def test_p10c_runs_only_the_oracle_arm_under_its_own_name():
     assert all(f.startswith("spacev-aker-0.6_oracle_s0/") for f in run.expected("spacev", "spacev-aker-0.6", 0.01))
 
 
+def test_p10d_oracle_runs_without_the_damage_budget():
+    from roundlib import load_jobs
+    run = load_jobs("p10d-oracle")
+    assert run.arms("spacev-aker-0.6")["oracle"] == ["oracle_serve=True", "debt_budget=0", "debt_auto=False"]
+    assert run.P10.RUN == "p10d-oracle"
+
+
 def test_p10b_runs_only_missing_arms_on_spacev_and_medrag():
     from roundlib import load_jobs
     rerun = load_jobs("p10b-ablations")
