@@ -126,3 +126,11 @@ def test_dry_latency_run_measures_its_own_base(monkeypatch):
     steps = mod.post("spacev", "spacev-aker-0.6", 0.03, 8)
     assert names(steps)[1] == "spacev-aker-0.6_base"
     assert "p63-latency-newbudgets/spacev/spacev-aker-0.6_base/backend_deep_lat.npy" in steps[-1][1]
+
+
+def test_qvtimed_upload_copies_timed_recordings_to_the_table_folder():
+    mod = load("p66-qvtimed-upload")
+    (step,) = mod.post("spacev", "spacev-aker-0.99", 0.03, 8)
+    assert step[0] == "spacev-aker-0.99_b0.03_qvtimed_upload"
+    assert "qvcache-timed/spacev/spacev-aker-0.99_b0.03/" in step[1] and "--include 'timed_*.json'" in step[1]
+    assert step[2].endswith("/UPLOADED")
