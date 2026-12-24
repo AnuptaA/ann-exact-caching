@@ -1,7 +1,7 @@
 """p10-ablations (Phase 4), all on the final preset, DiskANN labels, full streams, one seed (0):
   ablations   six decision cells, the bars of the paper's ablation figure: no shells (noshell), balls of size K only (ballk), answers
-              from the best ball only (bestball), no recalibration (nocal), no calibration (nocalib), no damage budget B (nodebt), exact backend (exact), the oracle that serves by
-              true recall (oracle)
+              from the best ball only (bestball), no recalibration (nocal), no calibration (nocalib), no damage budget B (nodebt), exact backend (exact), the oracle that serves the best-recall set
+              of each batch with mean recall >= T (oracle)
   shell codes the cache's own 4-bit shell codes (f 0.85) against the PQ arm of p02-headline (the reference design's Table 8)
 The constants sensitivity is p20-sensitivity. The overhead table needs no runs: it reads the stage split and exchange times of the timed runs (r11/r12-style steps in Phase 1)
 and the update runs (Phase 5)."""
@@ -23,7 +23,7 @@ ABLATIONS = {
     "bestball": ["core_serve_balls=1"],
     "nocal": ["freeze_lambda_at=-1"],      # no recalibration after the warm-up
     "nocalib": ["uncalibrated=True"],     # serve when the predicted recall >= T
-    "oracle": ["oracle_serve=True"],        # serve when the true recall >= T
+    "oracle": ["oracle_serve=True"],        # per batch: best true recall first, largest set with mean recall >= T
     "exact": [],
 }
 EXACT_BACKEND = ("exact",)

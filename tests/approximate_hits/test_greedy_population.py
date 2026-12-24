@@ -14,6 +14,7 @@ from simulations.approximate_hits.greedy_population import (
     hits_from_histograms,
     online_hits,
 )
+from simulations.approximate_hits.online_sim import oracle_serve_mask
 
 #-------------------------------------------------------------------------------
 
@@ -204,3 +205,12 @@ def test_repeated_ids_in_a_candidate_are_cached_once():
         pass
     assert pop.score.counts.max() <= k
     assert pop.cache_size == int(pop.cached.sum())
+
+
+def test_oracle_serve_mask_takes_the_largest_best_first_set():
+    y = np.array([1.0, 1.0, 0.8, 0.9, 0.5, 0.3])
+    mask = oracle_serve_mask(y, 0.9, 10)
+    assert mask.tolist() == [True, True, True, True, False, False]
+    assert y[mask].mean() >= 0.9
+    assert not oracle_serve_mask(y, 0.9, 10, eligible=False).any()
+    assert oracle_serve_mask(np.array([0.5, 0.4]), 0.9, 10).sum() == 0

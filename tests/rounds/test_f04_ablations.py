@@ -38,6 +38,13 @@ def test_dry_runs_every_arm_once(monkeypatch, tmp_path):
     assert cells == [("spacev-aker-0.6", 0.01)] and len(jobs) == 9
 
 
+def test_p10c_runs_only_the_oracle_arm_under_its_own_name():
+    from roundlib import load_jobs
+    run = load_jobs("p10c-oracle")
+    assert set(run.arms("spacev-aker-0.6")) == {"oracle"} and run.P10.RUN == "p10c-oracle"
+    assert all(f.startswith("spacev-aker-0.6_oracle_s0/") for f in run.expected("spacev", "spacev-aker-0.6", 0.01))
+
+
 def test_p10b_runs_only_missing_arms_on_spacev_and_medrag():
     from roundlib import load_jobs
     rerun = load_jobs("p10b-ablations")

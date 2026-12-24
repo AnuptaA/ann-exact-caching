@@ -57,7 +57,7 @@ def test_no_calibration_serves_at_the_predicted_recall_threshold():
     assert fx.run("core_static", ["--uncalibrated"]) != fx.run("core_static")
 
 
-def test_oracle_serve_never_serves_below_the_target():
+def test_oracle_serve_keeps_mean_recall_at_the_target():
     _, res = fx.run_sim("core_static", ["--oracle-serve"])
     served = sum(b["served"] for b in res["log"])
     assert served > 0
