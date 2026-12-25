@@ -30,6 +30,7 @@ NEEDS = {
     "p77e-label-check": ["p16-scale-prep", "p17-scale-prep10m"],
     "p80b-collect-baselines": ["p18b-scale-aker"],
     "p81-abstain-restart": ["p16-scale-prep", "p50-scale-tune"],
+    "p88-noise-test": ["p16-scale-prep", "p50-scale-tune"],
     "p55-cachew": ["p01e-latency", "p06b-replay"],
     "p61-headline-newbudgets": ["p02-headline", "p60-ef1-newbudgets"],
     "p62-aker-newbudgets": ["p03-aker"],
@@ -50,7 +51,7 @@ NEEDS = {
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 69
+    assert len(FINAL) == 70
 
 
 def test_dependencies_sort_first():
