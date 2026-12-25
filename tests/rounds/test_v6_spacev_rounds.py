@@ -58,7 +58,7 @@ def test_scaling_keeps_exact_backend_pair_with_restart(repo):
 
 
 def test_timed_latency_round_uses_v6_and_old_inputs(repo):
-    run = lib.load_jobs("p97s-v6-spacev-latency")
+    run = lib.load_jobs("p99zzs1-v6-spacev-latency")
     assert run.cells("spacev")[0] == (CELL, 0.01)
     assert run.cells("laion") == []
     steps = run.post("spacev", CELL, 0.01, 8)
@@ -68,9 +68,9 @@ def test_timed_latency_round_uses_v6_and_old_inputs(repo):
     arm = lib.parse(steps[0][1])
     assert (arm.R, arm.max_ball_k, arm.abstain_restart) == (128, 100, True)
     assert str(run.old_root("spacev")) in arm.timing_compose
-    assert str(common.RUNS / "p97s-v6-spacev-latency") in arm.out
+    assert str(common.RUNS / "p99zzs1-v6-spacev-latency") in arm.out
     replay = run.post("spacev", CELL, 0.003, 8)[-1]
-    assert replay[0] == f"{CELL}_replay_ours" and "--node-budget 0.1" in replay[1] and "--node-budget 0.01" in replay[1]
+    assert replay[0] == f"{CELL}_replay_ours" and "--k-deep 128" in replay[1] and "--node-budget 0.1" in replay[1] and "--node-budget 0.01" in replay[1]
 
 
 def test_drift_replay_reuses_old_baselines_and_runs_v6_recal(repo, tmp_path, monkeypatch):
@@ -83,7 +83,7 @@ def test_drift_replay_reuses_old_baselines_and_runs_v6_recal(repo, tmp_path, mon
     lat = tmp_path / common.RES / "timing_v6" / CELL / "backend_s50_lat.npy"
     lat.parent.mkdir(parents=True)
     lat.write_text("")
-    run = lib.load_jobs("p98s-v6-spacev-drift-replay")
+    run = lib.load_jobs("p99zzs2-v6-spacev-drift-replay")
     assert run.cells("spacev")[0][0] == CELL
     steps = run.post("spacev", CELL, 0.01, 8)
     names = [s[0] for s in steps]

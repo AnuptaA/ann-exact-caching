@@ -1,4 +1,4 @@
-"""p97s-v6-spacev-latency: ReCal's timed arms on SPACEV Zipf 0.6 under final-v6 (R = 128, max_ball_k = 100, the R = 128 labels):
+"""p99zzs1-v6-spacev-latency: ReCal's timed arms on SPACEV Zipf 0.6 under final-v6 (R = 128, max_ball_k = 100, the R = 128 labels):
 single-client latency at 1% and 10% (and at 0.3% and 3%, ReCal only), the memory splits phi 0.25, 0.5 and 0.75 at the 1% decision
 budget with their replays, and the throughput replay of 1% and 10% (arms none, node cache and ReCal in one invocation). DiskANN alone
 and the node cache are p01e-latency's: the _base and _node latency files and the node check are read from its results and not
@@ -15,7 +15,7 @@ import common
 import v6rounds
 
 P01 = v6rounds.load("p01e-latency")
-RUN = "p97s-v6-spacev-latency"
+RUN = "p99zzs1-v6-spacev-latency"
 CELL = v6rounds.CELL
 STOP_ON_FAILURE = True
 BUDGETS = (0.01, 0.1)
@@ -65,7 +65,7 @@ def ours_step(dataset, name, cell, budget_run, lat_file, tune_budget):
 def replay_step(dataset, name, cell, arms, budget=None, phi=None, node_budgets=()):
     out = root(dataset) / name / "replay.json"
     check = old_root(dataset) / f"{cell}_nodes_check" / "nodes_check.json"
-    args = ["replay", "--cell", cell, "--out", out, "--check", check]
+    args = ["replay", "--cell", cell, "--out", out, "--check", check, "--k-deep", common.deep_for(cell)[0]]
     if budget is not None:
         args += ["--budget", budget]
     if phi is not None:

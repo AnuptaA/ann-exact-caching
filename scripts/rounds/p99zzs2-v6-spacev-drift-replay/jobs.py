@@ -1,4 +1,4 @@
-"""p98s-v6-spacev-drift-replay: p12-drift on SPACEV Zipf 0.6 under final-v6 (R = 128, max_ball_k = 100). The ReCal drift runs
+"""p99zzs2-v6-spacev-drift-replay: p12-drift on SPACEV Zipf 0.6 under final-v6 (R = 128, max_ball_k = 100). The ReCal drift runs
 (none, debt) run again with log_served; Aker, Proximity+ and QVCache are p16f-drift-rerun's, reused, and the closed-loop replay
 runs again with them. Timed steps, serial on an idle instance."""
 import os
@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import v6rounds
 
-RUN = "p98s-v6-spacev-drift-replay"
+RUN = "p99zzs2-v6-spacev-drift-replay"
 OLD_RUN = "p16f-drift-rerun"
 P12 = v6rounds.load("p12-drift")
 

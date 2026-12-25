@@ -1,5 +1,5 @@
 #!/bin/bash
-# p99zz-dry-p98s: p98s-v6-spacev-drift-replay in dry mode on spacev (Aker and QVCache drift inputs read from the real final results); each step has a time limit and the job logs are synced; results under /data/runs/dry99zz
+# p99zz-dry-p98s: p99zzs2-v6-spacev-drift-replay in dry mode on spacev (Aker and QVCache drift inputs read from the real final results); each step has a time limit and the job logs are synced; results under /data/runs/dry99zz
 DS=spacev
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
 PY="${RECAL_PY:-.venv-core/bin/python}"
@@ -9,7 +9,7 @@ OUT=/data/runs/dry99zz/p99zz-dry-p98s/$DS
 mkdir -p "$OUT"
 : > "$OUT/phases.tsv"
 status=0
-for r in p98s-v6-spacev-drift-replay; do
+for r in p99zzs2-v6-spacev-drift-replay; do
     t0=$(date +%s)
     timeout 3600 "$PY" scripts/rounds/run.py "$r" "$DS" > "$OUT/$r.log" 2>&1
     rc=$?
