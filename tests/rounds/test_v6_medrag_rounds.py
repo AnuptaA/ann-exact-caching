@@ -18,8 +18,8 @@ import common
 import v6wrap
 
 TIMED = ("p99a-latency-v6", "p99b-replay-v6")
-ROUNDS = ("p92-headline-v6", "p93-tsweep-v6", "p94-vark-v6", "p95-ablations-v6", "p96-sensitivity-v6", "p97-drift-v6",
-          "p98-drift-extra-v6")
+ROUNDS = ("p98za-headline-v6", "p98zb-tsweep-v6", "p98zc-vark-v6", "p98zd-ablations-v6", "p98ze-sensitivity-v6", "p98zf-drift-v6",
+          "p98zg-drift-extra-v6")
 CELL = "medrag-ip-100k"
 
 
@@ -66,14 +66,14 @@ def test_runs_use_the_v6_rule(v6_env, rnd):
         assert f"/{rnd}/" in flat, name
 
 
-@pytest.mark.parametrize("rnd", ("p92-headline-v6", "p93-tsweep-v6", "p96-sensitivity-v6"))
+@pytest.mark.parametrize("rnd", ("p98za-headline-v6", "p98zb-tsweep-v6", "p98ze-sensitivity-v6"))
 def test_depth_is_128_with_cap_100(v6_env, rnd):
     for name, sets in all_runs(load(rnd)):
         assert "R=128" in sets and "max_ball_k=100" in sets, name
 
 
 def test_ablations_include_the_corrected_oracle(v6_env):
-    mod = load("p95-ablations-v6")
+    mod = load("p98zd-ablations-v6")
     runs = dict(all_runs(mod))
     oracle = next(sets for name, sets in runs.items() if "_oracle_" in name)
     assert "oracle_serve=True" in oracle and "debt_budget=0" in oracle and "debt_auto=False" in oracle
@@ -83,7 +83,7 @@ def test_ablations_include_the_corrected_oracle(v6_env):
 
 
 def test_drift_runs_only_recal_arms(v6_env):
-    mod = load("p97-drift-v6")
+    mod = load("p98zf-drift-v6")
     steps = mod.post("medrag", CELL, 0.001, 4)
     assert [n for n, *_ in steps] == [f"{CELL}_drift_none_s0", f"{CELL}_drift_debt_s0"]
     assert "qvcache" not in " ".join(c for _, c, *_ in steps)

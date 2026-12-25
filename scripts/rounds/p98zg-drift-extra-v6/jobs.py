@@ -1,4 +1,4 @@
-"""p98-drift-extra-v6: p21-drift-extra under the final-v6 preset (R and max_ball_k from the search-list rule, abstention restart on):
+"""p98zg-drift-extra-v6: p21-drift-extra under the final-v6 preset (R and max_ball_k from the search-list rule, abstention restart on):
 the extra drift streams (none, debt, hold) and the unservable shift, ReCal only. Same cell, seed 0 and tuned ef1. The stream prep
 steps keep p21's markers, so a stream already in the cell's prep is not rebuilt. New round name, existing results untouched. Untimed."""
 import sys
@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import v6wrap
 
-RUN = "p98-drift-extra-v6"
+RUN = "p98zg-drift-extra-v6"
 OLD = "p21-drift-extra"
 _M = v6wrap.load(OLD, RUN)
 _POST = _M.post

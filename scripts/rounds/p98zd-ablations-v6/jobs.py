@@ -1,4 +1,4 @@
-"""p95-ablations-v6: the ablation arms of p10-ablations under the final-v6 preset, all nine in one round (p10 and p10b split them),
+"""p98zd-ablations-v6: the ablation arms of p10-ablations under the final-v6 preset, all nine in one round (p10 and p10b split them),
 with the corrected oracle arm of p10d-oracle (best-recall set per batch, damage budget off). Same cells, seed 0 and tuned ef1.
 New round name, existing results untouched. Untimed."""
 import sys
@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import v6wrap
 
-RUN = "p95-ablations-v6"
+RUN = "p98zd-ablations-v6"
 _M = v6wrap.load("p10-ablations", RUN)
 _ARMS = _M.arms
 

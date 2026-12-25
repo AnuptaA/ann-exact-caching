@@ -1,4 +1,4 @@
-"""p97-drift-v6: ReCal's arms of p12-drift under the final-v6 preset: the stationary oracle lines (jobs) and the two drift variants
+"""p98zf-drift-v6: ReCal's arms of p12-drift under the final-v6 preset: the stationary oracle lines (jobs) and the two drift variants
 (none, debt) on the drift stream. The baselines (Aker, Proximity+, QVCache) and the replay stay as in p12-drift. Untimed (MedRAG).
 Same cell, seed 0 and tuned ef1; new round name, existing results untouched."""
 import sys
@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import common
 import v6wrap
 
-RUN = "p97-drift-v6"
+RUN = "p98zf-drift-v6"
 _M = v6wrap.load("p12-drift", RUN)
 
 

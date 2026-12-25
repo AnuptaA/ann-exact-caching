@@ -8,7 +8,7 @@ OUT=/data/runs/dry91a/p91a-dry-medrag-v6/$DS
 mkdir -p "$OUT"
 : > "$OUT/phases.tsv"
 rc_all=0
-for r in p92-headline-v6 p93-tsweep-v6 p94-vark-v6 p95-ablations-v6 p96-sensitivity-v6 p97-drift-v6 p98-drift-extra-v6; do
+for r in p98za-headline-v6 p98zb-tsweep-v6 p98zc-vark-v6 p98zd-ablations-v6 p98ze-sensitivity-v6 p98zf-drift-v6 p98zg-drift-extra-v6; do
   t0=$(date +%s)
   timeout 7200 "$PY" scripts/rounds/run.py "$r" "$DS" > "$OUT/$r.log" 2>&1
   rc=$?
