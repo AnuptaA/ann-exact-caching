@@ -92,3 +92,15 @@ def test_zipf_099_runs_phi_half_only(tuned):
     assert "triviaqa-ip-0.99_b0.01_phi0.5_ours" in names
     assert not any("0.99_b0.01_phi0.25" in n or "0.99_b0.01_phi0.75" in n for n in names)
     assert "triviaqa-ip-0.6_b0.01_phi0.25_ours" in names
+
+
+def test_replays_time_recals_arm_only(tuned):
+    mod = load("p9zi-latency-v6-tq")
+    steps = []
+    for cell, budget in mod.cells("triviaqa"):
+        steps += mod.post("triviaqa", cell, budget, 4)
+    replays = [s for s in steps if s[0].endswith("_replay") or s[0].endswith("_replay_ours")]
+    assert replays
+    for name, command, marker, deps in replays:
+        assert "--arm none" not in command and "--node-budget" not in command
+        assert "--arm ours" in command
