@@ -71,3 +71,24 @@ def test_timed_latency_round_uses_v6_and_old_inputs(repo):
     assert str(common.RUNS / "p97s-v6-spacev-latency") in arm.out
     replay = run.post("spacev", CELL, 0.003, 8)[-1]
     assert replay[0] == f"{CELL}_replay_ours" and "--node-budget 0.1" in replay[1] and "--node-budget 0.01" in replay[1]
+
+
+def test_drift_replay_reuses_old_baselines_and_runs_v6_recal(repo, tmp_path, monkeypatch):
+    monkeypatch.setattr(common, "RUNS", tmp_path / "runs")
+    for mode in ("aker", "prox"):
+        aker = common.RUNS / "p16c-aker-timed" / "spacev" / f"{CELL}_b0.01_{mode}_timed_multishift" / "out" / "aker.json"
+        aker.parent.mkdir(parents=True)
+        aker.write_text("{}")
+    lat = tmp_path / common.RES / "timing_v6" / CELL / "backend_s50_lat.npy"
+    lat.parent.mkdir(parents=True)
+    lat.write_text("")
+    run = lib.load_jobs("p98s-v6-spacev-drift-replay")
+    assert run.cells("spacev")[0][0] == CELL
+    steps = run.post("spacev", CELL, 0.01, 8)
+    names = [s[0] for s in steps]
+    assert not any("qvcache" in n for n in names)
+    assert names[-1] == f"{CELL}_replay"
+    ours = lib.parse(steps[0][1])
+    assert (ours.R, ours.max_ball_k, ours.abstain_restart) == (128, 100, True)
+    assert "p16f-drift-rerun" in steps[-1][1] and "qv.json" in steps[-1][1]
+    assert not any(f.startswith(f"{CELL}_qvcache") for f in run.expected("spacev", CELL, 0.01))
