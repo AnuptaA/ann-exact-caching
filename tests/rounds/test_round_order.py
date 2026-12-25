@@ -70,6 +70,7 @@ NEEDS = {
     "pb4-v6-sensitivity": ["pb1-v6-headline"],
     "pb5-v6-drift": ["pb1-v6-headline"],
     "pb6-v6-drift-extra": ["pb5-v6-drift"],
+    "pb7-v13-lance": ["p13-lance"],
     "pa8-v6-latency": ["p01e-latency", "p06b-replay", "pa1-v6-headline"],
     "p9zza-latency-v6": ["p01e-latency", "p98za-headline-v6"],
     "p9zzb-replay-v6": ["p06b-replay", "p9zza-latency-v6"],
