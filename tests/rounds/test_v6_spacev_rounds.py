@@ -144,3 +144,28 @@ def test_seeds12_diagnostic_is_restart_off(repo):
         arm = lib.parse(common.run_command(sets))
         assert arm.abstain_restart is False and arm.seed == int(name[-1]) and (arm.R, arm.max_ball_k) == (100, 50)
         assert f"/p95d2-v6-seeds12-030m099/spacev/{name}" in arm.out
+
+
+def test_rebuild_time_round_runs_one_measurement(repo):
+    run = lib.load_jobs("p99zzs1c-rebuild-time")
+    cell, budget = run.cells("spacev")[0]
+    steps = run.post("spacev", cell, budget, 8)
+    assert [s[0] for s in steps] == ["rebuild_time"]
+    assert "rebuild_time.py" in steps[0][1] and "560186" in steps[0][1]
+    assert run.expected("spacev", cell, budget) == ["rebuild_time/rebuild_time.json"]
+
+
+def test_scaling099_rounds_cover_every_cell_once_with_three_seeds(repo):
+    seen = []
+    for rnd in ("p99zzs1d-v6-scaling099", "p99zzs1e-v6-scaling099-100m10"):
+        run = lib.load_jobs(rnd)
+        for cell, budget in run.cells("spacev"):
+            names = [n for n, _ in run.jobs("spacev", cell, budget, 8)]
+            assert names == [f"{cell}_b{budget:g}_s{s}" for s in (0, 1, 2)], (cell, budget)
+            for name, sets in run.jobs("spacev", cell, budget, 8):
+                arm = lib.parse(common.run_command(sets))
+                assert arm.abstain_restart is True and arm.core_seq_build is True and (arm.R, arm.max_ball_k) == (100, 50)
+                assert f"/{rnd}/spacev/{name}" in arm.out and "0.99" in cell
+            seen.append((cell, budget))
+    assert len(seen) == len(set(seen)) == 9 and ("spacev-aker-0.99-n30000000", 0.01) not in seen
+    assert ("spacev-aker-0.99-n100000000", 0.1) in seen
