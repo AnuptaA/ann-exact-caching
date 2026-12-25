@@ -73,6 +73,25 @@ def test_timed_latency_round_uses_v6_and_old_inputs(repo):
     assert replay[0] == f"{CELL}_replay_ours" and "--k-deep 128" in replay[1] and "--node-budget 0.1" in replay[1] and "--node-budget 0.01" in replay[1]
 
 
+def test_zipf099_timed_round_keeps_r100_and_old_inputs(repo):
+    cell = "spacev-aker-0.99"
+    run = lib.load_jobs("p99zzs9-v6-spacev099-latency")
+    assert run.cells("spacev") == [(cell, 0.01), (cell, 0.1)]
+    assert run.cells("laion") == []
+    steps = run.post("spacev", cell, 0.01, 8)
+    names = [s[0] for s in steps]
+    assert names[0] == f"{cell}_b0.01_ours"
+    assert f"{cell}_b0.01_phi0.25_replay" in names and f"{cell}_b0.01_phi0.75_replay" in names
+    arm = lib.parse(steps[0][1])
+    assert (arm.R, arm.max_ball_k, arm.abstain_restart) == (100, 50, True)
+    assert str(run.old_root("spacev")) in arm.timing_compose
+    assert str(common.RUNS / "p99zzs9-v6-spacev099-latency") in arm.out
+    assert not any(s[0].endswith("_replay_ours") for s in steps)
+    last = run.post("spacev", cell, 0.1, 8)
+    assert [s[0] for s in last] == [f"{cell}_b0.1_ours", f"{cell}_replay_ours"]
+    assert "--k-deep 100" in last[-1][1] and "--node-budget 0.1" in last[-1][1] and "--node-budget 0.01" in last[-1][1]
+
+
 def test_drift_replay_reuses_old_baselines_and_runs_v6_recal(repo, tmp_path, monkeypatch):
     monkeypatch.setattr(common, "RUNS", tmp_path / "runs")
     monkeypatch.setenv("RECAL_FINAL_RUNS", str(tmp_path / "final"))
