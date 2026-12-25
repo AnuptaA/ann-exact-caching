@@ -54,8 +54,9 @@ FINAL = dict(V9, memory_accounting="bytes", pool_dtype="native", graph_m=16, cen
              min_neff=100.0, refit="none", exchange_read_cost=0, cal_labels="serve",
              delete_rule="refill", insert_check="center-hnsw", core_shell_code="pq", f=0.99, miss_fetch="auto")
 
-# final-v6: final plus the abstention restart. R and the largest ball come from deep_rule.py (cell options, not preset options).
-FINAL_V6 = dict(FINAL, abstain_restart=True)
+# final-v6: final plus the abstention restart and sequential graph builds (runs reproduce each other; the parallel builds do not).
+# R and the largest ball come from deep_rule.py (cell options, not preset options).
+FINAL_V6 = dict(FINAL, abstain_restart=True, core_seq_build=True)
 
 PRESETS = {"v9": V9, "final": FINAL, "final-v6": FINAL_V6}
 

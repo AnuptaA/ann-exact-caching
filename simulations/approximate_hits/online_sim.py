@@ -67,6 +67,7 @@ queries), top-R searches (warm-up, rebuild candidates, LRU insertions), and
 vectors fetched into the cache or sample. Writes <out>/<method><tag>.json.
 """
 
+import os
 import sys
 import json
 import argparse
@@ -639,6 +640,10 @@ class Sim:
             self.M = self.acct.budget_units(args.budget, len(D["db"]))
         elif getattr(args, "pool_dtype", "float32") != "float32":
             raise SystemExit("--pool-dtype native needs --memory-accounting bytes")
+        if getattr(args, "core_seq_build", False):
+            # the compaction rebuild builds the graph with 32 threads, whose insert order differs between runs; the core reads this
+            # at its first graph build, so set it before the cache is made
+            os.environ["CORE_SEQ_BUILD"] = "1"
         if getattr(args, "cache_impl", "python") == "core":     # the C++ core (doc 9ah), .venv-core
             if args.core_ef1 <= 0 and (args.core_ef2 > 0 or args.core_ef2_auto):
                 raise SystemExit("--core-ef2 and --core-ef2-auto search the cache graph: set --core-ef1 > 0 "
@@ -3197,6 +3202,8 @@ def make_parser():
     ap.add_argument("--abstain-restart", action=argparse.BooleanOptionalAction, default=False,
                     help="when the cutoff has been undefined for a whole calibration window, zero the debt and recalibrate on the "
                          "window's labels (a stop for calibration purposes; the cache keeps its contents)")
+    ap.add_argument("--core-seq-build", action=argparse.BooleanOptionalAction, default=False,
+                    help="build the core's graph sequentially (the parallel builds make runs differ from each other); slower builds")
     ap.add_argument("--fingerprint", action=argparse.BooleanOptionalAction, default=False,
                     help="log short hashes of each batch's scores, features, answers, model and entries (logging only)")
     ap.add_argument("--cutoff-diag", action=argparse.BooleanOptionalAction, default=True,

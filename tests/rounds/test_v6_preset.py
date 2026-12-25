@@ -57,7 +57,7 @@ def test_menu_is_the_simulators_ball_sizes():
 
 
 def test_final_v6_is_final_plus_the_restart():
-    assert FINAL_V6 == dict(FINAL, abstain_restart=True)
+    assert FINAL_V6 == dict(FINAL, abstain_restart=True, core_seq_build=True)
     assert "abstain_restart" not in FINAL
     assert PRESETS["final"] is FINAL
     args = vars(online_sim.make_parser().parse_args(["--preset", "final-v6"]))

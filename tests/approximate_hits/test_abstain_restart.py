@@ -98,3 +98,15 @@ def test_fingerprint_is_logging_only():
     assert all(set(b["fp"]) == {"score", "feat", "near", "model", "entries"} for b in fp["log"])
     assert fx.summary(base) == fx.summary(fp)
     assert not any("fp" in b for b in base["log"])
+
+
+def test_core_seq_build_is_off_by_default_and_on_in_final_v6(monkeypatch):
+    from simulations.approximate_hits import presets
+    assert osim.make_parser().parse_args(["--preset", "v9"]).core_seq_build is False
+    assert "core_seq_build" not in presets.PRESETS["final"]
+    assert presets.PRESETS["final-v6"]["core_seq_build"] is True
+    monkeypatch.delenv("CORE_SEQ_BUILD", raising=False)
+    fx.run_sim("core_static", ["--core-seq-build"])
+    import os
+    assert os.environ["CORE_SEQ_BUILD"] == "1"
+    monkeypatch.delenv("CORE_SEQ_BUILD")
