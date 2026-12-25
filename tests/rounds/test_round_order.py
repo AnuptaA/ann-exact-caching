@@ -85,13 +85,13 @@ NEEDS = {
     "p9zzm7-drift-extra-v13": ["p9zzm6-drift-v13"],
     "p9zzm8-updates-tq-v13": ["p11-updates"],
     "p9zzm9-lance-v13": ["p13b-lance"],
-    "p9zzn1-captune-medrag-v13": ["p9zzm1-headline-v13"],
+    "p9zzm7a-captune-medrag-v13": ["p9zzm1-headline-v13"],
     "p96-drift-v6": ["p03-aker"],
 }
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 155
+    assert len(FINAL) == 157
 
 
 def test_dependencies_sort_first():

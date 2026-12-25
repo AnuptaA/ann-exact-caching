@@ -1,4 +1,4 @@
-"""p9zzn1-captune-medrag-v13: R and max_ball_k at MedRAG 0.3% on the v13 core, final-v6 preset (restart on). Rule R = 128, max_ball_k = 100
+"""p9zzm7a-captune-medrag-v13: R and max_ball_k at MedRAG 0.3% on the v13 core, final-v6 preset (restart on). Rule R = 128, max_ball_k = 100
 against R = 100, max_ball_k = 50. Full stream, 3 seeds: the rule arm is p9zzm1-headline-v13, so only R = 100 / 50 runs here. Prefix
 runs (max_queries = 40,000, as the p84 family), both arms, 3 seeds. Same ef1 as the headline. Untimed."""
 import importlib.util
@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import common
 
-RUN = "p9zzn1-captune-medrag-v13"
+RUN = "p9zzm7a-captune-medrag-v13"
 CELL = "medrag-ip-100k"
 BUDGET = 0.003
 SEEDS = (0, 1, 2)

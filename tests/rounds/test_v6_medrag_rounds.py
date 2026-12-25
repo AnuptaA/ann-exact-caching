@@ -195,10 +195,10 @@ def test_v13_lance_keeps_old_depth_with_restart(v6_env, monkeypatch):
 
 
 def test_captune_arms(v6_env):
-    runs = dict(all_runs(load("p9zzn1-captune-medrag-v13")))
+    runs = dict(all_runs(load("p9zzm7a-captune-medrag-v13")))
     assert len(runs) == 9
     for name, sets in runs.items():
-        assert "preset=final-v6" in sets and "budget=0.003" in sets and "/p9zzn1-captune-medrag-v13/" in " ".join(sets), name
+        assert "preset=final-v6" in sets and "budget=0.003" in sets and "/p9zzm7a-captune-medrag-v13/" in " ".join(sets), name
         old = "_R100_cap50_" in name
         assert ("R=100" in sets and "max_ball_k=50" in sets) == old, name
         assert ("R=128" in sets and "max_ball_k=100" in sets) == (not old), name
