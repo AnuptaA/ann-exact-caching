@@ -65,8 +65,8 @@ NEEDS = {
     "pa5-v6-drift": ["pa1-v6-headline"],
     "pa6-v6-drift-extra": ["pa5-v6-drift"],
     "pa7-v6-latency": ["p01e-latency", "p06b-replay", "pa1-v6-headline"],
-    "p9zy-latency-v6": ["p01e-latency", "p98za-headline-v6"],
-    "p9zz-replay-v6": ["p06b-replay", "p9zy-latency-v6"],
+    "p9zza-latency-v6": ["p01e-latency", "p98za-headline-v6"],
+    "p9zzb-replay-v6": ["p06b-replay", "p9zza-latency-v6"],
     "p96-drift-v6": ["p03-aker"],
 }
 
