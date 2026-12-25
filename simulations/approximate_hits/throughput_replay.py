@@ -144,14 +144,14 @@ def start_beat(what, every=30):
 
 
 def wait_ready(done, procs, timeout):
-    """One ready message per backend process; on a timeout the state of every process is logged before exiting."""
+    """One ready message per backend process, each within timeout s (the index opens are serialized: a node cache that is
+    not prepared makes every open read the disk for minutes). On a timeout the state of every process is logged before exiting."""
     import queue
-    t0 = time.time()
     for n in range(len(procs)):
         try:
-            done.get(timeout=max(1.0, timeout - (time.time() - t0)))
+            done.get(timeout=timeout)
         except queue.Empty:
-            logger.error(f"{n} of {len(procs)} backend processes ready after {timeout:.0f} s, aio {aio_usage()}")
+            logger.error(f"{n} of {len(procs)} backend processes ready, none new in {timeout:.0f} s, aio {aio_usage()}")
             for p_ in procs:
                 logger.error(f"pid {p_.pid} alive {p_.is_alive()} {proc_state(p_.pid)}")
             raise SystemExit("backend processes did not start in time")

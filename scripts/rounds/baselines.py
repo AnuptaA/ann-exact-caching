@@ -80,4 +80,4 @@ def replay_command(cell, stream, arms, k_deep, out, n=1000000):
     ann_py = os.environ.get("RECAL_ANN_PY", ".venv-ann/bin/python")
     arm_args = " ".join(f"--arm {a}" for a in arms)
     return (f"PYTHONPATH=. {ann_py} simulations/approximate_hits/throughput_replay.py --workload {cell} {arm_args} --clients 16 "
-            f"--backend-procs 8 --n {n} --io-complete --k-deep {k_deep} --stream-name {stream} --per-batch 1000 --out {out}")
+            f"--backend-procs {os.environ.get('RECAL_REPLAY_PROCS', '8')} --n {n} --io-complete --k-deep {k_deep} --stream-name {stream} --per-batch 1000 --out {out}")
