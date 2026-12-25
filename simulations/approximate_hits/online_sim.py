@@ -783,6 +783,24 @@ class Sim:
             self._refit_pending = True
         return True
 
+    def _fingerprint(self, parts):
+        """--fingerprint (logging only): short hashes of what a batch served from, to find the first batch where two runs differ."""
+        import hashlib
+
+        def h(*arrays):
+            m = hashlib.sha1()
+            for x in arrays:
+                m.update(np.ascontiguousarray(x).tobytes())
+            return m.hexdigest()[:12]
+
+        mp = getattr(self.model, "params", None) or {}
+        feats = [p_[5] for p_ in parts if p_[5] is not None]
+        return {"score": h(np.concatenate([p_[0] for p_ in parts])),
+                "feat": h(np.vstack(feats)) if feats else None,
+                "near": h(np.concatenate([np.asarray(p_[4]).ravel() for p_ in parts])),
+                "model": h(*[np.asarray(mp[k_], dtype=np.float64) for k_ in sorted(mp)]),
+                "entries": h(np.array(sorted(self.cache.entries.items()), dtype=np.int64).ravel())}
+
     def reset_detection(self):
         """Start calibration and the drift tests afresh (after an alarm or a
         rebuild): only labels arriving from now on are used."""
@@ -2783,6 +2801,8 @@ class Sim:
                              "events": n_ev, "audit_rate": rate,
                              "held": held_now,
                              "debt": float(getattr(self, "debt", 0.0)), "aim": float(self.cal_target())})
+            if getattr(a, "fingerprint", False):
+                self.log[-1]["fp"] = self._fingerprint(parts)
             if getattr(a, "pool_stats", False):
                 self.log[-1].update({f"pool_{k_}": v_ for k_, v_ in self._pool.items()})
             if "initial" in self.D:
@@ -3177,6 +3197,8 @@ def make_parser():
     ap.add_argument("--abstain-restart", action=argparse.BooleanOptionalAction, default=False,
                     help="when the cutoff has been undefined for a whole calibration window, zero the debt and recalibrate on the "
                          "window's labels (a stop for calibration purposes; the cache keeps its contents)")
+    ap.add_argument("--fingerprint", action=argparse.BooleanOptionalAction, default=False,
+                    help="log short hashes of each batch's scores, features, answers, model and entries (logging only)")
     ap.add_argument("--cutoff-diag", action=argparse.BooleanOptionalAction, default=True,
                     help="log in every batch entry why lambda is defined or not (logging only; changes no decision)")
     ap.add_argument("--oracle-serve", action=argparse.BooleanOptionalAction, default=False,

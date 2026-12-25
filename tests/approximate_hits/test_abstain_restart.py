@@ -90,3 +90,11 @@ def test_forced_lockout_restarts_once_the_window_is_all_abstaining(monkeypatch):
     ev = [e for e in res["events"] if e["event"] == "abstain_restart"]
     assert ev and ev[0]["debt"] >= 5.0
     assert any(b.get("abstain_restart") for b in res["log"])
+
+
+def test_fingerprint_is_logging_only():
+    _, base = fx.run_sim("core_static", ["--debt-budget", "60"])
+    _, fp = fx.run_sim("core_static", ["--debt-budget", "60", "--fingerprint"])
+    assert all(set(b["fp"]) == {"score", "feat", "near", "model", "entries"} for b in fp["log"])
+    assert fx.summary(base) == fx.summary(fp)
+    assert not any("fp" in b for b in base["log"])
