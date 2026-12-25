@@ -62,11 +62,13 @@ NEEDS = {
     "p95-v6-drift": ["p91-v6-headline"],
     "p96-v6-drift-extra": ["p95-v6-drift"],
     "p97-v6-latency": ["p01e-latency", "p06b-replay", "p91-v6-headline"],
+    "p99a-latency-v6": ["p01e-latency", "p92-headline-v6"],
+    "p99b-replay-v6": ["p06b-replay", "p99a-latency-v6"],
 }
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 87
+    assert len(FINAL) == 89
 
 
 def test_dependencies_sort_first():

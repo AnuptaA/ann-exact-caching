@@ -17,6 +17,7 @@ import baselines
 import common
 import v6wrap
 
+TIMED = ("p99a-latency-v6", "p99b-replay-v6")
 ROUNDS = ("p92-headline-v6", "p93-tsweep-v6", "p94-vark-v6", "p95-ablations-v6", "p96-sensitivity-v6", "p97-drift-v6",
           "p98-drift-extra-v6")
 CELL = "medrag-ip-100k"
@@ -87,3 +88,25 @@ def test_drift_runs_only_recal_arms(v6_env):
     assert [n for n, *_ in steps] == [f"{CELL}_drift_none_s0", f"{CELL}_drift_debt_s0"]
     assert "qvcache" not in " ".join(c for _, c, *_ in steps)
     assert all("--abstain-restart" in c and "--R 128" in c and "--max-ball-k 100" in c for _, c, *_ in steps)
+
+
+def test_latency_round_times_only_recal_arms(v6_env):
+    mod = load("p99a-latency-v6")
+    steps = mod.post("medrag", CELL, 0.001, 4)
+    names = [n for n, *_ in steps]
+    assert names[0] == f"{CELL}_b0.001_ours"
+    assert [f"{CELL}_b0.001_phi{p}_ours" for p in ("0.25", "0.5", "0.75")] == [n for n in names if n.endswith("_ours")][1:]
+    assert not any(n.endswith("_node") or n.endswith("_base") or "nodes_check" in n for n in names)
+    for name, cmd, *_ in steps:
+        if name.endswith("_ours"):
+            assert "--abstain-restart" in cmd and "--R 128" in cmd and "--max-ball-k 100" in cmd, name
+            assert "/p01e-latency/medrag/" in cmd and "timing_compose" in cmd or "--timing-compose" in cmd, name
+    last = mod.post("medrag", CELL, 0.003, 4)
+    assert last[-1][0] == f"{CELL}_replay_ours"
+    assert "--check" in last[-1][1] and "p01e-latency" in last[-1][1] and "/p99a-latency-v6/" in last[-1][1]
+
+
+def test_replay_round_reads_the_new_recal_runs(v6_env):
+    mod = load("p99b-replay-v6")
+    assert mod.F01.root("medrag").name == "medrag" and "p99a-latency-v6" in str(mod.F01.root("medrag"))
+    assert "p01e-latency" in str(mod.F01.check_path("medrag", CELL))
