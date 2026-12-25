@@ -6,7 +6,7 @@ import phase234lib as lib
 
 common = lib.common
 CELL = "spacev-aker-0.6"
-UNTIMED = ("p94-v6-headline", "p95-v6-tsweep", "p95b-v6-vark", "p95c-v6-ablations", "p95d-v6-oracle", "p95e-v6-sensitivity",
+UNTIMED = ("p94-v6-headline", "p94c-v6-headline-v13", "p95-v6-tsweep", "p95b-v6-vark", "p95c-v6-ablations", "p95d-v6-oracle", "p95e-v6-sensitivity",
            "p96-v6-newbudgets")
 
 
@@ -109,7 +109,7 @@ def test_scaling_pairs_are_100m_seeds_0_1_restart_on_and_off(repo):
         assert f"/p99z-v6-scaling-repeats/spacev/{name}" in arm.out
 
 
-@pytest.mark.parametrize("rnd", ["p94-v6-headline", "p96-v6-newbudgets"])
+@pytest.mark.parametrize("rnd", ["p94-v6-headline", "p94c-v6-headline-v13", "p96-v6-newbudgets"])
 def test_headline_has_three_seeds_at_every_budget(repo, rnd):
     run = lib.load_jobs(rnd)
     for cell, budget in run.cells("spacev"):
