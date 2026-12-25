@@ -1,4 +1,4 @@
-"""p92-v6-ablations: the ablation arms of p10b-ablations on LAION under the final-v6 preset, with the oracle of p10d-oracle (best-recall
+"""pa2-v6-ablations: the ablation arms of p10b-ablations on LAION under the final-v6 preset, with the oracle of p10d-oracle (best-recall
 set per batch, damage budget off). The exact-backend arm keeps R = 100, max_ball_k = 50. Untimed, seed 0, 1%."""
 import sys
 from pathlib import Path
@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import common
 import laion_v6 as v6
 
-RUN = "p92-v6-ablations"
+RUN = "pa2-v6-ablations"
 P10 = v6.load("p10-ablations")
 ARMS = {name: extra for name, extra in P10.ABLATIONS.items() if name != "oracle"}
 ARMS.update(P10.SHELL_CODES)

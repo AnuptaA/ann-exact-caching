@@ -1,4 +1,4 @@
-"""p95-v6-drift: the ReCal runs of p12-drift on LAION (abrupt shift) under the final-v6 preset: the oracle lines of the two phases and the
+"""pa5-v6-drift: the ReCal runs of p12-drift on LAION (abrupt shift) under the final-v6 preset: the oracle lines of the two phases and the
 none and debt variants, seed 0, 1%. Untimed. The baselines and the QVCache step of p12-drift stay as they are."""
 import sys
 from pathlib import Path
@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import common
 import laion_v6 as v6
 
-RUN = "p95-v6-drift"
+RUN = "pa5-v6-drift"
 P12 = v6.load("p12-drift")
 P12.RUN = RUN
 

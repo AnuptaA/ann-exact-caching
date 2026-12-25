@@ -1,4 +1,4 @@
-"""p97-v6-latency: ReCal's timed arms on LAION under the final-v6 preset (R = 250, max_ball_k = 200, abstention restart): single-client
+"""pa7-v6-latency: ReCal's timed arms on LAION under the final-v6 preset (R = 250, max_ball_k = 200, abstention restart): single-client
 latency at every budget (_ours, misses charged the DiskANN deep query of the base node cache), the memory splits phi = 0.25, 0.5 and
 0.75 at the decision budget (_ours and _replay), and one replay per cell with every arm in one backend start (_replay_all: none,
 node@b, ours@b, aker@b, proximity@b, qvcache@b at 1% and 10%; a miss fetches the deep list k = R). DiskANN alone, the node cache and the
@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import common
 import laion_v6 as v6
 
-RUN = "p97-v6-latency"
+RUN = "pa7-v6-latency"
 P01 = v6.load("p01e-latency")
 P01.RUN = RUN
 P06B = v6.load("p06b-replay")

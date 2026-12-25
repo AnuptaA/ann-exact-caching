@@ -2,7 +2,7 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2] / "scripts" / "rounds"
-FINAL = sorted(d.name for d in ROOT.glob("p[0-9][0-9a-z]*-*") if d.is_dir() and "dry" not in d.name)
+FINAL = sorted(d.name for pat in ("p[0-9][0-9a-z]*-*", "pa[0-9]-*") for d in ROOT.glob(pat) if d.is_dir() and "dry" not in d.name)
 
 # round: rounds whose outputs or images it needs
 NEEDS = {
@@ -58,13 +58,13 @@ NEEDS = {
     "p9zx1-headline-seeds-v6": ["p98za-headline-v6"],
     "p9zx2-vark-k15-v6": ["p98za-headline-v6"],
     "p9zx3-restart-factors-v6": ["p98za-headline-v6", "p98zb-tsweep-v6"],
-    "p91-v6-headline": ["p02-headline", "p73-r250-labels"],
-    "p92-v6-ablations": ["p91-v6-headline"],
-    "p93-v6-tsweep": ["p91-v6-headline"],
-    "p94-v6-sensitivity": ["p91-v6-headline"],
-    "p95-v6-drift": ["p91-v6-headline"],
-    "p96-v6-drift-extra": ["p95-v6-drift"],
-    "p97-v6-latency": ["p01e-latency", "p06b-replay", "p91-v6-headline"],
+    "pa1-v6-headline": ["p02-headline", "p73-r250-labels"],
+    "pa2-v6-ablations": ["pa1-v6-headline"],
+    "pa3-v6-tsweep": ["pa1-v6-headline"],
+    "pa4-v6-sensitivity": ["pa1-v6-headline"],
+    "pa5-v6-drift": ["pa1-v6-headline"],
+    "pa6-v6-drift-extra": ["pa5-v6-drift"],
+    "pa7-v6-latency": ["p01e-latency", "p06b-replay", "pa1-v6-headline"],
     "p9zy-latency-v6": ["p01e-latency", "p98za-headline-v6"],
     "p9zz-replay-v6": ["p06b-replay", "p9zy-latency-v6"],
     "p96-drift-v6": ["p03-aker"],

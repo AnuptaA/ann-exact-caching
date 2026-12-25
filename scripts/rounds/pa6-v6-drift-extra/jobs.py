@@ -1,4 +1,4 @@
-"""p96-v6-drift-extra: the ReCal runs of p21-drift-extra on LAION under the final-v6 preset: the multishift stream with the none, debt and
+"""pa6-v6-drift-extra: the ReCal runs of p21-drift-extra on LAION under the final-v6 preset: the multishift stream with the none, debt and
 hold variants, and the unservable shift with its report. Seed 0, 1%. Untimed. The multishift and unservable streams are already in the
 cell's prep (p21-drift-extra), so no prep step runs."""
 import sys
@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import common
 import laion_v6 as v6
 
-RUN = "p96-v6-drift-extra"
+RUN = "pa6-v6-drift-extra"
 P21 = v6.load("p21-drift-extra")
 P21.RUN = RUN
 P12 = P21.P12

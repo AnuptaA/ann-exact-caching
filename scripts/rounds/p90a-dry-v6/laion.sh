@@ -8,7 +8,7 @@ OUT=/data/runs/dry90a/p90a-dry-v6/$DS
 mkdir -p "$OUT"
 : > "$OUT/phases.tsv"
 status=0
-for r in p91-v6-headline p92-v6-ablations p93-v6-tsweep p94-v6-sensitivity p95-v6-drift p96-v6-drift-extra p97-v6-latency; do
+for r in pa1-v6-headline pa2-v6-ablations pa3-v6-tsweep pa4-v6-sensitivity pa5-v6-drift pa6-v6-drift-extra pa7-v6-latency; do
     t0=$(date +%s)
     timeout 7200 "$PY" scripts/rounds/run.py "$r" "$DS" > "$OUT/$r.log" 2>&1
     rc=$?
