@@ -92,6 +92,7 @@ def test_drift_replay_reuses_old_baselines_and_runs_v6_recal(repo, tmp_path, mon
     ours = lib.parse(steps[0][1])
     assert (ours.R, ours.max_ball_k, ours.abstain_restart) == (128, 100, True)
     assert "p16f-drift-rerun" in steps[-1][1] and "qv.json" in steps[-1][1]
+    assert "--k-deep 128" in steps[-1][1]
     assert not any(f.startswith(f"{CELL}_qvcache") for f in run.expected("spacev", CELL, 0.01))
 
 

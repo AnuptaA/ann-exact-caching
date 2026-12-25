@@ -25,6 +25,7 @@ def read_final_aker(mod):
         return final_root() / v6rounds.common.aker_timed_run(dataset) / dataset / name / "out" / "aker.json"
 
     mod.phase7_aker = phase7_aker
+    mod.R = v6rounds.common.deep_for(v6rounds.CELL)[0]
 
 
 globals().update(v6rounds.derive("p12-drift", RUN, patch=read_final_aker))
