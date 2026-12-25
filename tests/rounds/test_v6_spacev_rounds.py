@@ -1,0 +1,57 @@
+import pytest
+
+pytest.importorskip("simulations.approximate_hits.online_sim")
+
+import phase234lib as lib
+
+common = lib.common
+CELL = "spacev-aker-0.6"
+UNTIMED = ("p94-v6-headline", "p95-v6-tsweep", "p95b-v6-vark", "p95c-v6-ablations", "p95d-v6-oracle", "p95e-v6-sensitivity",
+           "p96-v6-newbudgets")
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    lib.tuned_repo(tmp_path, monkeypatch)
+    monkeypatch.setattr(common, "cell_search_list", lambda cell: 128 if cell == CELL else 100)
+
+
+def test_arm_rounds_keep_only_the_changed_cell(repo):
+    for rnd in UNTIMED:
+        run = lib.load_jobs(rnd)
+        assert {c for c, _ in run.cells("spacev")} <= {CELL}, rnd
+        assert run.cells("laion") == [] or all(c == CELL for c, _ in run.cells("laion")), rnd
+
+
+def test_headline_uses_rule_pair_and_new_labels(repo):
+    run = lib.load_jobs("p94-v6-headline")
+    cells = run.cells("spacev")
+    assert cells[0] == (CELL, 0.01)
+    jobs = run.jobs("spacev", CELL, 0.01, 8)
+    assert [n for n, _ in jobs] == [f"{CELL}_b0.01_s{s}" for s in (0, 1, 2)]
+    for name, sets in jobs:
+        arm = lib.parse(common.run_command(sets))
+        assert (arm.R, arm.max_ball_k) == (128, 100)
+        assert arm.abstain_restart is True
+        assert "backends/spacev-aker-0.6-r128/diskann.npz" in arm.backend_file
+        assert str(common.RUNS / "p94-v6-headline") in arm.out
+
+
+def test_oracle_stays_without_debt_budget(repo):
+    run = lib.load_jobs("p95d-v6-oracle")
+    [(name, sets)] = run.jobs("spacev", CELL, 0.01, 8)
+    arm = lib.parse(common.run_command(sets))
+    assert arm.debt_budget == 0 and arm.R == 128
+
+
+def test_scaling_keeps_exact_backend_pair_with_restart(repo):
+    run = lib.load_jobs("p99-v6-scaling")
+    cells = run.cells("spacev")
+    assert {c.split("-n")[1] for c, _ in cells} == {"30000000", "100000000"}
+    assert all("0.6" in c and b == 0.01 for c, b in cells)
+    cell, budget = cells[0]
+    jobs = run.jobs("spacev", cell, budget, 8)
+    assert len(jobs) == 3
+    arm = lib.parse(common.run_command(jobs[0][1]))
+    assert (arm.R, arm.max_ball_k) == (100, 50) and arm.abstain_restart is True
+    assert arm.backend_file in (None, "")
