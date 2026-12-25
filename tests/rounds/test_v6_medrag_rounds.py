@@ -138,3 +138,57 @@ def test_restart_factors_arms(v6_env):
         assert expected_preset in sets, name
     assert "target=0.95" in runs[f"{CELL}_b0.001_T0.95_Rnew_off_s0"]
     assert "budget=0.003" in runs[f"{CELL}_b0.003_T0.9_Rold_on_s2"]
+
+
+V13 = ("p9zzm1-headline-v13", "p9zzm2-tsweep-v13", "p9zzm3-vark-v13", "p9zzm4-ablations-v13", "p9zzm5-sensitivity-v13",
+       "p9zzm6-drift-v13", "p9zzm7-drift-extra-v13")
+
+
+@pytest.mark.parametrize("rnd", V13)
+def test_v13_rounds_use_v6_preset_and_own_folder(v6_env, rnd):
+    runs = all_runs(load(rnd))
+    assert runs
+    for name, sets in runs:
+        flat = " ".join(sets)
+        assert "preset=final-v6" in flat or "--abstain-restart" in flat, name
+        assert f"/{rnd}/" in flat or "/p21-drift-extra/" in flat, name
+
+
+def test_v13_headline_has_three_seeds_at_every_budget(v6_env):
+    runs = dict(all_runs(load("p9zzm1-headline-v13")))
+    assert sorted(runs) == sorted(f"{CELL}_b{b:g}_s{s}" for b in (0.001, 0.0003, 0.003) for s in (0, 1, 2))
+    assert all("R=128" in sets and "max_ball_k=100" in sets for sets in runs.values())
+
+
+def test_v13_vark_uses_rule_depth_for_small_k(v6_env):
+    runs = dict(all_runs(load("p9zzm3-vark-v13")))
+    assert sorted(runs) == sorted(f"{CELL}_k{k}_s0" for k in (1, 5, 100))
+    for k in (1, 5):
+        assert "R=128" in runs[f"{CELL}_k{k}_s0"] and "max_ball_k=100" in runs[f"{CELL}_k{k}_s0"]
+    assert "R=500" in runs[f"{CELL}_k100_s0"]
+
+
+def test_v13_updates_run_only_recal_arms_on_exact_backend(v6_env):
+    mod = load("p9zzm8-updates-tq-v13")
+    runs = [job for cell, budget in mod.cells("triviaqa") for job in mod.jobs("triviaqa", cell, budget, 4)]
+    assert len(runs) == 12
+    for name, sets in runs:
+        assert "preset=final-v6" in sets and "R=100" in sets and "max_ball_k=50" in sets, name
+        assert not any(s.startswith("backend_file=") for s in sets), name
+    assert mod.post("triviaqa", "triviaqa-ip-0.6", 0.01, 1) == []
+    assert all("aker" not in f and "prox" not in f for f in mod.expected("triviaqa", "triviaqa-ip-0.6", 0.01))
+
+
+def test_v13_lance_keeps_old_depth_with_restart(v6_env, monkeypatch):
+    mod = load("p9zzm9-lance-v13")
+    monkeypatch.setattr(mod.P13, "ensure_pq", lambda cell: None)
+    monkeypatch.setattr(mod.P13, "lat_file", lambda cell: "scripts/rounds/common.py")
+    monkeypatch.setattr(common, "require_own_latency", lambda path: None)
+    runs = all_runs(mod)
+    assert runs
+    for name, sets in runs:
+        flat = " ".join(sets)
+        assert "preset=final-v6" in flat or "--abstain-restart" in flat, name
+        assert ("R=100" in flat or "--R 100" in flat) and ("max_ball_k=50" in flat or "--max-ball-k 50" in flat), name
+        assert "R=128" not in flat and "--R 128" not in flat, name
+        assert "/p9zzm9-lance-v13/" in flat, name

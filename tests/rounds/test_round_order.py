@@ -74,12 +74,21 @@ NEEDS = {
     "pa8-v6-latency": ["p01e-latency", "p06b-replay", "pa1-v6-headline"],
     "p9zza-latency-v6": ["p01e-latency", "p98za-headline-v6"],
     "p9zzb-replay-v6": ["p06b-replay", "p9zza-latency-v6"],
+    "p9zzm1-headline-v13": ["p02-headline"],
+    "p9zzm2-tsweep-v13": ["p9zzm1-headline-v13"],
+    "p9zzm3-vark-v13": ["p9zzm1-headline-v13"],
+    "p9zzm4-ablations-v13": ["p9zzm1-headline-v13"],
+    "p9zzm5-sensitivity-v13": ["p9zzm1-headline-v13"],
+    "p9zzm6-drift-v13": ["p9zzm1-headline-v13"],
+    "p9zzm7-drift-extra-v13": ["p9zzm6-drift-v13"],
+    "p9zzm8-updates-tq-v13": ["p11-updates"],
+    "p9zzm9-lance-v13": ["p13b-lance"],
     "p96-drift-v6": ["p03-aker"],
 }
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 144
+    assert len(FINAL) == 153
 
 
 def test_dependencies_sort_first():
