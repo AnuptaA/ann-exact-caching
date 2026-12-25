@@ -31,7 +31,7 @@ def test_ef1_is_the_cells_tuning(monkeypatch, tmp_path):
 
 def test_deep_arms_use_r1000_labels(monkeypatch, tmp_path):
     lib.tuned_repo(tmp_path, monkeypatch)
-    run = lib.load_jobs("p79-captune-deep")
+    run = lib.load_jobs("p83-captune-deep")
     got = arms(run, "triviaqa", "triviaqa-ip-0.6", 0.1)
     assert {(a.R, a.max_ball_k) for a in got.values()} == {(r, c) for r in (750, 1000) for c in (50, 100, 200, 500)}
     assert all(a.backend_file.endswith("triviaqa-ip-0.6-r1000-p21000/diskann.npz") for a in got.values())
@@ -39,5 +39,5 @@ def test_deep_arms_use_r1000_labels(monkeypatch, tmp_path):
 
 
 def test_label_build_cells():
-    labels = lib.load_jobs("p77-r1000-labels")
+    labels = lib.load_jobs("p82-r1000-labels")
     assert labels.R == 1000 and len(labels.cells("triviaqa")) == 2 and labels.cells("laion") == []

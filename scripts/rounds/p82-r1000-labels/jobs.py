@@ -1,4 +1,4 @@
-"""p77-r1000-labels: TriviaQA deep-list labels at R = 1000 for the requests of p78-captune's prefix only (the first PREFIX requests of
+"""p82-r1000-labels: TriviaQA deep-list labels at R = 1000 for the requests of p78-captune's prefix only (the first PREFIX requests of
 the stream; the stored lists are 500 deep, L = 1250). DiskANN at the cell's tuned search list and
 beam, every distinct request of the stream searched at max(L, 1000) with 1000 results; answers stay the k = 10 file's. Writes
 results/backends/<cell>-r1000/diskann.npz. Labels only, no replay: it reads the disk but is not timed, so it must not overlap a
@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import common
 
-RUN = "p77-r1000-labels"
+RUN = "p82-r1000-labels"
 PREFIX = 21000
 PY_ANN = os.environ.get("RECAL_PY_ANN", ".venv-ann/bin/python")
 R = 1000

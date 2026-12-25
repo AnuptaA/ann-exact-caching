@@ -42,7 +42,7 @@ NEEDS = {
     "p74-r250-runs": ["p02-headline", "p72-r-sweep", "p73-r250-labels"],
     "p76-cap-tests": ["p02-headline", "p73-r250-labels", "p74-r250-runs"],
     "p78-captune": ["p02-headline", "p73-r250-labels"],
-    "p79-captune-deep": ["p77-r1000-labels", "p78-captune"],
+    "p83-captune-deep": ["p82-r1000-labels", "p78-captune"],
 }
 
 

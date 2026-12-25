@@ -1,4 +1,4 @@
-"""p79-captune-deep: p78-captune's prefix tuning for the deep lists of p77-r1000-labels: R = 750 and 1000 (TriviaQA, L = 1250, so
+"""p83-captune-deep: p78-captune's prefix tuning for the deep lists of p82-r1000-labels: R = 750 and 1000 (TriviaQA, L = 1250, so
 a deep query costs the same reads as a normal one), max_ball_k from 50, 100, 200 and 500 (cap 500 only here, since it needs R > 500).
 Same prefix, seed 0, ef1 as p78-captune. The lists of R = 750 are the first 750 columns of the R = 1000 labels."""
 import sys
@@ -19,8 +19,8 @@ def load(rnd):
 
 TUNE = load("p78-captune")
 DEEP = TUNE.DEEP
-LABELS = load("p77-r1000-labels")
-RUN = "p79-captune-deep"
+LABELS = load("p82-r1000-labels")
+RUN = "p83-captune-deep"
 FILES = TUNE.FILES
 GRID = [(r, cap) for r in (750, 1000) for cap in (50, 100, 200, 500)]
 CELLS = {"triviaqa": LABELS.CELLS["triviaqa"], "laion": [], "spacev": [], "medrag": []}

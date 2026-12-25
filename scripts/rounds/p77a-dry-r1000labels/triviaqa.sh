@@ -1,5 +1,5 @@
 #!/bin/bash
-# p77a-dry-r1000labels: p77-r1000-labels then p79-captune-deep in dry mode on triviaqa (first cell, trimmed label build, short
+# p77a-dry-r1000labels: p82-r1000-labels then p83-captune-deep in dry mode on triviaqa (first cell, trimmed label build, short
 # streams); results under /data/runs/dry77r. The label build reads the disk lightly (a few hundred requests, no replay).
 DS=triviaqa
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
@@ -9,7 +9,7 @@ OUT=/data/runs/dry77r/p77a-dry-r1000labels/$DS
 mkdir -p "$OUT"
 : > "$OUT/phases.tsv"
 status=0
-for r in p77-r1000-labels p79-captune-deep; do
+for r in p82-r1000-labels p83-captune-deep; do
     t0=$(date +%s)
     timeout 7200 "$PY" scripts/rounds/run.py "$r" "$DS" > "$OUT/$r.log" 2>&1
     rc=$?
