@@ -1,4 +1,4 @@
-"""p94d-v6-seeds12-030m099: SPACEV Zipf 0.99, 1%, 30M prefix, seeds 1 and 2, abstention restart off, on v13 (diagnostic against the
+"""p95d2-v6-seeds12-030m099: SPACEV Zipf 0.99, 1%, 30M prefix, seeds 1 and 2, abstention restart off, on v13 (diagnostic against the
 earlier runs of these seeds). Settings as p51-scale-tuned. Untimed."""
 import sys
 from pathlib import Path
@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import baseline_settings as bs
 import v6rounds
 
-RUN = "p94d-v6-seeds12-030m099"
+RUN = "p95d2-v6-seeds12-030m099"
 SEEDS = (1, 2)
 
 

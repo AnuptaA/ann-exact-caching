@@ -135,7 +135,7 @@ def test_clearing_runs_differ_only_in_the_restart_flag(repo, rnd, modes):
 
 
 def test_seeds12_diagnostic_is_restart_off(repo):
-    run = lib.load_jobs("p94d-v6-seeds12-030m099")
+    run = lib.load_jobs("p95d2-v6-seeds12-030m099")
     cell, budget = run.cells("spacev")[0]
     assert cell == "spacev-aker-0.99-n30000000" and budget == 0.01
     jobs = run.jobs("spacev", cell, budget, 8)
@@ -143,4 +143,4 @@ def test_seeds12_diagnostic_is_restart_off(repo):
     for name, sets in jobs:
         arm = lib.parse(common.run_command(sets))
         assert arm.abstain_restart is False and arm.seed == int(name[-1]) and (arm.R, arm.max_ball_k) == (100, 50)
-        assert f"/p94d-v6-seeds12-030m099/spacev/{name}" in arm.out
+        assert f"/p95d2-v6-seeds12-030m099/spacev/{name}" in arm.out
