@@ -1,4 +1,4 @@
-"""p76-label-check: label check of the SPACEV scaling preps. For every prefix (1M to 100M) and Zipf, the exact top-10 of 100 random
+"""p77b-label-check: label check of the SPACEV scaling preps. For every prefix (1M to 100M) and Zipf, the exact top-10 of 100 random
 queries by brute force over the first N base vectors is compared with the top-500 label file of that prep (the file ReCal, Aker and
 Proximity+ read at that size); 2,000 random base rows are also compared with the raw SPACEV1B pieces. Untimed, read-only on the preps.
 Result: label_check/<cell>.json per cell. Needs the preps of p16-scale-prep and p17-scale-prep10m. Instance: the spacev instance."""
@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import baseline_settings as bs
 import common
 
-RUN = "p76-label-check"
+RUN = "p77b-label-check"
 SIM = f"{common.PY} simulations/approximate_hits"
 BUDGET = 0.01
 

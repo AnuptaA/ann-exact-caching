@@ -1,4 +1,4 @@
-"""p75a-dry-labelcheck and p76-label-check."""
+"""p77a-dry-labelcheck and p77b-label-check."""
 import importlib.util
 import os
 import sys
@@ -16,19 +16,19 @@ import common
 
 
 def load():
-    path = REPO / "scripts" / "rounds" / "p76-label-check" / "jobs.py"
-    spec = importlib.util.spec_from_file_location("p76_jobs", path)
+    path = REPO / "scripts" / "rounds" / "p77b-label-check" / "jobs.py"
+    spec = importlib.util.spec_from_file_location("p77_jobs", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
 def test_round_files():
-    for rnd in ("p75a-dry-labelcheck", "p76-label-check"):
+    for rnd in ("p77a-dry-labelcheck", "p77b-label-check"):
         d = REPO / "scripts" / "rounds" / rnd
         assert (d / "BRANCH").read_text().strip() == "recal"
         assert (d / "spacev.sh").exists()
-    assert 'ROUNDS="p76-label-check"' in (REPO / "scripts/rounds/p75a-dry-labelcheck/spacev.sh").read_text()
+    assert 'ROUNDS="p77b-label-check"' in (REPO / "scripts/rounds/p77a-dry-labelcheck/spacev.sh").read_text()
 
 
 def test_every_prefix_and_zipf_once():
@@ -43,8 +43,8 @@ def test_dry_uses_one_cell_and_its_own_result_file(monkeypatch):
     mod = load()
     monkeypatch.setattr(common, "DRY", True)
     assert len(mod.cells("spacev")) == 1
-    monkeypatch.setattr(common, "dry_tag", lambda: "_dry75a")
-    assert "label_check_dry75a" in mod.result_file("spacev-aker-0.6-n1000000")
+    monkeypatch.setattr(common, "dry_tag", lambda: "_dry77a")
+    assert "label_check_dry77a" in mod.result_file("spacev-aker-0.6-n1000000")
 
 
 def test_post_step_runs_the_check_and_keeps_its_file():
