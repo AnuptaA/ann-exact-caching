@@ -119,7 +119,7 @@ def test_headline_has_three_seeds_at_every_budget(repo, rnd):
         assert all(any(f.startswith(n + "/") for f in files) for n in names)
 
 
-@pytest.mark.parametrize("rnd,modes", [("p93a-v6-clearing-030m099", ("off", "on")), ("p93b-v6-clearing-control", ("off2",))])
+@pytest.mark.parametrize("rnd,modes", [("p94a-v6-clearing-030m099", ("off", "on")), ("p94b-v6-clearing-control", ("off2",))])
 def test_clearing_runs_differ_only_in_the_restart_flag(repo, rnd, modes):
     run = lib.load_jobs(rnd)
     cells = run.cells("spacev")

@@ -1,4 +1,4 @@
-"""p93a-v6-clearing-030m099: SPACEV Zipf 0.99, 1%, 30M prefix, seed 0, one run with the abstention restart off and one with it on,
+"""p94b-v6-clearing-control: SPACEV Zipf 0.99, 1%, 30M prefix, seed 0, a second run with the abstention restart off (control for the pair of p94a),
 everything else identical (final-v6 on v13, where runs are deterministic). Settings as p51-scale-tuned. Untimed."""
 import sys
 from pathlib import Path
@@ -8,8 +8,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import baseline_settings as bs
 import v6rounds
 
-RUN = "p93a-v6-clearing-030m099"
-MODES = {"off": ["abstain_restart=False"], "on": []}
+RUN = "p94b-v6-clearing-control"
+MODES = {"off2": ["abstain_restart=False"]}
 
 
 def keep(cell, budget):
