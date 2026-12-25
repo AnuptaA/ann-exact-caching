@@ -1,12 +1,12 @@
 #!/bin/bash
-# p77c-dry-collect: p77f-collect-baselines in dry mode on spacev (the first cell); results under /data/runs/dry77c
+# p77c-dry-collect: p80b-collect-baselines in dry mode on spacev (the first cell); results under /data/runs/dry77c
 DS=spacev
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
 PY="${RECAL_PY:-.venv-core/bin/python}"
 export RECAL_DRY=1 RECAL_RUNS=/data/runs/dry77c RECAL_LOGS=/data/logs/dry77c RECAL_S3=s3://${RECAL_BUCKET:?set RECAL_BUCKET}/runs/dry77c
 OUT=/data/runs/dry77c/p77c-dry-collect/$DS
 mkdir -p "$OUT"
-ROUNDS="p77f-collect-baselines"
+ROUNDS="p80b-collect-baselines"
 : > "$OUT/phases.tsv"
 bad=0
 for r in $ROUNDS; do

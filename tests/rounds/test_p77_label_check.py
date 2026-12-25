@@ -54,19 +54,19 @@ def test_post_step_runs_the_check_and_keeps_its_file():
 
 
 def load_collect():
-    path = REPO / "scripts" / "rounds" / "p77f-collect-baselines" / "jobs.py"
-    spec = importlib.util.spec_from_file_location("p77f_jobs", path)
+    path = REPO / "scripts" / "rounds" / "p80b-collect-baselines" / "jobs.py"
+    spec = importlib.util.spec_from_file_location("p80b_jobs", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
 def test_collect_round_files_and_cells():
-    for rnd in ("p77c-dry-collect", "p77f-collect-baselines"):
+    for rnd in ("p77c-dry-collect", "p80b-collect-baselines"):
         d = REPO / "scripts" / "rounds" / rnd
         assert (d / "BRANCH").read_text().strip() == "recal"
         assert (d / "spacev.sh").exists()
-    assert 'ROUNDS="p77f-collect-baselines"' in (REPO / "scripts/rounds/p77c-dry-collect/spacev.sh").read_text()
+    assert 'ROUNDS="p80b-collect-baselines"' in (REPO / "scripts/rounds/p77c-dry-collect/spacev.sh").read_text()
     mod = load_collect()
     assert len(mod.cells("spacev")) == 20 and mod.cells("laion") == []
 

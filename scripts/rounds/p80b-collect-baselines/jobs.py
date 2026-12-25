@@ -1,4 +1,4 @@
-"""p77f-collect-baselines: copies the selected Aker and Proximity+ runs of the SPACEV scaling cells (p18b-scale-aker: full-stream
+"""p80b-collect-baselines: copies the selected Aker and Proximity+ runs of the SPACEV scaling cells (p18b-scale-aker: full-stream
 run and stage-1 prefix run per mode) and the request-stream statistics of every prep to the run folder, for the baseline check.
 Read-only on the tuning results; untimed. Needs p18b-scale-aker. Result per cell and budget: selected.json, aker_full.json,
 aker_prefix.json, prox_full.json, prox_prefix.json, stream_stats.json. Instance: the spacev instance."""
@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import baseline_settings as bs
 import common
 
-RUN = "p77f-collect-baselines"
+RUN = "p80b-collect-baselines"
 FILES = ("selected.json", "aker_full.json", "aker_prefix.json", "prox_full.json", "prox_prefix.json", "stream_stats.json")
 
 
