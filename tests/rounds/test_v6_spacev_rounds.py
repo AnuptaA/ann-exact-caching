@@ -96,18 +96,17 @@ def test_drift_replay_reuses_old_baselines_and_runs_v6_recal(repo, tmp_path, mon
     assert not any(f.startswith(f"{CELL}_qvcache") for f in run.expected("spacev", CELL, 0.01))
 
 
-def test_scaling_repeats_are_100m_seeds_0_1_three_each(repo):
+def test_scaling_pairs_are_100m_seeds_0_1_restart_on_and_off(repo):
     run = lib.load_jobs("p99z-v6-scaling-repeats")
     cells = run.cells("spacev")
     assert len(cells) == 1 and cells[0][1] == 0.01 and cells[0][0].endswith("-n100000000")
     jobs = run.jobs("spacev", cells[0][0], 0.01, 8)
     names = [n for n, _ in jobs]
-    assert len(names) == 6 and len(set(names)) == 6
+    assert names == [f"{cells[0][0]}_b0.01_s{s}_{m}" for s in (0, 1) for m in ("on", "off")]
     for name, sets in jobs:
         arm = lib.parse(common.run_command(sets))
-        assert arm.abstain_restart is True and (arm.R, arm.max_ball_k) == (100, 50)
+        assert arm.abstain_restart is name.endswith("_on") and (arm.R, arm.max_ball_k) == (100, 50)
         assert f"/p99z-v6-scaling-repeats/spacev/{name}" in arm.out
-        assert name.rsplit("_s", 1)[1][0] in "01"
 
 
 @pytest.mark.parametrize("rnd", ["p94-v6-headline", "p96-v6-newbudgets"])
@@ -120,13 +119,16 @@ def test_headline_has_three_seeds_at_every_budget(repo, rnd):
         assert all(any(f.startswith(n + "/") for f in files) for n in names)
 
 
-def test_restart_030m099_runs_three_seed0_repeats(repo):
-    run = lib.load_jobs("p92g-v6-restart-030m099")
+@pytest.mark.parametrize("rnd,modes", [("p93a-v6-clearing-030m099", ("off", "on")), ("p93b-v6-clearing-control", ("off2",))])
+def test_clearing_runs_differ_only_in_the_restart_flag(repo, rnd, modes):
+    run = lib.load_jobs(rnd)
     cells = run.cells("spacev")
-    assert len(cells) == 1 and cells[0][0] == "spacev-aker-0.99-n30000000" and cells[0][1] == 0.01
+    assert len(cells) == 1 and cells[0] == ("spacev-aker-0.99-n30000000", 0.01)
     jobs = run.jobs("spacev", cells[0][0], 0.01, 8)
-    assert [n for n, _ in jobs] == [f"{cells[0][0]}_b0.01_s0_r{r}" for r in (1, 2, 3)]
+    assert [n for n, _ in jobs] == [f"{cells[0][0]}_b0.01_s0_{m}" for m in modes]
     for name, sets in jobs:
         arm = lib.parse(common.run_command(sets))
-        assert arm.abstain_restart is True and (arm.R, arm.max_ball_k) == (100, 50)
-        assert f"/p92g-v6-restart-030m099/spacev/{name}" in arm.out
+        assert arm.abstain_restart is name.endswith("_on") and (arm.R, arm.max_ball_k) == (100, 50)
+        assert f"/{rnd}/spacev/{name}" in arm.out and arm.seed == 0
+    files = run.expected("spacev", *cells[0])
+    assert [f.rsplit("/", 2)[-2] for f in files] == [n for n, _ in jobs]
