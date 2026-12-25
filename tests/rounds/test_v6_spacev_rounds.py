@@ -117,3 +117,15 @@ def test_headline_has_three_seeds_at_every_budget(repo, rnd):
         assert names == [f"{cell}_b{budget:g}_s{s}" for s in (0, 1, 2)], (cell, budget)
         files = run.expected("spacev", cell, budget)
         assert all(any(f.startswith(n + "/") for f in files) for n in names)
+
+
+def test_restart_030m099_runs_three_seed0_repeats(repo):
+    run = lib.load_jobs("p92g-v6-restart-030m099")
+    cells = run.cells("spacev")
+    assert len(cells) == 1 and cells[0][0] == "spacev-aker-0.99-n30000000" and cells[0][1] == 0.01
+    jobs = run.jobs("spacev", cells[0][0], 0.01, 8)
+    assert [n for n, _ in jobs] == [f"{cells[0][0]}_b0.01_s0_r{r}" for r in (1, 2, 3)]
+    for name, sets in jobs:
+        arm = lib.parse(common.run_command(sets))
+        assert arm.abstain_restart is True and (arm.R, arm.max_ball_k) == (100, 50)
+        assert f"/p92g-v6-restart-030m099/spacev/{name}" in arm.out
