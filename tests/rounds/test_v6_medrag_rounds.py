@@ -19,7 +19,7 @@ import v6wrap
 
 TIMED = ("p9zy-latency-v6", "p9zz-replay-v6")
 ROUNDS = ("p98za-headline-v6", "p98zb-tsweep-v6", "p98zc-vark-v6", "p98zd-ablations-v6", "p98ze-sensitivity-v6", "p98zf-drift-v6",
-          "p98zg-drift-extra-v6", "p9zx1-headline-seeds-v6")
+          "p98zg-drift-extra-v6", "p9zx1-headline-seeds-v6", "p9zx2-vark-k15-v6")
 CELL = "medrag-ip-100k"
 
 
@@ -116,3 +116,10 @@ def test_headline_seeds_cover_the_other_budgets(v6_env):
     runs = dict(all_runs(load("p9zx1-headline-seeds-v6")))
     assert sorted(runs) == sorted(
         f"{CELL}_b{b:g}_s{s}" for b in (0.0003, 0.003) for s in (1, 2))
+
+
+def test_vark_k15_uses_rule_depth(v6_env):
+    runs = dict(all_runs(load("p9zx2-vark-k15-v6")))
+    assert sorted(runs) == [f"{CELL}_k1_s0", f"{CELL}_k5_s0"]
+    for name, sets in runs.items():
+        assert "R=128" in sets and "max_ball_k=100" in sets, name

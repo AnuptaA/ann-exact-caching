@@ -56,6 +56,7 @@ NEEDS = {
     "p98zf-drift-v6": ["p98za-headline-v6"],
     "p98zg-drift-extra-v6": ["p98zf-drift-v6"],
     "p9zx1-headline-seeds-v6": ["p98za-headline-v6"],
+    "p9zx2-vark-k15-v6": ["p98za-headline-v6"],
     "p91-v6-headline": ["p02-headline", "p73-r250-labels"],
     "p92-v6-ablations": ["p91-v6-headline"],
     "p93-v6-tsweep": ["p91-v6-headline"],
@@ -70,7 +71,7 @@ NEEDS = {
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 118
+    assert len(FINAL) == 119
 
 
 def test_dependencies_sort_first():
