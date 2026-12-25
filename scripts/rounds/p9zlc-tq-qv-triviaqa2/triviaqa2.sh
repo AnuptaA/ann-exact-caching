@@ -1,5 +1,5 @@
 #!/bin/bash
-# p9ze-tq-qv-triviaqa2: p64-qvcache-newbudgets, TriviaQA Zipf 0.99 at 3% and 0.3% on the second TriviaQA instance (untimed steps only); results in S3 under triviaqa2
+# p9zlc-tq-qv-triviaqa2: p64-qvcache-newbudgets, TriviaQA Zipf 0.99 at 3% and 0.3% on the second TriviaQA instance (untimed steps only); results in S3 under triviaqa2
 DS=triviaqa
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
 PY="${RECAL_PY:-.venv-core/bin/python}"
