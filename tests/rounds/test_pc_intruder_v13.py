@@ -17,6 +17,7 @@ import common
 import phase234lib as lib
 import v6wrap
 
+RULE = {"rc-diffusiondb": (250, 200), "spacev-aker-0.6": (128, 100), "medrag-ip-100k": (128, 100)}
 TIMED = {"pc1-v13-allshells": ("laion", "spacev"), "pc2-v13-indexed": ("laion", "spacev", "medrag"), "pc3-v13-scanfrac": ("laion",)}
 
 
@@ -25,7 +26,7 @@ def env(tmp_path, monkeypatch):
     tuning = tmp_path / "tuning.json"
     tuning.write_text(json.dumps({"stage1": {"ef": 64}}))
     monkeypatch.setattr(common, "tuning_input", lambda *a, **k: str(tuning))
-    monkeypatch.setattr(common, "cell_search_list", lambda cell: 128)
+    monkeypatch.setattr(common, "cell_search_list", lambda cell: 250 if "diffusion" in cell else 128)
     monkeypatch.setattr(common, "REPO", tmp_path)
     yield tmp_path
     v6wrap.restore()
@@ -36,6 +37,10 @@ def load(rnd):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def cell_of(name):
+    return next(c for c in RULE if name.startswith(c))
 
 
 def steps(mod, dataset, tmp_path):
@@ -58,7 +63,7 @@ def test_timed_arms_run_final_v6_under_the_round_name(env, rnd):
         for name, tokens in got:
             args = lib.parse(" ".join(tokens))
             assert args.abstain_restart and args.core_seq_build
-            assert args.R == 100 and args.max_ball_k == 50 and args.timing_every == 10
+            assert (args.R, args.max_ball_k) == RULE[cell_of(name)] and args.timing_every == 10
             assert f"/{rnd}/" in args.out
 
 
