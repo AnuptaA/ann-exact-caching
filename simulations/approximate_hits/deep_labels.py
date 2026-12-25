@@ -26,6 +26,7 @@ def main():
     ap.add_argument("--R", type=int, required=True)
     ap.add_argument("--out", default=None, help="default results/backends/<workload>-r<R>")
     ap.add_argument("--threads", type=int, default=16)
+    ap.add_argument("--extend", default=None, help="labels dir to extend: its searched rows are kept and only new requests are searched")
     ap.add_argument("--limit", type=int, default=None, help="search only the distinct requests among the first n of the stream (dry run)")
     a = ap.parse_args()
     from simulations.approximate_hits.workloads import get
@@ -41,12 +42,19 @@ def main():
     xs = q.astype(np.int8) if w.name.startswith("spacev") else np.ascontiguousarray(q, dtype=np.float32)
     stream = np.asarray(np.load(w.prep_dir / "streams.npz")[w.stream], dtype=np.int64)
     distinct = np.unique(stream[:a.limit] if a.limit else stream)
+    if a.extend:
+        done = np.load(Path(a.extend) / "diskann.npz")[f"deep_{tgt}"]
+        if done.shape[1] != a.R:
+            raise SystemExit(f"{a.extend} holds {done.shape[1]} results per request, not {a.R}")
+        distinct = distinct[done[distinct, a.R - 1] < 0]
     out = Path(a.out) if a.out else RES / "backends" / f"{w.name}-r{a.R}"
     logger.info(f"{w.name}: {len(distinct)} requests, R {a.R}, L {info['L']}, beam {info['W']}")
     ix = open_disk_index(max_wait=3600, index_directory=info["index_dir"], num_threads=a.threads, num_nodes_to_cache=0,
                          index_prefix="ann")
     deep = np.full((deep_old.shape[0], a.R), -1, dtype=np.int32)
     deep[:, :deep_old.shape[1]] = deep_old
+    if a.extend:
+        deep = done.copy()
     t0 = time.time()
     chunk = 4096
     agree = []

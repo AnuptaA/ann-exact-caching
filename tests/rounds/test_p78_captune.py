@@ -41,3 +41,24 @@ def test_deep_arms_use_r1000_labels(monkeypatch, tmp_path):
 def test_label_build_cells():
     labels = lib.load_jobs("p82-r1000-labels")
     assert labels.R == 1000 and len(labels.cells("triviaqa")) == 2 and labels.cells("laion") == []
+
+
+def test_40k_version_changes_only_the_prefix(monkeypatch, tmp_path):
+    lib.tuned_repo(tmp_path, monkeypatch)
+    old = lib.load_jobs("p78-captune")
+    new = lib.load_jobs("p84-captune-40k")
+    assert new.GRID == old.GRID and new.CELLS == old.CELLS
+    got = arms(new, "triviaqa", "triviaqa-ip-0.99", 0.1)
+    assert all(a.max_queries == 40000 and a.seed == 0 for a in got.values())
+    assert {a.core_ef1 for a in got.values()} == {a.core_ef1 for a in arms(old, "triviaqa", "triviaqa-ip-0.99", 0.1).values()}
+
+
+def test_40k_deep_arms_read_the_extended_labels(monkeypatch, tmp_path):
+    lib.tuned_repo(tmp_path, monkeypatch)
+    run = lib.load_jobs("p86-captune-deep-40k")
+    got = arms(run, "triviaqa", "triviaqa-ip-0.99", 0.1)
+    assert all(a.max_queries == 40000 and a.max_ball_k < a.R for a in got.values())
+    assert all(a.backend_file.endswith("triviaqa-ip-0.99-r1000-p40000/diskann.npz") for a in got.values())
+    ext = lib.load_jobs("p85-r1000-ext-40k")
+    (name, cmd, _, _), = ext.post("triviaqa", "triviaqa-ip-0.99", 0.01, 8)
+    assert "--extend" in cmd and "r1000-p21000" in cmd and "--limit 40000" in cmd

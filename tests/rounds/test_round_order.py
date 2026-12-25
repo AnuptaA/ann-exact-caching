@@ -43,11 +43,14 @@ NEEDS = {
     "p76-cap-tests": ["p02-headline", "p73-r250-labels", "p74-r250-runs"],
     "p78-captune": ["p02-headline", "p73-r250-labels"],
     "p83-captune-deep": ["p82-r1000-labels", "p78-captune"],
+    "p84-captune-40k": ["p02-headline", "p73-r250-labels"],
+    "p85-r1000-ext-40k": ["p82-r1000-labels"],
+    "p86-captune-deep-40k": ["p84-captune-40k", "p85-r1000-ext-40k"],
 }
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 66
+    assert len(FINAL) == 69
 
 
 def test_dependencies_sort_first():
