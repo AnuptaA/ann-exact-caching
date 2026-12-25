@@ -1,4 +1,4 @@
-"""p93-spacev-r128-labels: SPACEV Zipf 0.6 deep-list labels at R = 128 (the stored lists are 100 deep). DiskANN at the cell's tuned search list and
+"""p93-spacev-r128-labels: SPACEV Zipf 0.6 deep-list labels at R = 128 (the stored lists are 500 deep, searched at a longer list than the tuned L = 128). DiskANN at the cell's tuned search list and
 beam, every distinct request of the stream searched at max(L, 128) with 128 results; answers stay the k = 10 file's. Writes
 results/backends/<cell>-r128/diskann.npz. Labels only, no replay: it reads the disk but is not timed, so it must not overlap a
 timed job on the instance."""
@@ -31,7 +31,7 @@ def jobs(dataset, cell, budget, threads):
 
 def post(dataset, cell, budget, threads):
     out = labels_dir(cell)
-    cmd = f"PYTHONPATH=. {PY_ANN} simulations/approximate_hits/deep_labels.py --workload {cell} --R {R} --out {out}"
+    cmd = f"PYTHONPATH=. {PY_ANN} simulations/approximate_hits/deep_labels.py --workload {cell} --R {R} --narrower --out {out}"
     if common.DRY:
         cmd += f" --limit {common.DRY_QUERIES}"
     return [(f"{cell}_labels", cmd, f"{out}/diskann.npz", [f"{out}/diskann.json"])]

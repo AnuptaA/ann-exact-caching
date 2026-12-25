@@ -27,6 +27,7 @@ def main():
     ap.add_argument("--out", default=None, help="default results/backends/<workload>-r<R>")
     ap.add_argument("--threads", type=int, default=16)
     ap.add_argument("--extend", default=None, help="labels dir to extend: its searched rows are kept and only new requests are searched")
+    ap.add_argument("--narrower", action="store_true", help="allow R below the stored depth; other rows keep the first R ids")
     ap.add_argument("--limit", type=int, default=None, help="search only the distinct requests among the first n of the stream (dry run)")
     a = ap.parse_args()
     from simulations.approximate_hits.workloads import get
@@ -36,7 +37,7 @@ def main():
     z = dict(np.load(w.answers_file))
     tgt = w.target
     deep_old = z[f"deep_{tgt}"]
-    if a.R <= deep_old.shape[1]:
+    if a.R <= deep_old.shape[1] and not a.narrower:
         raise SystemExit(f"labels already hold {deep_old.shape[1]} results per request")
     q = np.load(w.prep_dir / "q.npy")
     xs = q.astype(np.int8) if w.name.startswith("spacev") else np.ascontiguousarray(q, dtype=np.float32)
@@ -52,7 +53,8 @@ def main():
     ix = open_disk_index(max_wait=3600, index_directory=info["index_dir"], num_threads=a.threads, num_nodes_to_cache=0,
                          index_prefix="ann")
     deep = np.full((deep_old.shape[0], a.R), -1, dtype=np.int32)
-    deep[:, :deep_old.shape[1]] = deep_old
+    width = min(a.R, deep_old.shape[1])
+    deep[:, :width] = deep_old[:, :width]
     if a.extend:
         deep = done.copy()
     t0 = time.time()
