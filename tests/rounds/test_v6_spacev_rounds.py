@@ -132,3 +132,15 @@ def test_clearing_runs_differ_only_in_the_restart_flag(repo, rnd, modes):
         assert f"/{rnd}/spacev/{name}" in arm.out and arm.seed == 0
     files = run.expected("spacev", *cells[0])
     assert [f.rsplit("/", 2)[-2] for f in files] == [n for n, _ in jobs]
+
+
+def test_seeds12_diagnostic_is_restart_off(repo):
+    run = lib.load_jobs("p94d-v6-seeds12-030m099")
+    cell, budget = run.cells("spacev")[0]
+    assert cell == "spacev-aker-0.99-n30000000" and budget == 0.01
+    jobs = run.jobs("spacev", cell, budget, 8)
+    assert [n for n, _ in jobs] == [f"{cell}_b0.01_s{s}" for s in (1, 2)]
+    for name, sets in jobs:
+        arm = lib.parse(common.run_command(sets))
+        assert arm.abstain_restart is False and arm.seed == int(name[-1]) and (arm.R, arm.max_ball_k) == (100, 50)
+        assert f"/p94d-v6-seeds12-030m099/spacev/{name}" in arm.out
