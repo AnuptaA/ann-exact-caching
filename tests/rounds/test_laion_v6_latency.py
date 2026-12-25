@@ -19,7 +19,7 @@ def run(monkeypatch, tmp_path):
     manifest = tmp_path / "timed_arms.json"
     manifest.write_text(json.dumps(table))
     monkeypatch.setenv("RECAL_BASELINE_ARMS", str(manifest))
-    return lib.load_jobs("pa7-v6-latency")
+    return lib.load_jobs("pa8-v6-latency")
 
 
 def steps(run, budget):
@@ -31,7 +31,7 @@ def test_ours_step_uses_rule_and_old_latency(run):
     cmd = got["rc-diffusiondb_b0.01_ours"][1]
     assert "--R 250" in cmd or "R=250" in cmd or " 250 " in cmd
     assert "p01e-latency/laion/rc-diffusiondb_base/backend_deep_lat.npy" in cmd
-    assert "pa7-v6-latency/laion/rc-diffusiondb_b0.01_ours" in cmd
+    assert "pa8-v6-latency/laion/rc-diffusiondb_b0.01_ours" in cmd
     assert "final-v6" in cmd or "abstain" in cmd
 
 
