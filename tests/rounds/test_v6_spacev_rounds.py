@@ -169,3 +169,51 @@ def test_scaling099_rounds_cover_every_cell_once_with_three_seeds(repo):
             seen.append((cell, budget))
     assert len(seen) == len(set(seen)) == 9 and ("spacev-aker-0.99-n30000000", 0.01) not in seen
     assert ("spacev-aker-0.99-n100000000", 0.1) in seen
+
+
+V13_ROUNDS = {
+    "p99zzs3-v13-updates": ("spacev", 12),
+    "p99zzs4-v13-vark": ("spacev", 3),
+    "p99zzs5-v13-scaling06-small": ("spacev", 18),
+    "p99zzs6-v13-scaling06-100m10-30m10": ("spacev", 6),
+}
+
+
+@pytest.fixture
+def inputs(repo, tmp_path, monkeypatch):
+    """Settings and prepared folders that earlier rounds leave on the instance."""
+    import baselines
+    monkeypatch.setattr(baselines, "tuned", lambda cell, budget: {"aker": {}, "prox": {}})
+    for fam in ("spacev", "triviaqa"):
+        pq = tmp_path / common.RES / "backends" / f"{fam}-lancepq"
+        pq.mkdir(parents=True, exist_ok=True)
+        (pq / "ann_pq_compressed.bin").write_text("")
+
+
+@pytest.mark.parametrize("rnd", sorted(V13_ROUNDS))
+def test_v13_rounds_run_final_v6_with_sequential_build(inputs, rnd):
+    dataset, n_runs = V13_ROUNDS[rnd]
+    run = lib.load_jobs(rnd)
+    count = 0
+    for cell, budget in run.cells(dataset):
+        for name, sets in run.jobs(dataset, cell, budget, 8):
+            arm = lib.parse(common.run_command(sets))
+            assert arm.abstain_restart is True and arm.core_seq_build is True, name
+            assert f"/{rnd}/{dataset}/{name}" in arm.out
+            count += 1
+    assert count == n_runs
+
+
+@pytest.mark.parametrize("rnd,dataset", [("p99zzs7-v13-lance-spacev", "spacev"), ("p99zzs8-v13-tq-lance-spacev", "triviaqa")])
+def test_v13_lance_rounds_use_final_v6(inputs, rnd, dataset):
+    run = lib.load_jobs(rnd)
+    cells = run.cells(dataset)
+    assert cells
+    seen = 0
+    for cell, budget in cells:
+        for name, sets in run.jobs(dataset, cell, budget, 8):
+            arm = lib.parse(common.run_command(sets))
+            assert arm.abstain_restart is True and arm.core_seq_build is True
+            assert (arm.R, arm.max_ball_k) == (100, 50) and f"/{rnd}/" in arm.out
+            seen += 1
+    assert seen > 0
