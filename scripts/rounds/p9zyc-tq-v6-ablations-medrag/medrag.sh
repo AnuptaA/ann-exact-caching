@@ -1,5 +1,5 @@
 #!/bin/bash
-# p9zc-tq-v6-ablations-medrag: TriviaQA ablations, oracle without the debt budget and sensitivity on final-v6, hosted on the MedRAG instance, untimed
+# p9zyc-tq-v6-ablations-medrag: TriviaQA ablations, oracle without the debt budget and sensitivity on final-v6, hosted on the MedRAG instance, untimed
 DS=triviaqa
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
 PY="${RECAL_PY:-.venv-core/bin/python}"

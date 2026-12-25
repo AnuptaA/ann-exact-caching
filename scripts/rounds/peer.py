@@ -160,17 +160,24 @@ def fetch_lance() -> int:
 
 
 def fetch_aker_drift(cell: str, budget: float, stream: str) -> int:
+    """Copy the Aker and Proximity+ drift runs of p03-aker (timed or untimed) from the first label that has them."""
+    labels = LABELS + ["triviaqa"]
     for mode in ("aker", "prox"):
-        name = f"{cell}_b{budget:g}_{mode}_untimed_{stream}"
-        dst = common.RUNS / "p03-aker" / "triviaqa" / name / "out"
-        for label in LABELS:
-            dst.mkdir(parents=True, exist_ok=True)
-            src = f"{peer_base()}/p03-aker/{label}/{name}/out"
-            subprocess.run(["aws", "s3", "sync", src, str(dst), "--only-show-errors"])
-            if (dst / "aker.json").exists():
+        found = False
+        for kind in ("timed", "untimed"):
+            name = f"{cell}_b{budget:g}_{mode}_{kind}_{stream}"
+            dst = common.RUNS / "p03-aker" / "triviaqa" / name / "out"
+            for label in labels:
+                dst.mkdir(parents=True, exist_ok=True)
+                src = f"{peer_base()}/p03-aker/{label}/{name}/out"
+                subprocess.run(["aws", "s3", "sync", src, str(dst), "--only-show-errors"])
+                if (dst / "aker.json").exists():
+                    found = True
+                    break
+            if found:
                 break
-        else:
-            print(f"no peer drift run {name} under {LABELS}", flush=True)
+        if not found:
+            print(f"no peer drift run for {cell} {mode} {stream} under {labels}", flush=True)
             return 1
     print("fetched the Aker and Proximity+ drift runs", flush=True)
     return 0

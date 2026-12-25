@@ -163,8 +163,24 @@ def test_fetch_aker_drift_names_and_destination(monkeypatch, tmp_path):
 
     monkeypatch.setattr(peer.subprocess, "run", fake_run)
     assert peer.fetch_aker_drift("c-a", 0.01, "shift") == 0
-    assert calls[0][3] == "s3://b/runs/final/p03-aker/one/c-a_b0.01_aker_untimed_shift/out"
-    assert (tmp_path / "p03-aker" / "triviaqa" / "c-a_b0.01_prox_untimed_shift" / "out" / "aker.json").exists()
+    assert calls[0][3] == "s3://b/runs/final/p03-aker/one/c-a_b0.01_aker_timed_shift/out"
+    assert (tmp_path / "p03-aker" / "triviaqa" / "c-a_b0.01_prox_timed_shift" / "out" / "aker.json").exists()
+
+
+def test_fetch_aker_drift_falls_back_to_untimed_and_own_label(monkeypatch, tmp_path):
+    monkeypatch.setattr(common, "RUNS", tmp_path)
+    monkeypatch.setattr(common, "S3", "s3://b/runs/final")
+    monkeypatch.setattr(peer, "LABELS", ["one"])
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd[3])
+        if "/triviaqa/c-a_b0.01_aker_untimed_shift/" in cmd[3] or "/triviaqa/c-a_b0.01_prox_timed_shift/" in cmd[3]:
+            (Path(cmd[4]) / "aker.json").write_text("{}")
+
+    monkeypatch.setattr(peer.subprocess, "run", fake_run)
+    assert peer.fetch_aker_drift("c-a", 0.01, "shift") == 0
+    assert "s3://b/runs/final/p03-aker/triviaqa/c-a_b0.01_prox_timed_shift/out" in calls
 
 
 def test_fetch_lance_keeps_existing_reads_and_reports_missing_files(monkeypatch, tmp_path):
