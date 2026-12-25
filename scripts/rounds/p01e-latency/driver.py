@@ -172,7 +172,7 @@ def replay(a):
         verified(a.check, count)
         cmd += ["--node-arm", f"node@{b:g}={count}"]
     cmd += ["--nodes", str(nodes), "--clients", str(CLIENTS), "--backend-procs", str(PROCS), "--n", str(a.n or N_REPLAY),
-            "--io-complete", "--k-deep", str(K_DEEP), "--index-dir", str(idx), "--out", a.out]
+            "--io-complete", "--k-deep", str(a.k_deep or K_DEEP), "--index-dir", str(idx), "--out", a.out]
     if a.skip:
         cmd += ["--skip", str(a.skip)]
     if a.cache_workers:
@@ -193,6 +193,7 @@ def main():
     ap.add_argument("--n", type=int, default=None, help="replay: requests replayed (default N_REPLAY)")
     ap.add_argument("--skip", type=int, default=0, help="replay: recorded requests skipped after the warm-up")
     ap.add_argument("--cache-workers", type=int, default=0, help="replay: cache processes (0: the one cache thread)")
+    ap.add_argument("--k-deep", type=int, default=0, help="replay: the deep list R a miss fetches (default K_DEEP)")
     ap.add_argument("--budget-list", type=float, nargs="*", default=[], help="check: every budget of the cell")
     ap.add_argument("--phi-budget", type=float, default=None, help="check: the budget of the phi sweep")
     ap.add_argument("--phi-list", type=float, nargs="*", default=[], help="check: the phi sweep's phi values")

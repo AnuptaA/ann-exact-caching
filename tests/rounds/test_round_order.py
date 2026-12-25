@@ -55,11 +55,18 @@ NEEDS = {
     "p96-sensitivity-v6": ["p92-headline-v6"],
     "p97-drift-v6": ["p92-headline-v6"],
     "p98-drift-extra-v6": ["p97-drift-v6"],
+    "p91-v6-headline": ["p02-headline", "p73-r250-labels"],
+    "p92-v6-ablations": ["p91-v6-headline"],
+    "p93-v6-tsweep": ["p91-v6-headline"],
+    "p94-v6-sensitivity": ["p91-v6-headline"],
+    "p95-v6-drift": ["p91-v6-headline"],
+    "p96-v6-drift-extra": ["p95-v6-drift"],
+    "p97-v6-latency": ["p01e-latency", "p06b-replay", "p91-v6-headline"],
 }
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 80
+    assert len(FINAL) == 87
 
 
 def test_dependencies_sort_first():
