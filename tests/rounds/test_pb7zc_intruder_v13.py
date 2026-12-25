@@ -122,3 +122,13 @@ def test_fixed_linear_round_uses_the_headline_r_and_cap_per_cell(env, monkeypatc
             assert args.model == "linear" and args.seed == 0
             seen[cell] = (args.R, args.max_ball_k)
     assert seen == HEADLINE_RULE
+
+
+def test_triviaqa2_copy_sorts_after_pb9_and_runs_the_same_jobs(env, monkeypatch):
+    monkeypatch.setattr(common, "cell_search_list", lambda cell: HEADLINE_L[cell])
+    assert "pb9-v13-captune-40k" < "pb9z-v13-linear-tq"
+    a, b = load("pb7zc5-v13-linear"), load("pb9z-v13-linear-tq")
+    assert b.RUN == "pb9z-v13-linear-tq" and b.cells("triviaqa") == a.cells("triviaqa")
+    cell, budget = b.cells("triviaqa")[0]
+    (_, sa), (_, sb) = a.jobs("triviaqa", cell, budget, 4)[0], b.jobs("triviaqa", cell, budget, 4)[0]
+    assert [x for x in sa if "pb7zc5" not in x] == [x for x in sb if "pb9z" not in x]

@@ -1,4 +1,4 @@
-"""pb7zc5-v13-linear: pb7zc4 with the R and max_ball_k of the headline rule (pb7zc4 passed backend=None and ran 100/50).
+"""pb7zc5-v13-linear: pb7zc4 with the R and max_ball_k of the headline rule (pb7zc4 ran 100/50 by mistake).
 The linear hit model against the logistic final, on the v13 core. Final-v6 headline settings (the deep-list rule's R
 and max_ball_k; SPACEV Zipf 0.6 on the r128 labels, as p94c) with model=linear at each decision cell (LAION, SPACEV Zipf 0.6 and 0.99, TriviaQA Zipf 0.6 and 0.99 at 1%, MedRAG at
 0.1%), seed 0. The logistic side is the v13 headline rounds. Untimed."""
