@@ -242,7 +242,7 @@ V13_099 = {
     "p99zzsa-v13-headline099": 6,
     "p99zzsb-v13-newbudgets099": 6,
     "p99zzsc-v13-tsweep099": 3,
-    "p99zzsd-v13-ablations099": 14,
+    "p99zzsd-v13-ablations099": 9,
     "p99zzse-v13-oracle099": 1,
     "p99zzsf-v13-sensitivity099": 10,
 }
