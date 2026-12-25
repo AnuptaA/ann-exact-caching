@@ -192,3 +192,15 @@ def test_v13_lance_keeps_old_depth_with_restart(v6_env, monkeypatch):
         assert ("R=100" in flat or "--R 100" in flat) and ("max_ball_k=50" in flat or "--max-ball-k 50" in flat), name
         assert "R=128" not in flat and "--R 128" not in flat, name
         assert "/p9zzm9-lance-v13/" in flat, name
+
+
+def test_captune_arms(v6_env):
+    runs = dict(all_runs(load("p9zzn1-captune-medrag-v13")))
+    assert len(runs) == 9
+    for name, sets in runs.items():
+        assert "preset=final-v6" in sets and "budget=0.003" in sets and "/p9zzn1-captune-medrag-v13/" in " ".join(sets), name
+        old = "_R100_cap50_" in name
+        assert ("R=100" in sets and "max_ball_k=50" in sets) == old, name
+        assert ("R=128" in sets and "max_ball_k=100" in sets) == (not old), name
+        assert ("max_queries=40000" in sets) == ("_p40k_" in name), name
+    assert not any("_R128_cap100_full_" in n for n in runs)
