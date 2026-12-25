@@ -1,4 +1,4 @@
-"""p111-latency-v6-tq: ReCal's timed arms of p01e-latency on TriviaQA under the final-v6 preset (R and max_ball_k from the
+"""p9zi-latency-v6-tq: ReCal's timed arms of p01e-latency on TriviaQA under the final-v6 preset (R and max_ball_k from the
 search-list rule, abstention restart on): the timed run at 1% and 10%, the memory split at the decision budget (ReCal timed at
 phi * b, then the two-arm replay) and the cell's replay (none, the equal-memory node cache, ours). Timed, one step at a time.
 Default (RECAL_V6_MEASURE unset): DiskANN alone, the node-cache points and the node check are p01e-latency's recordings on this
@@ -14,7 +14,7 @@ import common
 import tqtimed
 import v6wrap
 
-RUN = "p111-latency-v6-tq"
+RUN = "p9zi-latency-v6-tq"
 OLD_RUN = "p01e-latency"
 MEASURE = os.environ.get("RECAL_V6_MEASURE") == "1"
 _M = v6wrap.load(OLD_RUN, RUN)

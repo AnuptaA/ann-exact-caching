@@ -1,5 +1,5 @@
 #!/bin/bash
-# p100a-dry-tq-peers: p92 to p97 (v6 untimed reruns) and p64-qvcache-newbudgets (Zipf 0.99, 3%) in dry mode on the MedRAG instance
+# p9za-dry-tq-peers: p92 to p97 (v6 untimed reruns) and p64-qvcache-newbudgets (Zipf 0.99, 3%) in dry mode on the MedRAG instance
 # (TriviaQA, first cell, short streams); results under /data/runs/dry100
 DS=triviaqa
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
@@ -10,7 +10,7 @@ export RECAL_S3_LABEL=triviaqa-medrag RECAL_OWN_LATENCY=1 RECAL_STEPS=untimed
 "$PY" scripts/rounds/peer.py fetch-qv triviaqa-ip-0.6 0.01 --wait-minutes 0 || exit 1
 export RECAL_DRY=1 RECAL_RUNS=/data/runs/dry100 RECAL_LOGS=/data/logs/dry100 RECAL_S3=s3://${RECAL_BUCKET:?set RECAL_BUCKET}/runs/dry100
 "$PY" scripts/rounds/peer.py fetch-aker-drift triviaqa-ip-0.6 0.01 shift || exit 1
-OUT=/data/runs/dry100/p100a-dry-tq-peers/$DS
+OUT=/data/runs/dry100/p9za-dry-tq-peers/$DS
 mkdir -p "$OUT"
 : > "$OUT/phases.tsv"
 status=0
@@ -23,5 +23,5 @@ for r in p92-tsweep-v6 p93-vark-v6 p94-ablations-v6 p94b-oracle-v6 p95-sensitivi
     PYTHONPATH=. "$PY" scripts/rounds/check_outputs.py "$r" "$DS" > "$OUT/$r.check.json" 2>&1
     if [ "$rc" -ne 0 ]; then status=$rc; fi
 done
-aws s3 sync "$OUT" "s3://${RECAL_BUCKET:?set RECAL_BUCKET}/runs/final/p100a-dry-tq-peers/triviaqa-medrag" --only-show-errors
+aws s3 sync "$OUT" "s3://${RECAL_BUCKET:?set RECAL_BUCKET}/runs/final/p9za-dry-tq-peers/triviaqa-medrag" --only-show-errors
 exit $status

@@ -1,5 +1,5 @@
 #!/bin/bash
-# p104-tq-qv-medrag: p64-qvcache-newbudgets, TriviaQA Zipf 0.99 at 3% and 0.3% on the MedRAG instance (untimed steps only); results in S3 under triviaqa-medrag
+# p9ze-tq-qv-medrag: p64-qvcache-newbudgets, TriviaQA Zipf 0.99 at 3% and 0.3% on the MedRAG instance (untimed steps only); results in S3 under triviaqa-medrag
 DS=triviaqa
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
 PY="${RECAL_PY:-.venv-core/bin/python}"

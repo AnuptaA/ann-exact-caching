@@ -1,5 +1,5 @@
 #!/bin/bash
-# p103-tq-v6-drift-medrag: TriviaQA drift, extra drift and unservable shift on final-v6, hosted on the MedRAG instance, untimed
+# p9zd-tq-v6-drift-medrag: TriviaQA drift, extra drift and unservable shift on final-v6, hosted on the MedRAG instance, untimed
 # Needs the QVCache setting of the 0.6 cell at 1% and the untimed Aker and Proximity+ drift runs of p03-aker (triviaqa2), fetched from S3.
 DS=triviaqa
 cd "${RECAL_REPO:-/data/thesis}" || exit 1

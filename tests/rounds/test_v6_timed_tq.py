@@ -15,7 +15,7 @@ sys.path.insert(0, str(REPO / "scripts" / "rounds"))
 
 import common
 
-ROUNDS = ("p109-dry-tq-timed", "p111-latency-v6-tq", "p112-newbudgets-v6-tq", "p113-aker-newbudgets-tq")
+ROUNDS = ("p9zg-dry-tq-timed", "p9zi-latency-v6-tq", "p9zj-newbudgets-v6-tq", "p9zk-aker-newbudgets-tq")
 
 
 def load(rnd):
@@ -48,7 +48,7 @@ def test_round_files():
 
 
 def test_cells_are_split_by_machine():
-    for rnd in ("p111-latency-v6-tq", "p112-newbudgets-v6-tq", "p113-aker-newbudgets-tq"):
+    for rnd in ("p9zi-latency-v6-tq", "p9zj-newbudgets-v6-tq", "p9zk-aker-newbudgets-tq"):
         one = (REPO / "scripts/rounds" / rnd / "triviaqa.sh").read_text()
         two = (REPO / "scripts/rounds" / rnd / "triviaqa2.sh").read_text()
         assert "triviaqa-ip-0.6:" in one and "triviaqa-ip-0.99" not in one
@@ -57,7 +57,7 @@ def test_cells_are_split_by_machine():
 
 
 @pytest.mark.real_tuning
-@pytest.mark.parametrize("rnd", ("p111-latency-v6-tq", "p112-newbudgets-v6-tq"))
+@pytest.mark.parametrize("rnd", ("p9zi-latency-v6-tq", "p9zj-newbudgets-v6-tq"))
 def test_timed_ours_steps_use_the_rule(tuned, rnd):
     mod = load(rnd)
     assert mod.RUN == rnd
@@ -71,3 +71,10 @@ def test_timed_ours_steps_use_the_rule(tuned, rnd):
         assert "--abstain-restart" in command
         assert "--R 250" in command and "--max-ball-k 200" in command
         assert "--R 100" not in command
+
+
+def test_host_rounds_sort_after_the_other_forks_rounds():
+    names = sorted(p.name for p in (REPO / "scripts/rounds").glob("p9z*"))
+    assert names
+    assert all(n > "p99b-replay-v6" and n > "p98zg-drift-extra-v6" for n in names)
+    assert all(n > "p97-drift-extra-v6" for n in names)
