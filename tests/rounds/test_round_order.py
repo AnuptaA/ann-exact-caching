@@ -48,11 +48,18 @@ NEEDS = {
     "p85-r1000-ext-40k": ["p82-r1000-labels"],
     "p86-captune-deep-40k": ["p84-captune-40k", "p85-r1000-ext-40k"],
     "p91-headline-v6": ["p02-headline", "p90-ef1-newbudgets-tq"],
+    "p92-headline-v6": ["p02-headline"],
+    "p93-tsweep-v6": ["p92-headline-v6"],
+    "p94-vark-v6": ["p92-headline-v6"],
+    "p95-ablations-v6": ["p92-headline-v6"],
+    "p96-sensitivity-v6": ["p92-headline-v6"],
+    "p97-drift-v6": ["p92-headline-v6"],
+    "p98-drift-extra-v6": ["p97-drift-v6"],
 }
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 73
+    assert len(FINAL) == 80
 
 
 def test_dependencies_sort_first():
