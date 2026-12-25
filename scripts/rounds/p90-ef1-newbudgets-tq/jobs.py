@@ -1,0 +1,19 @@
+"""p90-ef1-newbudgets-tq: p60-ef1-newbudgets for the TriviaQA cells (core_ef1 at 0.3% and 3%), run on the untimed peer
+(recal-triviaqa2). Same jobs and tuning files as p60; existing tuning files are kept."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+import newbudgets
+
+P60 = newbudgets.load("p60-ef1-newbudgets")
+RUN = "p90-ef1-newbudgets-tq"
+P60.E01.RUN = RUN
+cells = P60.cells
+jobs = P60.jobs
+post = P60.post
+
+
+def expected(dataset, cell, budget):
+    return []
