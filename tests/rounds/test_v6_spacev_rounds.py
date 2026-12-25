@@ -92,3 +92,17 @@ def test_drift_replay_reuses_old_baselines_and_runs_v6_recal(repo, tmp_path, mon
     assert (ours.R, ours.max_ball_k, ours.abstain_restart) == (128, 100, True)
     assert "p16f-drift-rerun" in steps[-1][1] and "qv.json" in steps[-1][1]
     assert not any(f.startswith(f"{CELL}_qvcache") for f in run.expected("spacev", CELL, 0.01))
+
+
+def test_scaling_repeats_are_100m_seeds_0_1_three_each(repo):
+    run = lib.load_jobs("p99z-v6-scaling-repeats")
+    cells = run.cells("spacev")
+    assert len(cells) == 1 and cells[0][1] == 0.01 and cells[0][0].endswith("-n100000000")
+    jobs = run.jobs("spacev", cells[0][0], 0.01, 8)
+    names = [n for n, _ in jobs]
+    assert len(names) == 6 and len(set(names)) == 6
+    for name, sets in jobs:
+        arm = lib.parse(common.run_command(sets))
+        assert arm.abstain_restart is True and (arm.R, arm.max_ball_k) == (100, 50)
+        assert f"/p99z-v6-scaling-repeats/spacev/{name}" in arm.out
+        assert name.rsplit("_s", 1)[1][0] in "01"
