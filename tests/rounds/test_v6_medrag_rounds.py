@@ -123,3 +123,18 @@ def test_vark_k15_uses_rule_depth(v6_env):
     assert sorted(runs) == [f"{CELL}_k1_s0", f"{CELL}_k5_s0"]
     for name, sets in runs.items():
         assert "R=128" in sets and "max_ball_k=100" in sets, name
+
+
+def test_restart_factors_arms(v6_env):
+    mod = load("p9zx3-restart-factors-v6")
+    runs = dict(all_runs(mod))
+    assert len(runs) == 6 + 10
+    for name, sets in runs.items():
+        flat = " ".join(sets)
+        assert f"/p9zx3-restart-factors-v6/" in flat
+        assert ("R=128" in sets) == ("_Rnew_" in name) and ("max_ball_k=100" in sets) == ("_Rnew_" in name), name
+        assert ("R=100" in sets and "max_ball_k=50" in sets) == ("_Rold_" in name), name
+        expected_preset = "preset=final-v6" if name.split("_")[-2] == "on" else "preset=final"
+        assert expected_preset in sets, name
+    assert "target=0.95" in runs[f"{CELL}_b0.001_T0.95_Rnew_off_s0"]
+    assert "budget=0.003" in runs[f"{CELL}_b0.003_T0.9_Rold_on_s2"]
