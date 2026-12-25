@@ -236,3 +236,40 @@ def test_v13_lance_rounds_use_final_v6(inputs, rnd, dataset):
             assert (arm.R, arm.max_ball_k) == (100, 50) and f"/{rnd}/" in arm.out
             seen += 1
     assert seen > 0
+
+
+V13_099 = {
+    "p99zzsa-v13-headline099": 6,
+    "p99zzsb-v13-newbudgets099": 6,
+    "p99zzsc-v13-tsweep099": 3,
+    "p99zzsd-v13-ablations099": 9,
+    "p99zzse-v13-oracle099": 1,
+    "p99zzsf-v13-sensitivity099": 10,
+}
+
+
+@pytest.mark.parametrize("rnd", sorted(V13_099))
+def test_zipf099_untimed_rounds_keep_r100_and_run_v13(inputs, rnd):
+    run = lib.load_jobs(rnd)
+    count = 0
+    for cell, budget in run.cells("spacev"):
+        assert cell == "spacev-aker-0.99"
+        for name, sets in run.jobs("spacev", cell, budget, 8):
+            arm = lib.parse(common.run_command(sets))
+            assert arm.abstain_restart is True and arm.core_seq_build is True, name
+            assert arm.R == 100, name
+            assert f"/{rnd}/spacev/{name}" in arm.out
+            count += 1
+    assert count == V13_099[rnd]
+
+
+def test_zipf099_latency_newbudgets_round(repo):
+    cell = "spacev-aker-0.99"
+    run = lib.load_jobs("p99zzsg-v13-latency099-newbudgets")
+    assert run.cells("spacev") == [(cell, 0.003), (cell, 0.03)]
+    steps = run.post("spacev", cell, 0.003, 8)
+    assert [s[0] for s in steps] == [f"{cell}_b0.003_ours"]
+    arm = lib.parse(steps[0][1])
+    assert (arm.R, arm.max_ball_k, arm.abstain_restart, arm.budget) == (100, 50, True, 0.003)
+    assert str(common.RUNS / "p99zzsg-v13-latency099-newbudgets") in arm.out
+    assert "p01e-latency" in arm.timing_compose
