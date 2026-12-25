@@ -39,11 +39,13 @@ NEEDS = {
     "p72-r-sweep": ["p02-headline", "p40b-decomp-jd"],
     "p74-r250-runs": ["p02-headline", "p72-r-sweep", "p73-r250-labels"],
     "p76-cap-tests": ["p02-headline", "p73-r250-labels", "p74-r250-runs"],
+    "p78-captune": ["p02-headline", "p73-r250-labels"],
+    "p79-captune-deep": ["p77-r1000-labels", "p78-captune"],
 }
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 61
+    assert len(FINAL) == 64
 
 
 def test_dependencies_sort_first():
