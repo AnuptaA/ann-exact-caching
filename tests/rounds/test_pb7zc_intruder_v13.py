@@ -18,7 +18,7 @@ import phase234lib as lib
 import v6wrap
 
 RULE = {"rc-diffusiondb": (250, 200), "spacev-aker-0.6": (128, 100), "medrag-ip-100k": (128, 100)}
-TIMED = {"pc1-v13-allshells": ("laion", "spacev"), "pc2-v13-indexed": ("laion", "spacev", "medrag"), "pc3-v13-scanfrac": ("laion",)}
+TIMED = {"pb7zc1-v13-allshells": ("laion", "spacev"), "pb7zc2-v13-indexed": ("laion", "spacev", "medrag"), "pb7zc3-v13-scanfrac": ("laion",)}
 
 
 @pytest.fixture
@@ -69,25 +69,25 @@ def test_timed_arms_run_final_v6_under_the_round_name(env, rnd):
 
 def test_round_arms_match_the_old_rounds(env):
     arms = {rnd: sorted(n for d in TIMED[rnd] for n, _ in steps(load(rnd), d, env)) for rnd in TIMED}
-    assert arms["pc1-v13-allshells"] == sorted(
+    assert arms["pb7zc1-v13-allshells"] == sorted(
         f"{c}_{a}_timed_s0" for c in ("rc-diffusiondb", "spacev-aker-0.6") for a in ("balls30", "all"))
-    assert arms["pc2-v13-indexed"] == sorted([
+    assert arms["pb7zc2-v13-indexed"] == sorted([
         "rc-diffusiondb_indexed_timed_s0", "spacev-aker-0.6_indexed_timed_s0",
         "medrag-ip-100k_balls30_timed_s0", "medrag-ip-100k_indexed_timed_s0"])
-    assert arms["pc3-v13-scanfrac"] == ["rc-diffusiondb_scan05_timed_s0", "rc-diffusiondb_scan10_timed_s0"]
+    assert arms["pb7zc3-v13-scanfrac"] == ["rc-diffusiondb_scan05_timed_s0", "rc-diffusiondb_scan10_timed_s0"]
 
 
 def test_linear_arm_is_the_headline_settings_with_the_linear_model(env):
-    mod = load("pc4-v13-linear")
+    mod = load("pb7zc4-v13-linear")
     seen = {}
     for dataset in ("spacev", "triviaqa", "laion", "medrag"):
         for cell, budget in mod.cells(dataset):
             jobs = mod.jobs(dataset, cell, budget, 4)
-            assert [n for n, _ in jobs] == [f"{cell}_linear_s0", f"{cell}_linear_s1"]
+            assert [n for n, _ in jobs] == [f"{cell}_linear_s0"]
             for name, sets in jobs:
                 args = lib.parse(common.run_command(sets))
                 assert args.model == "linear" and args.abstain_restart and args.core_seq_build
-                assert args.seed in (0, 1) and f"/pc4-v13-linear/{dataset}/" in args.out
+                assert args.seed == 0 and f"/pb7zc4-v13-linear/{dataset}/" in args.out
             args = lib.parse(common.run_command(jobs[0][1]))
             seen[cell] = (budget, args.R, args.max_ball_k)
     assert seen["spacev-aker-0.6"] == (0.01, 128, 100)
@@ -95,7 +95,10 @@ def test_linear_arm_is_the_headline_settings_with_the_linear_model(env):
     assert seen["medrag-ip-100k"][0] == 0.001
 
 
-def test_names_sort_after_every_published_round():
-    names = ["pc0-dry-v13-intruder", "pc1-v13-allshells", "pc2-v13-indexed", "pc3-v13-scanfrac", "pc4-v13-linear"]
-    assert names == sorted(names)
-    assert min(names) > "pb9-v13-captune-40k" and min(names) > "p99zzsg-v13-latency099-newbudgets"
+def test_names_sort_between_the_published_and_the_held_rounds():
+    # laion and triviaqa2: after pb7z, before pb8; medrag: the dry sorts between p9zzm7a and p9zzm8
+    for name in ("pb7zc1-v13-allshells", "pb7zc2-v13-indexed", "pb7zc3-v13-scanfrac", "pb7zc4-v13-linear"):
+        assert "pb7z-dry-v13-caps" < name < "pb8-v13-captests"
+        assert name > "p99zzsg-v13-latency099-newbudgets" and name > "p9zzm9-lance-v13"
+    assert "p9zzm7a-captune-medrag-v13" < "p9zzm7b-dry-v13-intruder" < "p9zzm8-updates-tq-v13"
+    assert "p9zzm7b-dry-v13-intruder" < "pb7zc2-v13-indexed"

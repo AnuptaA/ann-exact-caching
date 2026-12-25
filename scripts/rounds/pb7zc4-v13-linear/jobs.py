@@ -1,6 +1,6 @@
-"""pc4-v13-linear: the linear hit model against the logistic final, on the v13 core. Final-v6 headline settings (the deep-list rule's R
+"""pb7zc4-v13-linear: the linear hit model against the logistic final, on the v13 core. Final-v6 headline settings (the deep-list rule's R
 and max_ball_k; SPACEV Zipf 0.6 on the r128 labels, as p94c) with model=linear at each decision cell (LAION, SPACEV Zipf 0.6 and 0.99, TriviaQA Zipf 0.6 and 0.99 at 1%, MedRAG at
-0.1%), seeds 0 and 1. The logistic side is the v13 headline rounds. Untimed."""
+0.1%), seed 0. The logistic side is the v13 headline rounds. Untimed."""
 import importlib.util
 import sys
 from pathlib import Path
@@ -10,8 +10,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import common
 import v6rounds
 
-RUN = "pc4-v13-linear"
-SEEDS = (0, 1)
+RUN = "pb7zc4-v13-linear"
+SEEDS = (0,)
 FILES = ("ogreedy.json", "DONE", "job.json", "log.txt")
 
 
