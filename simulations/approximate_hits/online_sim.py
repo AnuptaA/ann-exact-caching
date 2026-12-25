@@ -761,6 +761,28 @@ class Sim:
         if self.refit_mode == "after-stop":
             self._refit_pending = True
 
+    def abstain_restart(self, t, abstained):
+        """--abstain-restart: the cutoff has been undefined for so long that every label in the calibration window was collected
+        while the cache served nothing. The debt only falls on audited hits, so it cannot fall while abstaining; a debt stop
+        would restart it, but none can occur. Treat this as a stop for calibration: zero the debt (the aim falls to T and the debt
+        budget is measured again) and recalibrate on the window's labels, which are all misses and so unbiased. The cache keeps
+        its contents. Returns True when it restarted."""
+        if not abstained:
+            self._abstain_first = None
+            return False
+        if getattr(self, "_abstain_first", None) is None:
+            self._abstain_first = t
+        if self.lam is not None or getattr(self, "debt", 0.0) <= 0.0 or not self.cal:
+            return False
+        if min(c[0] for c in self.cal) < self._abstain_first:
+            return False
+        self.events.append({"t": int(t), "event": "abstain_restart", "debt": float(self.debt), "aim": float(self.cal_target())})
+        self.debt = 0.0
+        self.debt_B = None
+        if self.refit_mode == "after-stop":
+            self._refit_pending = True
+        return True
+
     def reset_detection(self):
         """Start calibration and the drift tests afresh (after an alarm or a
         rebuild): only labels arriving from now on are used."""
@@ -2817,6 +2839,10 @@ class Sim:
                 import time as _t
                 _c0, _cc0 = _t.perf_counter(), _t.process_time()
                 self.calibrate(t)
+                if getattr(a, "abstain_restart", False) and self.abstain_restart(
+                        t, self.log[-1]["lambda"] is None and not serve.any()):
+                    self.calibrate(t)
+                    self.log[-1]["abstain_restart"] = True
                 self.log[-1]["n_eff"] = self.neff
                 self.log[-1]["lambda_next"] = self.lam
                 if getattr(a, "cutoff_diag", False):
@@ -3148,6 +3174,9 @@ def make_parser():
                     help="reference runs: stop recalibrating lambda after this request (0 = never, -1 = after the warm-up)")
     ap.add_argument("--uncalibrated", action=argparse.BooleanOptionalAction, default=False,
                     help="ablation, no calibration: lambda is the score of predicted recall T (serve when the predicted recall is at least T)")
+    ap.add_argument("--abstain-restart", action=argparse.BooleanOptionalAction, default=False,
+                    help="when the cutoff has been undefined for a whole calibration window, zero the debt and recalibrate on the "
+                         "window's labels (a stop for calibration purposes; the cache keeps its contents)")
     ap.add_argument("--cutoff-diag", action=argparse.BooleanOptionalAction, default=True,
                     help="log in every batch entry why lambda is defined or not (logging only; changes no decision)")
     ap.add_argument("--oracle-serve", action=argparse.BooleanOptionalAction, default=False,
