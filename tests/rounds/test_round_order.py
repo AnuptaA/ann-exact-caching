@@ -2,7 +2,7 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2] / "scripts" / "rounds"
-FINAL = sorted(d.name for d in ROOT.glob("p[0-9][0-9]*-*") if d.is_dir() and "dry" not in d.name)
+FINAL = sorted(d.name for d in ROOT.glob("p[0-9][0-9a-z]*-*") if d.is_dir() and "dry" not in d.name)
 
 # round: rounds whose outputs or images it needs
 NEEDS = {
@@ -55,7 +55,7 @@ NEEDS = {
     "p98ze-sensitivity-v6": ["p98za-headline-v6"],
     "p98zf-drift-v6": ["p98za-headline-v6"],
     "p98zg-drift-extra-v6": ["p98zf-drift-v6"],
-    "p98zh-headline-seeds-v6": ["p98za-headline-v6"],
+    "p9zx1-headline-seeds-v6": ["p98za-headline-v6"],
     "p91-v6-headline": ["p02-headline", "p73-r250-labels"],
     "p92-v6-ablations": ["p91-v6-headline"],
     "p93-v6-tsweep": ["p91-v6-headline"],
@@ -63,14 +63,14 @@ NEEDS = {
     "p95-v6-drift": ["p91-v6-headline"],
     "p96-v6-drift-extra": ["p95-v6-drift"],
     "p97-v6-latency": ["p01e-latency", "p06b-replay", "p91-v6-headline"],
-    "p99a-latency-v6": ["p01e-latency", "p98za-headline-v6"],
-    "p99b-replay-v6": ["p06b-replay", "p99a-latency-v6"],
+    "p9zy-latency-v6": ["p01e-latency", "p98za-headline-v6"],
+    "p9zz-replay-v6": ["p06b-replay", "p9zy-latency-v6"],
     "p96-drift-v6": ["p03-aker"],
 }
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 108
+    assert len(FINAL) == 118
 
 
 def test_dependencies_sort_first():

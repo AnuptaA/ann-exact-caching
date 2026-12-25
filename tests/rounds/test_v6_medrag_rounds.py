@@ -17,9 +17,9 @@ import baselines
 import common
 import v6wrap
 
-TIMED = ("p99a-latency-v6", "p99b-replay-v6")
+TIMED = ("p9zy-latency-v6", "p9zz-replay-v6")
 ROUNDS = ("p98za-headline-v6", "p98zb-tsweep-v6", "p98zc-vark-v6", "p98zd-ablations-v6", "p98ze-sensitivity-v6", "p98zf-drift-v6",
-          "p98zg-drift-extra-v6", "p98zh-headline-seeds-v6")
+          "p98zg-drift-extra-v6", "p9zx1-headline-seeds-v6")
 CELL = "medrag-ip-100k"
 
 
@@ -91,7 +91,7 @@ def test_drift_runs_only_recal_arms(v6_env):
 
 
 def test_latency_round_times_only_recal_arms(v6_env):
-    mod = load("p99a-latency-v6")
+    mod = load("p9zy-latency-v6")
     steps = mod.post("medrag", CELL, 0.001, 4)
     names = [n for n, *_ in steps]
     assert names[0] == f"{CELL}_b0.001_ours"
@@ -103,16 +103,16 @@ def test_latency_round_times_only_recal_arms(v6_env):
             assert "/p01e-latency/medrag/" in cmd and "timing_compose" in cmd or "--timing-compose" in cmd, name
     last = mod.post("medrag", CELL, 0.003, 4)
     assert last[-1][0] == f"{CELL}_replay_ours"
-    assert "--check" in last[-1][1] and "p01e-latency" in last[-1][1] and "/p99a-latency-v6/" in last[-1][1]
+    assert "--check" in last[-1][1] and "p01e-latency" in last[-1][1] and "/p9zy-latency-v6/" in last[-1][1]
 
 
 def test_replay_round_reads_the_new_recal_runs(v6_env):
-    mod = load("p99b-replay-v6")
-    assert mod.F01.root("medrag").name == "medrag" and "p99a-latency-v6" in str(mod.F01.root("medrag"))
+    mod = load("p9zz-replay-v6")
+    assert mod.F01.root("medrag").name == "medrag" and "p9zy-latency-v6" in str(mod.F01.root("medrag"))
     assert "p01e-latency" in str(mod.F01.check_path("medrag", CELL))
 
 
 def test_headline_seeds_cover_the_other_budgets(v6_env):
-    runs = dict(all_runs(load("p98zh-headline-seeds-v6")))
+    runs = dict(all_runs(load("p9zx1-headline-seeds-v6")))
     assert sorted(runs) == sorted(
         f"{CELL}_b{b:g}_s{s}" for b in (0.0003, 0.003) for s in (1, 2))

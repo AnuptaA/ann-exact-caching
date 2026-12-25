@@ -1,4 +1,4 @@
-"""p99a-latency-v6: ReCal's timed arms of p01e-latency under the final-v6 preset (R and max_ball_k from the search-list rule,
+"""p9zy-latency-v6: ReCal's timed arms of p01e-latency under the final-v6 preset (R and max_ball_k from the search-list rule,
 abstention restart on): the timed run at every budget, the memory split at the decision budget (ReCal timed at phi * b, then the
 two-arm replay), and the cell's replay (none, the equal-memory node cache, ours at the replay budgets). DiskANN alone, the node
 cache points and the node check are the recordings of p01e-latency; they are read from there (the deep-query latency a miss is
@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import common
 import v6wrap
 
-RUN = "p99a-latency-v6"
+RUN = "p9zy-latency-v6"
 OLD_RUN = "p01e-latency"
 _M = v6wrap.load(OLD_RUN, RUN)
 _CHECK_PATH, _POST, _EXPECTED = _M.check_path, _M.post, _M.expected
