@@ -110,6 +110,53 @@ def query_file(w):
     return f if f.exists() else Path("datasets/esci/data_vectors/esci_queries.npy")
 
 
+def proc_state(pid):
+    out = {}
+    for name in ("status", "wchan", "io"):
+        try:
+            text = Path(f"/proc/{pid}/{name}").read_text()
+        except OSError:
+            continue
+        out[name] = [ln for ln in text.splitlines() if name != "status" or ln.startswith(("State", "VmRSS"))] \
+            if name != "wchan" else text
+    return out
+
+
+def aio_usage():
+    try:
+        return Path("/proc/sys/fs/aio-nr").read_text().strip(), Path("/proc/sys/fs/aio-max-nr").read_text().strip()
+    except OSError:
+        return None
+
+
+def start_beat(what, every=30):
+    """Logs a progress line while a start-up step runs, until the returned event is set."""
+    import threading
+    stop = threading.Event()
+
+    def beat():
+        t0 = time.time()
+        while not stop.wait(every):
+            logger.info(f"{what}: {time.time() - t0:.0f} s, aio {aio_usage()}, {proc_state(os.getpid())}")
+
+    threading.Thread(target=beat, daemon=True).start()
+    return stop
+
+
+def wait_ready(done, procs, timeout):
+    """One ready message per backend process; on a timeout the state of every process is logged before exiting."""
+    import queue
+    t0 = time.time()
+    for n in range(len(procs)):
+        try:
+            done.get(timeout=max(1.0, timeout - (time.time() - t0)))
+        except queue.Empty:
+            logger.error(f"{n} of {len(procs)} backend processes ready after {timeout:.0f} s, aio {aio_usage()}")
+            for p_ in procs:
+                logger.error(f"pid {p_.pid} alive {p_.is_alive()} {proc_state(p_.pid)}")
+            raise SystemExit("backend processes did not start in time")
+
+
 def worker(info, qfile, jobs, done, dtype):
     if info.get("backend") == "pgvector":
         return pg_worker(info, qfile, jobs, done)
@@ -119,9 +166,12 @@ def worker(info, qfile, jobs, done, dtype):
         return lance_worker(info, qfile, jobs, done)
     from simulations.approximate_hits.diskann_aio import open_disk_index
     q = np.load(qfile, mmap_mode="r")
+    stop_beat = start_beat(f"worker {os.getpid()} opening the index")
     ix = open_disk_index(max_wait=3600, index_directory=info["index_dir"], num_threads=2,
                          num_nodes_to_cache=info.get("nodes", 0), cache_mechanism=1 if info.get("nodes", 0) else 0,
                          index_prefix="ann")
+    stop_beat.set()
+    logger.info(f"worker {os.getpid()} ready")
     done.put(("ready", 0, 0.0))
     reader = None
     while True:
@@ -560,8 +610,7 @@ def main():
                  for _ in range(a.backend_procs)]
         for p in procs:
             p.start()
-        for _ in procs:
-            done.get(timeout=3600)
+        wait_ready(done, procs, float(os.environ.get("RECAL_STARTUP_TIMEOUT", 3600)))
         creq, cprocs = None, []
         if a.cache_workers > 0:
             creq = ctx.Queue()
