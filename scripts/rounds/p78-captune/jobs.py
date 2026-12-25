@@ -1,5 +1,5 @@
 """p78-captune: tune R and max_ball_k per cell on the first part of the stream, as ef1 is tuned. Hit rate only, final preset,
-DiskANN labels, untimed, seed 0, max_queries = PREFIX (the first 40,000 requests; warm-up included). Grid: R in 100, 250, 500 and
+DiskANN labels, untimed, seed 0, max_queries = PREFIX (the first 21,000 requests: the cold start that core_ef1 is tuned on, r01a-tune). Grid: R in 100, 250, 500 and
 max_ball_k from the fixed menu 50, 100, 200 (cap < R; R = 100 only with 50). ef1 is the cell's existing tuning in every arm.
 R = 250 reads the labels of p73-r250-labels on LAION; TriviaQA labels are 500 deep. Pick on the prefix only; the full-stream
 runs of p76-cap-tests and earlier rounds check the pick."""
@@ -13,7 +13,7 @@ import common
 
 RUN = "p78-captune"
 FILES = ("ogreedy.json", "DONE", "job.json", "log.txt")
-PREFIX = 40000
+PREFIX = 21000
 Z06, Z99, LAION = "triviaqa-ip-0.6", "triviaqa-ip-0.99", "rc-diffusiondb"
 GRID = [(100, 50)] + [(r, cap) for r in (250, 500) for cap in (50, 100, 200)]
 CELLS = {"triviaqa": [(Z06, 0.01), (Z06, 0.1), (Z99, 0.01), (Z99, 0.1)], "laion": [(LAION, 0.01), (LAION, 0.1)],

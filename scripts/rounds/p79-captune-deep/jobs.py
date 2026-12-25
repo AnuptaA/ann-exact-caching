@@ -23,7 +23,7 @@ LABELS = load("p77-r1000-labels")
 RUN = "p79-captune-deep"
 FILES = TUNE.FILES
 GRID = [(r, cap) for r in (750, 1000) for cap in (50, 100, 200, 500)]
-CELLS = {"triviaqa": TUNE.CELLS["triviaqa"], "laion": [], "spacev": [], "medrag": []}
+CELLS = {"triviaqa": LABELS.CELLS["triviaqa"], "laion": [], "spacev": [], "medrag": []}
 
 
 def cells(dataset):
