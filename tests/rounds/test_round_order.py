@@ -55,6 +55,7 @@ NEEDS = {
     "p98ze-sensitivity-v6": ["p98za-headline-v6"],
     "p98zf-drift-v6": ["p98za-headline-v6"],
     "p98zg-drift-extra-v6": ["p98zf-drift-v6"],
+    "p98zh-headline-seeds-v6": ["p98za-headline-v6"],
     "p91-v6-headline": ["p02-headline", "p73-r250-labels"],
     "p92-v6-ablations": ["p91-v6-headline"],
     "p93-v6-tsweep": ["p91-v6-headline"],

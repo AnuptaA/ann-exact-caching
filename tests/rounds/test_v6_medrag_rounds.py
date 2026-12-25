@@ -19,7 +19,7 @@ import v6wrap
 
 TIMED = ("p99a-latency-v6", "p99b-replay-v6")
 ROUNDS = ("p98za-headline-v6", "p98zb-tsweep-v6", "p98zc-vark-v6", "p98zd-ablations-v6", "p98ze-sensitivity-v6", "p98zf-drift-v6",
-          "p98zg-drift-extra-v6")
+          "p98zg-drift-extra-v6", "p98zh-headline-seeds-v6")
 CELL = "medrag-ip-100k"
 
 
@@ -110,3 +110,9 @@ def test_replay_round_reads_the_new_recal_runs(v6_env):
     mod = load("p99b-replay-v6")
     assert mod.F01.root("medrag").name == "medrag" and "p99a-latency-v6" in str(mod.F01.root("medrag"))
     assert "p01e-latency" in str(mod.F01.check_path("medrag", CELL))
+
+
+def test_headline_seeds_cover_the_other_budgets(v6_env):
+    runs = dict(all_runs(load("p98zh-headline-seeds-v6")))
+    assert sorted(runs) == sorted(
+        f"{CELL}_b{b:g}_s{s}" for b in (0.0003, 0.003) for s in (1, 2))
