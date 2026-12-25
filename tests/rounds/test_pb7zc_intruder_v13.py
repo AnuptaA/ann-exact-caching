@@ -102,3 +102,23 @@ def test_names_sort_between_the_published_and_the_held_rounds():
         assert name > "p99zzsg-v13-latency099-newbudgets" and name > "p9zzm9-lance-v13"
     assert "p9zzm7a-captune-medrag-v13" < "p9zzm7b-dry-v13-intruder" < "p9zzm8-updates-tq-v13"
     assert "p9zzm7b-dry-v13-intruder" < "pb7zc2-v13-indexed"
+
+
+HEADLINE_L = {"spacev-aker-0.6": 128, "spacev-aker-0.99": 100, "triviaqa-ip-0.6": 500, "triviaqa-ip-0.99": 500, "rc-diffusiondb": 250,
+              "medrag-ip-100k": 128}
+HEADLINE_RULE = {"spacev-aker-0.6": (128, 100), "spacev-aker-0.99": (100, 50), "triviaqa-ip-0.6": (250, 200), "triviaqa-ip-0.99": (250, 200),
+                 "rc-diffusiondb": (250, 200), "medrag-ip-100k": (128, 100)}
+
+
+def test_fixed_linear_round_uses_the_headline_r_and_cap_per_cell(env, monkeypatch):
+    monkeypatch.setattr(common, "cell_search_list", lambda cell: HEADLINE_L[cell])
+    mod = load("pb7zc5-v13-linear")
+    seen = {}
+    for dataset in ("spacev", "triviaqa", "laion", "medrag"):
+        for cell, budget in mod.cells(dataset):
+            jobs = mod.jobs(dataset, cell, budget, 4)
+            assert [n for n, _ in jobs] == [f"{cell}_linear_s0"]
+            args = lib.parse(common.run_command(jobs[0][1]))
+            assert args.model == "linear" and args.seed == 0
+            seen[cell] = (args.R, args.max_ball_k)
+    assert seen == HEADLINE_RULE
