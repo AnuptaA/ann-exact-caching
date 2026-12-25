@@ -1291,10 +1291,22 @@ class Sim:
             if self.acct is not None:
                 self._ex["charged_bytes"] = {k_: float(v_) for k_, v_ in self.cache.charge_report().items()}
             if getattr(self.cache, "index_builds", 0):
-                self._ex["shell_index"] = dict(self.cache.core.shell_index_stats(), builds=self.cache.index_builds,
-                                               build_s=self.cache.index_s)
+                self._ex["shell_index"] = self._shell_index_log()
         if getattr(self.a, "og_recent_share", 0.0) > 0:
             self._recent_step(qb, serve, t)
+
+    def _shell_index_log(self):
+        """Shell index counters plus the share of the indexed samples a lookup scans (running and this batch)."""
+        core = self.cache.core
+        st = core.shell_index_stats()
+        n = int(core.n_samples())
+        prev_lookups, prev_scanned = getattr(self, "_sidx_prev", (0, 0))
+        d_lookups, d_scanned = st["lookups"] - prev_lookups, st["samples_scanned"] - prev_scanned
+        self._sidx_prev = (st["lookups"], st["samples_scanned"])
+        self._sidx_denom = getattr(self, "_sidx_denom", 0) + d_lookups * n
+        return dict(st, builds=self.cache.index_builds, build_s=self.cache.index_s, samples=n,
+                    scan_share_batch=d_scanned / (d_lookups * n) if d_lookups * n else None,
+                    scan_share=st["samples_scanned"] / self._sidx_denom if self._sidx_denom else None)
 
     def _recent_step(self, qb, serve, t):
         """Recency segment (doc 9ar): every miss not already an entry becomes a shallow entry, its ordinary top-k

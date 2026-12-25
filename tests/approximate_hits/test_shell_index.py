@@ -56,6 +56,8 @@ def test_indexed_run_charges_the_index_and_logs_rebuilds(tmp_path):
     assert last["charged_bytes"]["shell_index"] > 0 and sim.cache.index_builds > 0
     assert last["shell_index"]["builds"] == sim.cache.index_builds and last["shell_index"]["build_s"] > 0
     assert last["shell_index"]["stale_lookups"] == 0
+    assert last["shell_index"]["samples"] > 0
+    assert 0 < last["shell_index"]["scan_share"] <= 1
 
 
 def test_kmeans_cells_cover_all_points():
