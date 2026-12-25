@@ -176,7 +176,7 @@ def test_rebuild_time_round_runs_one_measurement(repo):
 
 def test_scaling099_rounds_cover_every_cell_once_with_three_seeds(repo):
     seen = []
-    for rnd in ("p99zzs1d-v6-scaling099", "p99zzs1e-v6-scaling099-100m10"):
+    for rnd in ("p99zzs1d-v6-scaling099", "p99zzsh-v6-scaling099-100m10"):
         run = lib.load_jobs(rnd)
         for cell, budget in run.cells("spacev"):
             names = [n for n, _ in run.jobs("spacev", cell, budget, 8)]
@@ -194,7 +194,7 @@ V13_ROUNDS = {
     "p99zzs3-v13-updates": ("spacev", 12),
     "p99zzs4-v13-vark": ("spacev", 3),
     "p99zzs5-v13-scaling06-small": ("spacev", 18),
-    "p99zzs6-v13-scaling06-100m10-30m10": ("spacev", 6),
+    "p99zzsi-v13-scaling06-100m10-30m10": ("spacev", 6),
 }
 
 
