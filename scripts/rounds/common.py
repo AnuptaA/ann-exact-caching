@@ -19,6 +19,7 @@ from pathlib import Path
 REPO = Path(os.environ.get("RECAL_REPO", "/data/thesis"))
 sys.path.insert(0, str(REPO))
 
+from simulations.approximate_hits.deep_rule import EXACT_DEEP, deep_rule
 from simulations.approximate_hits.final_jobs import L
 from simulations.approximate_hits.online_sim import make_parser
 from simulations.approximate_hits.presets import as_sets
@@ -36,6 +37,7 @@ S3_LABEL = os.environ.get("RECAL_S3_LABEL")     # result folder name in S3 inste
 def s3_dir(rnd, dataset):
     return f"{S3}/{rnd}/{S3_LABEL or dataset}"
 PRESET = "final"
+PRESET_V6 = "final-v6"
 # Dry run (RECAL_DRY=1): one cell per dataset, one job of each kind, short streams; the same scripts, so crashes, paths and
 # arguments are exercised without the matrix.
 DRY = os.environ.get("RECAL_DRY") == "1"
@@ -92,11 +94,15 @@ DEEP_R = 100     # deep list asked on every miss (r07/r07b: the best value that 
 
 
 def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=True, variant=None, design_ef1=False,
-              tuning_cell=None):
-    """Every option of a run that the final preset does not set: the cell's data, size and labels."""
+              tuning_cell=None, deep=None):
+    """Every option of a run that the final preset does not set: the cell's data, size and labels.
+    deep = (R, max_ball_k) overrides the legacy rule (DEEP_R capped by the nominal search list)."""
     fam = family(cell)
-    R = min(DEEP_R, L[fam])
-    kmax = 500 if R >= 500 else 100 if R >= 128 else 50
+    if deep is None:
+        R = min(DEEP_R, L[fam])
+        kmax = 500 if R >= 500 else 100 if R >= 128 else 50
+    else:
+        R, kmax = deep
     sets = [f"prep={RES}/online/{cell}", "stream=trace", f"budget={budget}", f"R={R}", f"max_ball_k={kmax}", "warmup=none",
             f"out={out}", f"core_threads={threads}", f"seed={seed}"]
     if labels:       # update cells run on the exact backend: online_sim refuses index labels with a changing database
@@ -114,6 +120,27 @@ def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=Tru
     if max_queries or DRY:
         sets.append(f"max_queries={max_queries or DRY_QUERIES}")
     return sets
+
+
+def cell_search_list(cell):
+    """The cell's tuned DiskANN search list (diskann.json of its backend)."""
+    from simulations.approximate_hits.workloads import get
+    return get(cell).backend_info()["L"]
+
+
+def deep_for(cell, backend="diskann", search_list=None):
+    """(R, max_ball_k) of the final-v6 preset: the rule on the tuned search list for a DiskANN backend, else the fixed pair."""
+    if backend != "diskann":
+        return EXACT_DEEP
+    return deep_rule(cell_search_list(cell) if search_list is None else search_list)
+
+
+def v6_sets(cell, budget, out, backend="diskann", search_list=None, **kw):
+    """preset=final-v6 and the cell options of a run: R and max_ball_k from the rule; the exact backend (labels=False) and
+    LanceDB (backend="lance") keep R = 100, max_ball_k = 50."""
+    if backend == "diskann" and kw.get("labels", True) is False:
+        backend = "exact"
+    return [f"preset={PRESET_V6}"] + base_sets(cell, budget, out, deep=deep_for(cell, backend, search_list), **kw)
 
 
 def job_kind(cell, name):
