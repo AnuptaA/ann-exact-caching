@@ -1,4 +1,4 @@
-"""p77a-dry-labelcheck and p77b-label-check."""
+"""p77a-dry-labelcheck and p77e-label-check."""
 import importlib.util
 import os
 import sys
@@ -16,7 +16,7 @@ import common
 
 
 def load():
-    path = REPO / "scripts" / "rounds" / "p77b-label-check" / "jobs.py"
+    path = REPO / "scripts" / "rounds" / "p77e-label-check" / "jobs.py"
     spec = importlib.util.spec_from_file_location("p77_jobs", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -24,11 +24,11 @@ def load():
 
 
 def test_round_files():
-    for rnd in ("p77a-dry-labelcheck", "p77b-label-check"):
+    for rnd in ("p77a-dry-labelcheck", "p77e-label-check"):
         d = REPO / "scripts" / "rounds" / rnd
         assert (d / "BRANCH").read_text().strip() == "recal"
         assert (d / "spacev.sh").exists()
-    assert 'ROUNDS="p77b-label-check"' in (REPO / "scripts/rounds/p77a-dry-labelcheck/spacev.sh").read_text()
+    assert 'ROUNDS="p77e-label-check"' in (REPO / "scripts/rounds/p77a-dry-labelcheck/spacev.sh").read_text()
 
 
 def test_every_prefix_and_zipf_once():

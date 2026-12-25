@@ -27,7 +27,7 @@ NEEDS = {
     "p40b-decomp-jd": ["p02-headline"],
     "p51-scale-tuned": ["p16-scale-prep", "p17-scale-prep10m", "p50-scale-tune"],
     "p67-cutoff-diag": ["p16-scale-prep", "p50-scale-tune"],
-    "p77b-label-check": ["p16-scale-prep", "p17-scale-prep10m"],
+    "p77e-label-check": ["p16-scale-prep", "p17-scale-prep10m"],
     "p77d-collect-baselines": ["p18b-scale-aker"],
     "p81-abstain-restart": ["p16-scale-prep", "p50-scale-tune"],
     "p55-cachew": ["p01e-latency", "p06b-replay"],

@@ -1,12 +1,12 @@
 #!/bin/bash
-# p77a-dry-labelcheck: p77b-label-check in dry mode on spacev (the 1M prefix); results under /data/runs/dry77a
+# p77a-dry-labelcheck: p77e-label-check in dry mode on spacev (the 1M prefix); results under /data/runs/dry77a
 DS=spacev
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
 PY="${RECAL_PY:-.venv-core/bin/python}"
 export RECAL_DRY=1 RECAL_RUNS=/data/runs/dry77a RECAL_LOGS=/data/logs/dry77a RECAL_S3=s3://${RECAL_BUCKET:?set RECAL_BUCKET}/runs/dry77a
 OUT=/data/runs/dry77a/p77a-dry-labelcheck/$DS
 mkdir -p "$OUT"
-ROUNDS="p77b-label-check"
+ROUNDS="p77e-label-check"
 : > "$OUT/phases.tsv"
 bad=0
 for r in $ROUNDS; do
