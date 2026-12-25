@@ -5,7 +5,8 @@ pytest.importorskip("simulations.approximate_hits.online_sim")
 import phase234lib as lib
 
 common = lib.common
-ROUNDS = ("pa1-v6-headline", "pa2-v6-ablations", "pa3-v6-tsweep", "pa4-v6-sensitivity", "pa5-v6-drift", "pa6-v6-drift-extra")
+ROUNDS = ("pa1-v6-headline", "pa2-v6-ablations", "pa3-v6-tsweep", "pa4-v6-sensitivity", "pa5-v6-drift", "pa6-v6-drift-extra",
+          "pb1-v6-headline", "pb2-v6-ablations", "pb3-v6-tsweep", "pb4-v6-sensitivity", "pb5-v6-drift", "pb6-v6-drift-extra")
 
 
 def arms(run, cell, budget):

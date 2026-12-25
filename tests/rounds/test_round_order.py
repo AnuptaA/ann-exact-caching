@@ -2,7 +2,7 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2] / "scripts" / "rounds"
-FINAL = sorted(d.name for pat in ("p[0-9][0-9a-z]*-*", "pa[0-9]-*") for d in ROOT.glob(pat) if d.is_dir() and "dry" not in d.name)
+FINAL = sorted(d.name for pat in ("p[0-9][0-9a-z]*-*", "pa[0-9]-*", "pb[0-9]-*") for d in ROOT.glob(pat) if d.is_dir() and "dry" not in d.name)
 
 # round: rounds whose outputs or images it needs
 NEEDS = {
@@ -64,6 +64,12 @@ NEEDS = {
     "pa4-v6-sensitivity": ["pa1-v6-headline"],
     "pa5-v6-drift": ["pa1-v6-headline"],
     "pa6-v6-drift-extra": ["pa5-v6-drift"],
+    "pb1-v6-headline": ["p02-headline", "p73-r250-labels"],
+    "pb2-v6-ablations": ["pb1-v6-headline"],
+    "pb3-v6-tsweep": ["pb1-v6-headline"],
+    "pb4-v6-sensitivity": ["pb1-v6-headline"],
+    "pb5-v6-drift": ["pb1-v6-headline"],
+    "pb6-v6-drift-extra": ["pb5-v6-drift"],
     "pa8-v6-latency": ["p01e-latency", "p06b-replay", "pa1-v6-headline"],
     "p9zza-latency-v6": ["p01e-latency", "p98za-headline-v6"],
     "p9zzb-replay-v6": ["p06b-replay", "p9zza-latency-v6"],
@@ -72,7 +78,7 @@ NEEDS = {
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 127
+    assert len(FINAL) == 133
 
 
 def test_dependencies_sort_first():
