@@ -62,9 +62,9 @@ def v6_commands():
         common.run_command = orig
 
 
-def derive(src, run, keep=None):
+def derive(src, run, keep=None, patch=None):
     """Attributes of a round module that runs the jobs of round src under the v6 preset, results under run.
-    keep(cell, budget) -> bool selects the cells (default: the SPACEV Zipf 0.6 cell)."""
+    keep(cell, budget) -> bool selects the cells (default: the SPACEV Zipf 0.6 cell); patch(mod) edits the loaded module."""
     mod = load(src)
     old = mod.RUN
     for name in dir(mod):
@@ -72,6 +72,8 @@ def derive(src, run, keep=None):
         if isinstance(obj, types.ModuleType) and getattr(obj, "RUN", None) == old:
             obj.RUN = run
     mod.RUN = run
+    if patch is not None:
+        patch(mod)
     keep = keep or (lambda cell, budget: cell == CELL)
 
     def cells(dataset):

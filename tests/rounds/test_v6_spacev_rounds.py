@@ -106,3 +106,13 @@ def test_scaling_repeats_are_100m_seeds_0_1_three_each(repo):
         assert arm.abstain_restart is True and (arm.R, arm.max_ball_k) == (100, 50)
         assert f"/p99z-v6-scaling-repeats/spacev/{name}" in arm.out
         assert name.rsplit("_s", 1)[1][0] in "01"
+
+
+@pytest.mark.parametrize("rnd", ["p94-v6-headline", "p96-v6-newbudgets"])
+def test_headline_has_three_seeds_at_every_budget(repo, rnd):
+    run = lib.load_jobs(rnd)
+    for cell, budget in run.cells("spacev"):
+        names = [n for n, _ in run.jobs("spacev", cell, budget, 8)]
+        assert names == [f"{cell}_b{budget:g}_s{s}" for s in (0, 1, 2)], (cell, budget)
+        files = run.expected("spacev", cell, budget)
+        assert all(any(f.startswith(n + "/") for f in files) for n in names)
