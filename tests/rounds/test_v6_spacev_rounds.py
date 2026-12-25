@@ -75,8 +75,9 @@ def test_timed_latency_round_uses_v6_and_old_inputs(repo):
 
 def test_drift_replay_reuses_old_baselines_and_runs_v6_recal(repo, tmp_path, monkeypatch):
     monkeypatch.setattr(common, "RUNS", tmp_path / "runs")
+    monkeypatch.setenv("RECAL_FINAL_RUNS", str(tmp_path / "final"))
     for mode in ("aker", "prox"):
-        aker = common.RUNS / "p16c-aker-timed" / "spacev" / f"{CELL}_b0.01_{mode}_timed_multishift" / "out" / "aker.json"
+        aker = tmp_path / "final" / "p16c-aker-timed" / "spacev" / f"{CELL}_b0.01_{mode}_timed_multishift" / "out" / "aker.json"
         aker.parent.mkdir(parents=True)
         aker.write_text("{}")
     lat = tmp_path / common.RES / "timing_v6" / CELL / "backend_s50_lat.npy"

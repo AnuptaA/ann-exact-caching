@@ -12,14 +12,28 @@ import v6rounds
 RUN = "p98s-v6-spacev-drift-replay"
 OLD_RUN = "p16f-drift-rerun"
 P12 = v6rounds.load("p12-drift")
-globals().update(v6rounds.derive("p12-drift", RUN))
+
+
+def final_root():
+    return Path(os.environ.get("RECAL_FINAL_RUNS", "/data/runs/final"))
+
+
+def read_final_aker(mod):
+    """Aker and Proximity+ drift runs are inputs from the timed-Aker round: a dry run reads the real ones."""
+    def phase7_aker(dataset, cell, budget, mode, stream):
+        name = f"{cell}_b{budget:g}_{mode}_timed_{stream}"
+        return final_root() / v6rounds.common.aker_timed_run(dataset) / dataset / name / "out" / "aker.json"
+
+    mod.phase7_aker = phase7_aker
+
+
+globals().update(v6rounds.derive("p12-drift", RUN, patch=read_final_aker))
 _post = post
 _expected = expected
 
 
 def _old_qv(dataset, cell):
-    final = Path(os.environ.get("RECAL_FINAL_RUNS", "/data/runs/final"))
-    return final / OLD_RUN / dataset / P12.qv_name(cell, dataset) / "runs" / "qv.json"
+    return final_root() / OLD_RUN / dataset / P12.qv_name(cell, dataset) / "runs" / "qv.json"
 
 
 def post(dataset, cell, budget, threads):
