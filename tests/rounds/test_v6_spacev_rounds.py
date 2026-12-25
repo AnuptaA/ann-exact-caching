@@ -55,3 +55,19 @@ def test_scaling_keeps_exact_backend_pair_with_restart(repo):
     arm = lib.parse(common.run_command(jobs[0][1]))
     assert (arm.R, arm.max_ball_k) == (100, 50) and arm.abstain_restart is True
     assert arm.backend_file in (None, "")
+
+
+def test_timed_latency_round_uses_v6_and_old_inputs(repo):
+    run = lib.load_jobs("p97s-v6-spacev-latency")
+    assert run.cells("spacev")[0] == (CELL, 0.01)
+    assert run.cells("laion") == []
+    steps = run.post("spacev", CELL, 0.01, 8)
+    names = [s[0] for s in steps]
+    assert names[0] == f"{CELL}_b0.01_ours"
+    assert f"{CELL}_b0.01_phi0.25_replay" in names and f"{CELL}_b0.01_phi0.75_replay" in names
+    arm = lib.parse(steps[0][1])
+    assert (arm.R, arm.max_ball_k, arm.abstain_restart) == (128, 100, True)
+    assert str(run.old_root("spacev")) in arm.timing_compose
+    assert str(common.RUNS / "p97s-v6-spacev-latency") in arm.out
+    replay = run.post("spacev", CELL, 0.003, 8)[-1]
+    assert replay[0] == f"{CELL}_replay_ours" and "--node-budget 0.1" in replay[1] and "--node-budget 0.01" in replay[1]
