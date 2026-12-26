@@ -134,7 +134,8 @@ def labels_of(cell):
 
 
 def dry_tag():
-    return common.dry_tag()
+    """Dry tag plus RECAL_AKER_TAG: a rerun round sets it to keep its tuning and tuned files apart from earlier rounds'."""
+    return common.dry_tag() + os.environ.get("RECAL_AKER_TAG", "")
 
 
 def aker_tune_dir(k=10):
@@ -249,7 +250,7 @@ def ensure_aker_dir(cell, budget, k=10):
 def merge_tuned(cell, budget, **parts):
     """The stationary (T 0.9, k 10) settings of every cell in one file for the Phase 1 and 5 rounds: RES/baselines/tuned_settings.json,
     keyed '<cell>|<budget>'. Dry runs do not touch it."""
-    if common.DRY:
+    if common.DRY or os.environ.get("RECAL_AKER_TAG"):
         return
     path = common.REPO / common.RES / "baselines" / "tuned_settings.json"
     data = json.loads(path.read_text()) if path.exists() else {}
@@ -423,7 +424,8 @@ def pool_frac(cell, budget, k=10, old=False, vec=False):
         return aker_pool_slots_vec(budget, n_db, d, coord, k) / n_db
     if old:
         return aker_pool_slots_old(budget, n_db, d, coord, k) / n_db
-    return aker_pool_slots(budget, n_db, d, coord, k, calibrated_ratios(cell, budget, k)) / n_db
+    scale = float(os.environ.get("RECAL_POOL_SCALE", 1))
+    return scale * aker_pool_slots(budget, n_db, d, coord, k, calibrated_ratios(cell, budget, k)) / n_db
 
 
 def select_aker(cell, budget, T=T0, k=10):
@@ -464,9 +466,9 @@ def select_aker(cell, budget, T=T0, k=10):
 
 
 def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False, vector_only=False, timed=True, shim_dir=None,
-               filter_env=None, max_queries=None):
+               filter_env=None, max_queries=None, pool_scale=1.0):
     """One run of Aker or Proximity+ at the tuned setting: timed (the cache path timed, misses charged DiskANN's measured latency)
-    or untimed (hit rate and recall only)."""
+    or untimed (hit rate and recall only). pool_scale shrinks the tuned pool (a rerun that must fit its byte budget)."""
     data = json.loads((common.REPO / tuned_path("aker", cell, budget, T, k)).read_text())
     if data.get("stamp") != baseline_stamp.digest(aker_stamp(cell, budget, k)):
         raise SystemExit(f"{tuned_path('aker', cell, budget, T, k)} is not stamped for this grid and budget: rerun its tuning")
@@ -493,7 +495,7 @@ def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False, 
     shim = f" AKER_SHIM_DIR={shim_dir}" if shim_dir else ""
     frac = pool_frac(cell, budget, k, old=old_budget, vec=vector_only) if old_budget or vector_only else data.get("pool_frac")
     if frac is not None:
-        sets += [f"aker_real_pool_frac={frac}"]
+        sets += [f"aker_real_pool_frac={frac * pool_scale}"]
     if mode == "prox":
         sets += [f"aker_real_prox={tuned['x']}"]
         env = f"OMP_NUM_THREADS=1 LD_LIBRARY_PATH={tp}/aker_prox/build/lib:{boost}{shim}{filt}"
