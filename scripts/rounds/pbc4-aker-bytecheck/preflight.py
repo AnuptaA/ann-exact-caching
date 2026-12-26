@@ -49,6 +49,15 @@ def compile_old_shim(tp: Path, mode: str, out_dir: Path) -> Path:
     return target
 
 
+def loaded_libaker(shim: Path, lib_dir: Path, tp: Path) -> list[str]:
+    """libaker paths mapped after loading the shim with the run's LD_LIBRARY_PATH (a subprocess, so nothing stays loaded here)."""
+    code = ("import ctypes, sys\nctypes.CDLL(sys.argv[1])\n"
+            "print('\\n'.join(sorted({l.split()[-1] for l in open('/proc/self/maps') if 'libaker' in l})))")
+    env = dict(os.environ, LD_LIBRARY_PATH=f"{lib_dir}:{tp}/boost-install/lib:{tp}/faiss-install/lib64")
+    run = subprocess.run([sys.executable, "-c", code, str(shim.resolve())], capture_output=True, text=True, env=env)
+    return run.stdout.split() if run.returncode == 0 else [f"load failed: {run.stderr.strip()[-300:]}"]
+
+
 def check_mode(tp: Path, mode: str, old_time: float, new_marker_present: bool, out_dir: Path) -> dict:
     name, lib_dir = SHIMS[mode]
     shim, lib = REAL / name, tp / lib_dir / "build" / "lib" / "libaker.so"
@@ -65,6 +74,10 @@ def check_mode(tp: Path, mode: str, old_time: float, new_marker_present: bool, o
     else:
         res["rebuilt"] = False
         shim_names = set(n.encode() for n in res["shim"]["env_names"])
+    use = Path(res["shim_dir"]) / name if res["shim_dir"] else shim
+    res["loaded_libaker"] = loaded_libaker(use, lib.parent, tp)
+    if res["loaded_libaker"] != [str(lib.resolve())]:
+        res.update(ok=False, why="the loaded libaker is not the expected one")
     lib_names = set(n.encode() for n in res["lib"]["env_names"])
     if not SERIES_ENV <= lib_names or (VENDORED_ENV & (shim_names | lib_names)):
         res.update(ok=False, why="filter env names are not the series names")
@@ -74,15 +87,17 @@ def check_mode(tp: Path, mode: str, old_time: float, new_marker_present: bool, o
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
-    out = Path(ap.parse_args().out)
+    ap.add_argument("--modes", default="aker,prox", help="modes whose check gates the runs; all are reported")
+    args = ap.parse_args()
+    out, gate = Path(args.out), args.modes.split(",")
     tp = Path(os.environ.get("TP", Path.home() / "third_party"))
     markers = {m.name: m.stat().st_mtime for m in REAL.glob("aker_filter_ef.*.built")}
     print("markers", json.dumps(markers, indent=1), flush=True)
-    result = dict(markers=markers, modes={}, ok=OLD_MARKER in markers)
+    result = dict(markers=markers, modes={}, gate=gate, ok=OLD_MARKER in markers)
     if result["ok"]:
         for mode in SHIMS:
             result["modes"][mode] = check_mode(tp, mode, markers[OLD_MARKER], NEW_MARKER in markers, tp / "aker_old_shims")
-            result["ok"] = result["ok"] and result["modes"][mode]["ok"]
+            result["ok"] = result["ok"] and (mode not in gate or result["modes"][mode]["ok"])
     else:
         result["why"] = f"{OLD_MARKER} missing"
     out.mkdir(parents=True, exist_ok=True)

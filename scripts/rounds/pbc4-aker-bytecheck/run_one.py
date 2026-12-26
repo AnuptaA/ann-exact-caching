@@ -25,7 +25,10 @@ def main() -> int:
     pre = Path(a.preflight) / "preflight.json"
     if not pre.exists():
         raise SystemExit(f"{pre} missing: the library check did not pass")
-    shim_dir = json.loads(pre.read_text())["modes"][a.mode]["shim_dir"]
+    mode_check = json.loads(pre.read_text())["modes"][a.mode]
+    if not mode_check["ok"]:
+        raise SystemExit(f"library check of {a.mode} mode failed: {mode_check.get('why')}")
+    shim_dir = mode_check["shim_dir"]
     out = Path(a.out)
     rc = bs.timed_aker(a.mode, a.cell, a.budget, a.T, a.k, out, a.stream, vector_only=a.vec, timed=False, shim_dir=shim_dir)
     if rc != 0:

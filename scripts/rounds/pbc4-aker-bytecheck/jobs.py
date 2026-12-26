@@ -2,8 +2,8 @@
 their tuned settings (no retuning) with the byte check of the final cache against M.
 
 The p03 runs stopped before the byte check could read the final cache status. TriviaQA is not rerun: its runs on the second
-instance already carry the status. Every dataset starts with a library check (preflight.py): the runs must load the Aker build
-of p03, not the vendored build of later commits."""
+instance already carry the status; there only the library check runs. Every dataset starts with a library check
+(preflight.py): the runs must load the Aker build of p03, not the vendored build of later commits."""
 import sys
 from pathlib import Path
 
@@ -13,13 +13,13 @@ import baseline_settings as bs
 import common
 
 RUN = "pbc4-aker-bytecheck"
-DATASETS = ("spacev", "laion", "medrag")
+DATASETS = ("spacev", "laion", "medrag", "triviaqa")
 HERE = f"scripts/rounds/{RUN}"
-MODES = ("aker", "prox")
+MODES = ("prox",)     # Aker mode waits for a decision on the rebuilt aker_init library
 
 
 def cells(dataset):
-    return [c for c in bs.BUDGETS.get(dataset, []) if c in bs.DECISION] if dataset in DATASETS else []
+    return [c for c in bs.BUDGETS.get(dataset, []) if c in bs.DECISION][:1 if dataset == "triviaqa" else None] if dataset in DATASETS else []
 
 
 def jobs(dataset, cell, budget, threads):
@@ -32,6 +32,8 @@ def root(dataset):
 
 def variants(cell, budget):
     """(T, k, stream, vector_only) after the stationary one. A dry run takes one T, one k and the drift stream."""
+    if cell.startswith("triviaqa"):
+        return []
     out = [(t, 10, "trace", False) for t in (bs.TSWEEP_T[:1] if common.DRY else bs.TSWEEP_T)]
     if (cell, budget) in bs.VARYK_CELLS:
         out += [(bs.T0, k, "trace", False) for k in (bs.VARYK_K[1:2] if common.DRY else bs.VARYK_K)]
@@ -53,7 +55,7 @@ def out_dir(dataset, name):
 
 def preflight_step(dataset):
     out = root(dataset) / "preflight"
-    return ("preflight", f"{common.PY} {HERE}/preflight.py --out {out}", str(out / "preflight.json"), [str(out / "preflight.json")])
+    return ("preflight", f"{common.PY} {HERE}/preflight.py --modes {','.join(MODES)} --out {out}", str(out / "preflight.json"), [str(out / "preflight.json")])
 
 
 def run_step(dataset, cell, budget, mode, T, k, stream, vec):

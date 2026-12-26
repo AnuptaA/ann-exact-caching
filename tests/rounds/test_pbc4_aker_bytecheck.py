@@ -29,9 +29,11 @@ def jobs(monkeypatch):
 
 
 def test_cells_and_variants(jobs):
-    assert jobs.cells("triviaqa") == [] and jobs.cells("scale") == []
+    assert jobs.cells("scale") == [] and jobs.variants(*jobs.cells("triviaqa")[0]) == []
+    assert jobs.MODES == ("prox",)
     assert {c for ds in jobs.DATASETS for c in jobs.cells(ds)} == {
-        ("spacev-aker-0.6", 0.01), ("spacev-aker-0.99", 0.01), ("rc-diffusiondb", 0.01), ("medrag-ip-100k", 0.001)}
+        ("spacev-aker-0.6", 0.01), ("spacev-aker-0.99", 0.01), ("rc-diffusiondb", 0.01), ("medrag-ip-100k", 0.001),
+        ("triviaqa-ip-0.6", 0.01)}
     kinds = {c: [(T, k, st, v) for T, k, st, v in jobs.variants(*c)] for c in jobs.cells("spacev") + jobs.cells("medrag")}
     assert len(kinds[("spacev-aker-0.99", 0.01)]) == 7 and len(kinds[("spacev-aker-0.6", 0.01)]) == 5
     assert (0.9, 10, "multishift", False) in kinds[("spacev-aker-0.6", 0.01)]
@@ -45,10 +47,10 @@ def test_steps_are_untimed_and_gated_by_the_preflight(jobs):
             steps = jobs.post(ds, cell, budget, 8)
             assert steps[0][0] == "preflight" and len({s[0] for s in steps}) == len(steps)
             assert not any(common.is_timed_step(s[0]) for s in steps)
-            assert len(steps) == 1 + 2 * len(jobs.variants(cell, budget))
+            assert len(steps) == 1 + len(jobs.MODES) * len(jobs.variants(cell, budget))
             for name, cmd, marker, _ in steps[1:]:
                 assert "run_one.py" in cmd and "--preflight" in cmd and marker.endswith("bytes_check.json")
-            assert len(jobs.expected(ds, cell, budget)) == 4 * len(jobs.variants(cell, budget))
+            assert len(jobs.expected(ds, cell, budget)) == 2 * len(jobs.MODES) * len(jobs.variants(cell, budget))
 
 
 def test_no_build_step(jobs):
@@ -110,6 +112,7 @@ def test_preflight_rebuilds_into_a_new_directory_only_when_needed(monkeypatch, t
         return target
 
     monkeypatch.setattr(pre, "compile_old_shim", fake_compile)
+    monkeypatch.setattr(pre, "loaded_libaker", lambda shim, lib_dir, tp_: [str((lib_dir / "libaker.so").resolve())])
     res = pre.check_mode(tp, "prox", 100.0, new_marker, tp / "aker_old_shims")
     assert res["ok"] is ok
     if ok:
@@ -125,4 +128,27 @@ def test_preflight_rejects_vendored_filter_env_names(monkeypatch, tmp_path):
     shim.write_bytes(b"AKER_FILTER_EFS")
     os.utime(shim, (50, 50))
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(pre, "loaded_libaker", lambda shim, lib_dir, tp_: [str((lib_dir / "libaker.so").resolve())])
     assert pre.check_mode(tp, "prox", 100.0, False, tp / "aker_old_shims")["ok"] is False
+
+
+def test_preflight_rejects_another_loaded_library(monkeypatch, tmp_path):
+    pre = load_preflight()
+    tp = build_tree(tmp_path, 50, 50, False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(pre, "loaded_libaker", lambda shim, lib_dir, tp_: ["/elsewhere/libaker.so"])
+    res = pre.check_mode(tp, "prox", 100.0, False, tp / "aker_old_shims")
+    assert res["ok"] is False and "loaded libaker" in res["why"]
+
+
+def test_gate_covers_only_the_requested_modes(monkeypatch, tmp_path):
+    pre = load_preflight()
+    tp = build_tree(tmp_path, 50, 200, False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TP", str(tp))
+    monkeypatch.setattr(pre, "loaded_libaker", lambda shim, lib_dir, tp_: [str((lib_dir / "libaker.so").resolve())])
+    marker = tmp_path / "simulations/approximate_hits/aker_real" / pre.OLD_MARKER
+    marker.write_text("")
+    os.utime(marker, (100, 100))
+    monkeypatch.setattr("sys.argv", ["preflight.py", "--modes", "prox", "--out", str(tmp_path / "out")])
+    assert pre.main() == 1 and (tmp_path / "out" / "preflight.failed.json").exists()
