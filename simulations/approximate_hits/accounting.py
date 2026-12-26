@@ -15,8 +15,8 @@ cache is charged for what it holds:
   repeat_hash   the exact-repeat hash table, 16 bytes per entry (when the fast path is on)
   model         the model: mean, scale and coefficient per feature, and the intercept, float32
 
-The simulator's own bookkeeping that a real cache would also keep outside the budget (candidate deep lists, scoring set,
-calibration labels, credits) is logged per batch in bytes (aux_bytes) and not charged.
+The simulator's own bookkeeping that a real cache would also keep outside the budget (candidate deep-list ids, scoring set,
+calibration labels, credits; no candidate vectors) is logged per batch in bytes (aux_bytes) and not charged.
 
 Units: the controllers count in "pool vectors" (dim x pool bytes). memory() returns charged bytes / that unit, so every
 comparison with M (also in pool vectors) is unchanged.

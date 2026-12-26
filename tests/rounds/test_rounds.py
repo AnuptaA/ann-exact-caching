@@ -371,10 +371,10 @@ def test_tune_post_returns_one_step_per_variant():
     assert len(steps) == 6 and "--graph-m 8" in steps[0][1] and "--state" in steps[0][1]
 
 
-def test_working_state_report_leaves_out_cand_vectors(tmp_path):
+def test_working_state_report_sums_the_working_state(tmp_path):
     import json
 
-    aux = {"cand_ids": 4, "cand_vectors": 1000, "scoring_set": 10, "cal_labels": 20, "credits": 6, "total": 1040}
+    aux = {"cand_ids": 4, "scoring_set": 10, "cal_labels": 20, "credits": 6, "total": 40}
     log = [{"aux_bytes": aux, "charged_bytes": {"pool": 150.0, "graph": 50.0}}]
     (tmp_path / "ogreedy.json").write_text(json.dumps({"log": log}))
     rep = common.working_state_report(tmp_path)

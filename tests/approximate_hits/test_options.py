@@ -62,7 +62,31 @@ def test_batch_log_fields():
     last = res["log"][-1]
     for key in ("n_eff", "lambda_next", "ex_added", "ex_evicted", "ex_vectors_read", "ex_wall_s", "aux_bytes"):
         assert key in last, key
-    assert {"cand_ids", "cand_vectors", "scoring_set", "cal_labels", "credits", "total"} <= set(last["aux_bytes"])
+    assert set(last["aux_bytes"]) == {"cand_ids", "scoring_set", "cal_labels", "credits", "total"}
+    assert last["aux_bytes"]["total"] == sum(v for k, v in last["aux_bytes"].items() if k != "total")
+
+
+def test_candidate_vectors_do_not_change_decisions(monkeypatch):
+    from simulations.approximate_hits import online_sim as osim
+
+    def without_diagnostics(res):
+        return [{k: v for k, v in b.items() if k not in ("aux_bytes", "ex_wall_s")} for b in res["log"]]
+
+    _, new = fx.run_sim("core_static", ["--min-neff", "20"])
+    orig = osim.Sim._aux_memory
+
+    def with_candidate_vectors(self, new, sq):
+        out = orig(self, new, sq)
+        rows = np.asarray(self.D["rank"][np.asarray(new, dtype=np.int64)])[:, :self.a.R].ravel()
+        rows = np.unique(rows[rows >= 0])
+        n_vec = int((~self.cache.cached[rows]).sum()) if len(rows) else 0
+        self._aux_bytes["cand_vectors"] = n_vec * self.D["db"].shape[1] * 4
+        return dict(out, cand_vectors=n_vec)
+
+    monkeypatch.setattr(osim.Sim, "_aux_memory", with_candidate_vectors)
+    _, old = fx.run_sim("core_static", ["--min-neff", "20"])
+    assert "cand_vectors" in old["log"][-1]["aux_bytes"]
+    assert without_diagnostics(new) == without_diagnostics(old)
 
 
 def test_linear_model_and_refit_run():

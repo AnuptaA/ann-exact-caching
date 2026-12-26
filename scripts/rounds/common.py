@@ -533,7 +533,7 @@ WORKING_STATE = ("cand_ids", "scoring_set", "cal_labels", "credits")
 
 def working_state_report(run_dir):
     """Real uncharged state of one run in bytes (largest over the batches), and as a share of the charged budget when the run
-    uses bytes accounting. cand_vectors is simulator-only and left out."""
+    uses bytes accounting."""
     path = Path(run_dir) / "ogreedy.json"
     if not path.exists():
         return None
