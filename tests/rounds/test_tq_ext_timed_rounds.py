@@ -108,17 +108,21 @@ def test_spacev_replay_best_is_anchored_per_cell(monkeypatch, tmp_path):
         raise AssertionError("a missing recording must stop the round")
     except SystemExit:
         pass
-    cell_dir = tmp_path / jobs.bs.qv_cell_dir(cell, budget)
-    (cell_dir / "runs").mkdir(parents=True)
-    (cell_dir / "final.json").write_text('{"setting": "S1"}')
-    (cell_dir / "runs" / "timed_S1.json").write_text("{}")
+    for b in jobs.BUDGETS[cell]:
+        cell_dir = tmp_path / jobs.bs.qv_cell_dir(cell, b)
+        (cell_dir / "runs").mkdir(parents=True)
+        (cell_dir / "final.json").write_text('{"setting": "S1"}')
+        (cell_dir / "runs" / "timed_S1.json").write_text("{}")
     arms = jobs.arms("spacev", cell)
-    assert [a.split("=")[0] for a in arms] == ["ours@0.1", "qvcache@0.1"]
-    assert arms[1].endswith("timed_S1.json")
+    assert [a.split("=")[0] for a in arms] == ["ours@0.01", "ours@0.1", "qvcache@0.01", "qvcache@0.1"]
+    assert arms[2].endswith("timed_S1.json")
     name, cmd, marker, keep = jobs.post("spacev", cell, budget, 1)[0]
-    assert "none" not in cmd and cmd.count("--arm") == 2
-    assert f"{jobs.V13_ROUND[cell]}/spacev/{cell}_b0.1_ours/ogreedy.json" in arms[0]
+    assert "none" not in cmd and cmd.count("--arm") == 4
+    assert f"{jobs.V13_ROUND[cell]}/spacev/{cell}_b0.1_ours/ogreedy.json" in arms[1]
     assert "--k-deep 128" in cmd
+    expected = jobs.timed_path(cell, budget)
+    monkeypatch.setattr(common, "DRY", True)
+    assert jobs.timed_path(cell, budget) == expected
 
 
 def test_medrag_ext_continue_has_no_deadline_and_no_cap(monkeypatch):

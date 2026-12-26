@@ -3,7 +3,7 @@
 DS=spacev
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
 PY="${RECAL_PY:-.venv-core/bin/python}"
-export RECAL_DRY=1 RECAL_RUNS=/data/runs/dryt07d RECAL_LOGS=/data/logs/dryt07d RECAL_S3=s3://${RECAL_BUCKET:?set RECAL_BUCKET}/runs/dryt07d
+export RECAL_AKER_TAG=_pbcc2 RECAL_DRY=1 RECAL_RUNS=/data/runs/dryt07d RECAL_LOGS=/data/logs/dryt07d RECAL_S3=s3://${RECAL_BUCKET:?set RECAL_BUCKET}/runs/dryt07d
 
 OUT=/data/runs/dryt07d/t07d-dry-spacev-qv-replay-best/$DS
 mkdir -p "$OUT"

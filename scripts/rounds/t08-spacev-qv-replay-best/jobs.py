@@ -15,7 +15,7 @@ import baseline_settings as bs
 import common
 
 RUN = "t08-spacev-qv-replay-best"
-BUDGETS = {"spacev-aker-0.6": (0.1,), "spacev-aker-0.99": (0.1,)}
+BUDGETS = {"spacev-aker-0.6": (0.01, 0.1), "spacev-aker-0.99": (0.01, 0.1)}
 STOP_ON_FAILURE = True
 F01_ROUND = "p01e-latency"
 V13_ROUND = {"spacev-aker-0.6": "p99zzs1-v6-spacev-latency", "spacev-aker-0.99": "p99zzs9-v6-spacev099-latency"}
@@ -52,7 +52,12 @@ def v13_root(dataset, cell):
 
 
 def timed_path(cell, budget):
-    cell_dir = common.REPO / bs.qv_cell_dir(cell, budget)
+    """Needs RECAL_AKER_TAG=_pbcc2 (the folder of pbcd2-qvcache-retune); a dry run reads it too."""
+    dry, common.DRY = common.DRY, False
+    try:
+        cell_dir = common.REPO / bs.qv_cell_dir(cell, budget)
+    finally:
+        common.DRY = dry
     final = cell_dir / "final.json"
     if not final.exists():
         return None
