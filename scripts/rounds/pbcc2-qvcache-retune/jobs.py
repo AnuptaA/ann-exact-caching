@@ -33,6 +33,7 @@ RETUNE = {
     "laion": [("rc-diffusiondb", 0.01)],
     "medrag": [("medrag-ip-100k", 0.001), ("medrag-ip-100k", 0.003)],
 }
+ALL_UNTIL_FLOOR = False
 UNTIL_FLOOR = {("spacev-aker-0.99", 0.03), ("spacev-aker-0.6", 0.03), ("spacev-aker-0.6", 0.1), ("spacev-aker-0.99", 0.1)}
 EXTENDED = {
     "laion": [("rc-diffusiondb", 0.03)],
@@ -95,7 +96,7 @@ def retune_steps(dataset, cell, budget):
     cell_marker = bs.qv_cell_marker(cell, budget)
     counts = d / "region_counts.json"
     tuned = bs.tuned_path("qvcache", cell, budget)
-    until = " --until-floor" if (cell, budget) in UNTIL_FLOOR else ""
+    until = " --until-floor" if ALL_UNTIL_FLOOR or (cell, budget) in UNTIL_FLOOR else ""
     with untagged():
         old_final = bs.qv_cell_dir(cell, budget) / "final.json"
     return [

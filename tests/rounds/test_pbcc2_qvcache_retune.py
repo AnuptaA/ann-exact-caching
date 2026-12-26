@@ -80,3 +80,13 @@ def test_pbcd2_wrapper_uses_its_own_round_name(monkeypatch):
     assert new.cells("spacev") == old.cells("spacev")
     assert new.base.RUN == "pbcd2-qvcache-retune"
     assert new.base.HERE == old.HERE
+
+
+def test_pbcd2_confirms_until_floor_on_every_retuned_cell(monkeypatch):
+    monkeypatch.setattr(common, "DRY", False)
+    old = lib.load_jobs("pbcc2-qvcache-retune")
+    new = lib.load_jobs("pbcd2-qvcache-retune")
+    plain = next(c for c in old.cells("spacev") if c not in old.UNTIL_FLOOR)
+    final = lambda m, c: next(s[1] for s in m.post("spacev", *c, 1) if s[0].endswith("_final"))
+    assert "--until-floor" not in final(old, plain)
+    assert "--until-floor" in final(new, plain)
