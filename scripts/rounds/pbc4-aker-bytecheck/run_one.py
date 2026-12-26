@@ -46,7 +46,8 @@ def main() -> int:
     if rc != 0:
         return rc
     tuned = json.loads((bs.common.REPO / bs.tuned_path("aker", a.cell, a.budget, a.T, a.k)).read_text())[a.mode]
-    (out / "lib.json").write_text(json.dumps(dict(shim_dir=shim_dir, series=tuned["series"], preflight=str(pre)), indent=1))
+    (out / "lib.json").write_text(json.dumps(dict(shim_dir=shim_dir, series=tuned["series"], preflight=str(pre),
+                                                    same_source_rebuild=mode_check.get("same_source_rebuild", False)), indent=1))
     bs.write_bytes_check(a.cell, a.budget, a.k, a.mode, out)
     return 0
 

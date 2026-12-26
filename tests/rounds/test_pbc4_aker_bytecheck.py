@@ -30,7 +30,7 @@ def jobs(monkeypatch):
 
 def test_cells_and_variants(jobs):
     assert jobs.cells("scale") == [] and jobs.variants(*jobs.cells("triviaqa")[0]) == []
-    assert jobs.MODES == ("prox",)
+    assert jobs.MODES == ("prox", "aker")
     assert {c for ds in jobs.DATASETS for c in jobs.cells(ds)} == {
         ("spacev-aker-0.6", 0.01), ("spacev-aker-0.99", 0.01), ("rc-diffusiondb", 0.01), ("medrag-ip-100k", 0.001),
         ("triviaqa-ip-0.6", 0.01)}
@@ -152,3 +152,31 @@ def test_gate_covers_only_the_requested_modes(monkeypatch, tmp_path):
     os.utime(marker, (100, 100))
     monkeypatch.setattr("sys.argv", ["preflight.py", "--modes", "prox", "--out", str(tmp_path / "out")])
     assert pre.main() == 1 and (tmp_path / "out" / "preflight.failed.json").exists()
+
+
+def evidence_with(pre, extra_lines=(), files=None):
+    diff = ["diff -ru a b", "--- a", "+++ b", "@@ -1 +1 @@"] + list(pre.INIT_PATCH) + list(extra_lines)
+    files = files if files is not None else [f"Files /x/aker/{pre.PATCHED_FILE} and /x/aker_init/{pre.PATCHED_FILE} differ"]
+    return dict(vs_aker=files, full_diff_vs_aker=diff)
+
+
+def test_init_patch_only_is_recognised():
+    pre = load_preflight()
+    assert pre.is_init_patch_only(evidence_with(pre))
+    assert not pre.is_init_patch_only(evidence_with(pre, ["+    int extra = 1;"]))
+    assert not pre.is_init_patch_only(evidence_with(pre, files=["Files /x/aker/src/other.cc and /x/aker_init/src/other.cc differ"]))
+    assert not pre.is_init_patch_only(evidence_with(pre, files=["a differs", "b differs"]))
+
+
+@pytest.mark.parametrize("mode,patch_only,ok", [("aker", True, True), ("aker", False, False), ("prox", True, False)])
+def test_rebuilt_library_is_accepted_only_for_the_init_patch(monkeypatch, tmp_path, mode, patch_only, ok):
+    pre = load_preflight()
+    tp = build_tree(tmp_path, 200, 200, False)
+    monkeypatch.chdir(tmp_path)
+    ev = evidence_with(pre) if patch_only else evidence_with(pre, ["+    int extra = 1;"])
+    monkeypatch.setattr(pre, "source_evidence", lambda tp_, lib_dir: ev)
+    monkeypatch.setattr(pre, "compile_old_shim", lambda tp_, m, out: (out.mkdir(parents=True, exist_ok=True), (out / pre.SHIMS[m][0]).write_bytes(b"old shim"))[0])
+    monkeypatch.setattr(pre, "loaded_libaker", lambda shim, lib_dir, tp_: [str((lib_dir / "libaker.so").resolve())])
+    res = pre.check_mode(tp, mode, 100.0, False, tp / "aker_old_shims")
+    assert res["ok"] is ok
+    assert res["same_source_rebuild"] is (mode == "aker" and patch_only)

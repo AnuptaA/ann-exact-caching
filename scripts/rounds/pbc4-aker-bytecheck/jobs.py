@@ -15,7 +15,7 @@ import common
 RUN = "pbc4-aker-bytecheck"
 DATASETS = ("spacev", "laion", "medrag", "triviaqa")
 HERE = f"scripts/rounds/{RUN}"
-MODES = ("prox",)     # Aker mode waits for a decision on the rebuilt aker_init library
+MODES = ("prox", "aker")     # aker mode runs on the rebuilt aker_init library only if the preflight accepts it
 
 
 def cells(dataset):

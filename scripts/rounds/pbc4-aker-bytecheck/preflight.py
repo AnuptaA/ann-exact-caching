@@ -4,7 +4,8 @@
 Prints size, mtime, sha256 and the AKER_* names found in each shim and library. A shim newer than the old marker, or the
 new marker present, means a later build replaced it: the shim of OLD_REV is then compiled into a new directory
 ($TP/aker_old_shims), linked against the existing old library; nothing is rebuilt in place. A library newer than the old
-marker cannot be recovered and fails the check. Writes preflight.json (ok, per-mode shim_dir or null)."""
+marker fails the check, except an aker_init rebuild whose source differs from the old clone only by the AKER_INIT_FRAC
+patch (INIT_PATCH): that is accepted for the memory check and recorded as same_source_rebuild. Writes preflight.json (ok, per-mode shim_dir or null)."""
 import argparse
 import hashlib
 import json
@@ -21,6 +22,25 @@ REAL = Path("simulations/approximate_hits/aker_real")
 SHIMS = {"aker": ("libakershim_init.so", "aker_init"), "prox": ("libakershim_prox.so", "aker_prox")}
 SERIES_ENV = {b"AKER_FILTER_EF_SEARCH", b"AKER_FILTER_EF_CONSTRUCTION"}
 VENDORED_ENV = {b"AKER_FILTER_EFS", b"AKER_FILTER_EFC", b"AKER_FILTER_M"}
+
+
+INIT_PATCH = [
+    "-        entry->thresh = entry->min_distance / 4.0f;",
+    "+        // audit build: initial threshold = min_distance * AKER_INIT_FRAC (default 0.25 = the original / 4)",
+    '+        static const float k_init_frac = [] { const char* e = std::getenv("AKER_INIT_FRAC"); '
+    'return e ? static_cast<float>(std::atof(e)) : 0.25f; }();',
+    "+        entry->thresh = entry->min_distance * k_init_frac;",
+]
+PATCHED_FILE = "src/core/ak_anns_cache.cc"
+
+
+def is_init_patch_only(evidence: dict) -> bool:
+    """True when the rebuilt tree differs from the old clone in one file and its changed lines are INIT_PATCH."""
+    files, diff = evidence.get("vs_aker", []), evidence.get("full_diff_vs_aker", [])
+    if len(files) != 1 or not files[0].endswith(f"{PATCHED_FILE} differ") or len(diff) >= 400:
+        return False
+    changed = [l for l in diff if l[:1] in "+-" and not l.startswith(("+++", "---"))]
+    return changed == INIT_PATCH
 
 
 def describe(path: Path) -> dict:
@@ -76,8 +96,12 @@ def check_mode(tp: Path, mode: str, old_time: float, new_marker_present: bool, o
     shim, lib = REAL / name, tp / lib_dir / "build" / "lib" / "libaker.so"
     res = dict(mode=mode, shim=describe(shim), lib=describe(lib), shim_dir=None, ok=True)
     if lib.stat().st_mtime > old_time:
-        res.update(ok=False, why="library is newer than the old build marker", source_evidence=source_evidence(tp, lib_dir))
-        return res
+        evidence = source_evidence(tp, lib_dir)
+        res["source_evidence"] = evidence
+        res["same_source_rebuild"] = mode == "aker" and is_init_patch_only(evidence)
+        if not res["same_source_rebuild"]:
+            res.update(ok=False, why="library is newer than the old build marker")
+            return res
     if shim.stat().st_mtime > old_time or new_marker_present:
         target = out_dir / name
         if not target.exists():
