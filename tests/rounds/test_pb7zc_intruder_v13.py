@@ -132,3 +132,64 @@ def test_triviaqa2_copy_sorts_after_pb9_and_runs_the_same_jobs(env, monkeypatch)
     cell, budget = b.cells("triviaqa")[0]
     (_, sa), (_, sb) = a.jobs("triviaqa", cell, budget, 4)[0], b.jobs("triviaqa", cell, budget, 4)[0]
     assert [x for x in sa if "pb7zc5" not in x] == [x for x in sb if "pb9z" not in x]
+
+
+HEADLINE = {  # cell: (headline round, its dataset)
+    "spacev-aker-0.6": "p94c-v6-headline-v13", "spacev-aker-0.99": "p99zzsa-v13-headline099", "rc-diffusiondb": "pb1-v6-headline",
+    "medrag-ip-100k": "p9zzm1-headline-v13", "triviaqa-ip-0.6": "p9zle-headline-v13-tq", "triviaqa-ip-0.99": "p9zle-headline-v13-tq"}
+DATASET_OF = {"spacev-aker-0.6": "spacev", "spacev-aker-0.99": "spacev", "rc-diffusiondb": "laion", "medrag-ip-100k": "medrag",
+              "triviaqa-ip-0.6": "triviaqa", "triviaqa-ip-0.99": "triviaqa"}
+# options a round changes on purpose (the arm itself, the timing, the output folder)
+ARM_OPTIONS = {"out", "shell_scope", "shell_balls", "shell_scan_frac", "timing_compose", "timing_every", "core_threads", "model"}
+
+
+def headline_args(cell, monkeypatch):
+    """Options of the decision-budget, seed-0 run of the cell's headline round."""
+    for key in ("base_sets", "run_command"):
+        monkeypatch.setattr(common, key, getattr(common, key))
+    rnd = load(HEADLINE[cell])
+    dataset = DATASET_OF[cell]
+    budget = dict(rnd.cells(dataset))[cell] if isinstance(rnd.cells(dataset)[0], tuple) and False else None
+    for c, b in rnd.cells(dataset):
+        if c == cell:
+            budget = b
+            break
+    name, sets = next((n, s) for n, s in rnd.jobs(dataset, cell, budget, 4) if n.endswith("_s0"))
+    args = vars(lib.parse(common.run_command(sets)))
+    v6wrap.restore()
+    return args
+
+
+def covered_args(rnd, monkeypatch):
+    """cell -> {arm: options} of the round's runs on every machine it covers."""
+    out = {}
+    for key in ("base_sets", "run_command"):
+        monkeypatch.setattr(common, key, getattr(common, key))
+    mod = load(rnd)
+    for dataset in ("spacev", "triviaqa", "laion", "medrag"):
+        for cell, budget in mod.cells(dataset):
+            if hasattr(mod, "post"):
+                lat = Path(common.REPO) / mod.lat_file(cell)
+                lat.parent.mkdir(parents=True, exist_ok=True)
+                lat.write_bytes(b"x")
+                runs = [(n, c) for n, c, *_ in mod.post(dataset, cell, budget, 4)]
+            else:
+                runs = [(n, common.run_command(s)) for n, s in mod.jobs(dataset, cell, budget, 4)]
+            for name, cmd in runs:
+                out[(cell, name)] = vars(lib.parse(cmd))
+    v6wrap.restore()
+    return out
+
+
+@pytest.mark.parametrize("rnd", ["pb7zd1-v13-allshells", "pb7zd2-v13-indexed", "pb7zd3-v13-scanfrac", "pb7zd4-v13-linear",
+                                 "pb9z-v13-linear-tq", "pb7zc5-v13-linear"])
+def test_every_covered_cell_uses_the_headline_labels_r_and_cap(env, monkeypatch, rnd):
+    monkeypatch.setattr(common, "cell_search_list", lambda cell: HEADLINE_L[cell])
+    runs = covered_args(rnd, monkeypatch)
+    assert runs
+    for (cell, name), got in runs.items():
+        want = headline_args(cell, monkeypatch)
+        assert got["backend_file"] == want["backend_file"], (rnd, name)
+        assert (got["R"], got["max_ball_k"]) == (want["R"], want["max_ball_k"]), (rnd, name)
+        differ = {k for k in set(got) | set(want) if got.get(k) != want.get(k)} - ARM_OPTIONS
+        assert not differ, (rnd, name, {k: (got.get(k), want.get(k)) for k in differ})

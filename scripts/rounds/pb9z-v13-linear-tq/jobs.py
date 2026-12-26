@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import common
+import intruder_rule
 import v6rounds
 
 RUN = "pb9z-v13-linear-tq"
@@ -40,7 +41,7 @@ def jobs(dataset, cell, budget, threads):
         name = run_name(cell, seed)
         sets = common.v6_sets(cell, budget, common.RUNS / RUN / dataset / name, threads=threads, seed=seed,
                              variant=DEEP.variant(dataset))
-        out.append((name, v6rounds.to_v6(sets, cell) + ["model=linear"]))
+        out.append((name, intruder_rule.headline_labels(v6rounds.to_v6(sets, cell), cell) + ["model=linear"]))
     return out
 
 
