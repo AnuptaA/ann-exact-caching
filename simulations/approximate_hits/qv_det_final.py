@@ -185,6 +185,23 @@ def capped_plan(w, b, prefix, top):
     return plan or None
 
 
+def write_candidate_list(cells, prefix, out):
+    """Read-only: the confirm order of --until-floor for each cell. Never starts a run."""
+    listing = {}
+    for c in cells:
+        w, b = c.split(":")
+        runs = [(f, load(f)) for f in sorted(runs_dir(w, b).glob(f"*{prefix}.json")) if not f.name.startswith(("full_", "first_full_", "timed_"))]
+        if not runs:
+            sys.exit(f"{c}: no prefix runs ({prefix}) in {runs_dir(w, b)}; nothing is regenerated")
+        ok = sorted([r for r in runs if r[1]["retention"] >= TARGET], key=lambda r: -r[1]["hit_rate"])
+        rest = sorted([r for r in runs if r[1]["retention"] < TARGET], key=lambda r: -r[1]["retention"])
+        listing[c] = [dict(setting=f.stem[:len(f.stem) - len(prefix)], prefix_hit=r["hit_rate"], prefix_retention=r["retention"],
+                           meets_prefix_floor=r["retention"] >= TARGET,
+                           full_run=(runs_dir(w, b) / f"full_{f.stem[:len(f.stem) - len(prefix)]}.json").exists()) for f, r in ok + rest]
+    Path(out).write_text(json.dumps(dict(floor=TARGET, cells=listing), indent=1))
+    print({c: len(v) for c, v in listing.items()}, "candidates;", out)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cells", nargs="+")
@@ -202,9 +219,14 @@ def main():
                     "(prefix retention at the floor first, then the rest by prefix retention), until one meets the floor on the "
                     "full stream; at most --max-confirm candidates")
     ap.add_argument("--max-confirm", type=int, default=12)
+    ap.add_argument("--list-out", help="write the cell's candidates in confirm order (prefix hit rate, retention, whether a "
+                    "full-stream run exists) to this file and exit; runs nothing; exits with an error when no prefix run exists")
     a = ap.parse_args()
     global TARGET
     TARGET = a.target - a.tol
+    if a.list_out:
+        write_candidate_list(a.cells, a.prefix, a.list_out)
+        return
     out_name = "final.json" if abs(a.target - 0.9) < 1e-9 else f"final_T{a.target:g}.json"
     out_name = out_name[:-len(".json")] + a.out_suffix + ".json"
     if not a.timed:

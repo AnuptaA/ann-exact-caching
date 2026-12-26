@@ -128,3 +128,20 @@ def test_without_flag_only_top_three(tmp_path, monkeypatch):
     fin.main()
     assert calls == ["full_s0", "full_s1", "full_s2"]
     assert json.loads((cell_dir / "final.json").read_text())["meets_target_fresh"] is False
+
+
+def test_list_out_is_read_only_and_ordered(tmp_path, monkeypatch):
+    cell_dir, calls = until_floor_setup(tmp_path, monkeypatch, [0.9] * 5)
+    out = tmp_path / "list.json"
+    monkeypatch.setattr(sys, "argv", ["qv_det_final.py", "w:0.001", "--list-out", str(out)])
+    fin.main()
+    listing = json.loads(out.read_text())["cells"]["w:0.001"]
+    assert [x["setting"] for x in listing] == [f"s{i}" for i in range(5)]
+    assert calls == [] and not (cell_dir / "final.json").exists()
+
+
+def test_list_out_without_prefix_runs_fails(tmp_path, monkeypatch):
+    make_cell(tmp_path, monkeypatch, charge=False)
+    monkeypatch.setattr(sys, "argv", ["qv_det_final.py", "w:0.001", "--list-out", str(tmp_path / "x.json")])
+    with pytest.raises(SystemExit):
+        fin.main()
