@@ -25,9 +25,14 @@ def main() -> int:
     ap.add_argument("--prefix", required=True)
     ap.add_argument("--tol", required=True)
     ap.add_argument("--out-suffix", default="")
+    ap.add_argument("--require-meets", action="store_true", help="no timed run for a result that does not meet the floor")
     a = ap.parse_args()
     old = json.loads(Path(a.old).read_text()) if Path(a.old).exists() else None
     new = json.loads(Path(a.new).read_text())
+    if a.require_meets and not new.get("meets_target_fresh"):
+        (Path(a.dir) / f"timed_decision{a.out_suffix}.json").write_text(json.dumps(dict(changed=False, reason="no setting meets the floor"), indent=1))
+        print(f"{a.cell}: no setting meets the floor; no timed rerun")
+        return 0
     note = Path(a.dir) / f"timed_decision{a.out_suffix}.json"
     if not changed(old, new):
         note.write_text(json.dumps(dict(changed=False, setting=new["setting"]), indent=1))

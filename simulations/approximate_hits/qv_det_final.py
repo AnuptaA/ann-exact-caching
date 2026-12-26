@@ -12,6 +12,8 @@ needs a quiet machine, run with few workers on pinned cores), the arm throughput
 import sys
 import json
 import argparse
+import time
+from datetime import datetime
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
@@ -117,13 +119,22 @@ def meets_floor(w, b, tag):
     return f.exists() and load(f)["retention"] >= TARGET
 
 
-def confirm_until_floor(plan, batch, workers):
+def confirm_until_floor(plan, batch, workers, stop_at=None, batch_minutes=0.0):
     """Full-stream runs of each cell's ordered candidates, `batch` at a time, until a batch holds a setting that meets the floor
-    (or the candidates run out). plan is cut to the candidates that were run."""
+    (or the candidates run out). A cell that already has a passing full run among its candidates is not run again. With stop_at
+    (epoch seconds) no batch starts that would not end by then (batch_minutes). plan is cut to the candidates that were run
+    or already had a run; returns whether the deadline stopped it."""
     rest = {k: list(cs) for k, cs in plan.items()}
     plan.clear()
-    active = set(rest)
+    done = {k for k, cs in rest.items() if any(meets_floor(*k, tag) for tag, _ in cs)}
+    for k in done:
+        plan[k] = [c for c in rest[k] if (runs_dir(*k) / f"full_{c[0]}.json").exists()]
+    active = set(rest) - done
+    stopped = False
     while active:
+        if stop_at is not None and time.time() + batch_minutes * 60 > stop_at:
+            stopped = True
+            break
         step = {k: rest[k][:batch] for k in active}
         for k in active:
             rest[k] = rest[k][batch:]
@@ -132,6 +143,16 @@ def confirm_until_floor(plan, batch, workers):
             plan.setdefault(k, []).extend(step[k])
             if any(meets_floor(*k, tag) for tag, _ in step[k]) or not rest[k]:
                 active.discard(k)
+    return stopped
+
+
+def write_tried(plan, out_suffix, stopped):
+    """Per cell: candidates that have a full-stream run, and whether any meets the floor."""
+    for (w, b), cs in plan.items():
+        tried = [tag for tag, _ in cs if (runs_dir(w, b) / f"full_{tag}.json").exists()]
+        (RES / w / f"b{b}" / f"ext_tried{out_suffix}.json").write_text(json.dumps(
+            dict(settings_tried=len(tried), passed=any(meets_floor(w, b, t) for t in tried), stopped_at_deadline=stopped,
+                 settings=tried), indent=1))
 
 
 def select(plan, out_name):
@@ -219,6 +240,8 @@ def main():
                     "(prefix retention at the floor first, then the rest by prefix retention), until one meets the floor on the "
                     "full stream; at most --max-confirm candidates")
     ap.add_argument("--max-confirm", type=int, default=12)
+    ap.add_argument("--stop-at", help="UTC time (ISO, e.g. 2026-12-27T13:00:00Z) after which --until-floor starts no new batch")
+    ap.add_argument("--batch-minutes", type=float, default=0.0, help="with --stop-at: a batch starts only if it can end by then")
     ap.add_argument("--list-out", help="write the cell's candidates in confirm order (prefix hit rate, retention, whether a "
                     "full-stream run exists) to this file and exit; runs nothing; exits with an error when no prefix run exists")
     a = ap.parse_args()
@@ -245,7 +268,9 @@ def main():
             if not plan[(w, b)]:
                 sys.exit(f"{c}: every candidate setting is infeasible at this budget")
         if a.until_floor:
-            confirm_until_floor(plan, a.top, a.workers)
+            stop_at = datetime.fromisoformat(a.stop_at.replace("Z", "+00:00")).timestamp() if a.stop_at else None
+            stopped = confirm_until_floor(plan, a.top, a.workers, stop_at, a.batch_minutes)
+            write_tried(plan, a.out_suffix, stopped)
         else:
             confirm(plan, a.workers)
         pool = {k: with_all_full_runs(*k, cs) for k, cs in plan.items()} if a.pool_full else plan

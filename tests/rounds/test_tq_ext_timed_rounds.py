@@ -52,3 +52,43 @@ def test_best_timed_round_fetches_the_run_then_times_it(monkeypatch):
     assert "--out-suffix _best" in steps[-1][1] and "--timed" in steps[-1][1]
     monkeypatch.setattr(common, "DRY", True)
     assert not any(s[0].endswith("_timed") for s in jobs.post("triviaqa", *jobs.CELL, 1))
+
+
+def test_replay_best_has_only_ours_and_the_new_qvcache_arm(monkeypatch, tmp_path):
+    monkeypatch.setattr(common, "DRY", False)
+    monkeypatch.setenv("RECAL_REAL_RUNS", str(tmp_path))
+    jobs = lib.load_jobs("t05-tq-replay-best")
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    cell, budget = jobs.CELL
+    try:
+        jobs.arms("triviaqa", cell, budget)
+        raise AssertionError("a missing recording must stop the round")
+    except SystemExit:
+        pass
+    timed = jobs.timed_path(cell, budget)
+    timed.parent.mkdir(parents=True)
+    timed.write_text("{}")
+    arms = jobs.arms("triviaqa", cell, budget)
+    assert [a.split("=")[0] for a in arms] == ["ours@0.01", "qvcache@0.01"]
+    assert arms[1].endswith(f"timed_{jobs.SETTING}.json")
+    name, cmd, marker, keep = jobs.post("triviaqa", cell, budget, 1)[0]
+    assert "none" not in cmd and cmd.count("--arm") == 2 and "p01e-latency" in cmd
+
+
+def test_laion_ext_continue_has_deadline_and_requires_a_pass_for_timing(monkeypatch):
+    monkeypatch.setattr(common, "DRY", False)
+    jobs = lib.load_jobs("t06-laion-ext-continue")
+    assert jobs.cells("laion") == [jobs.CELL] and jobs.cells("spacev") == []
+    steps = jobs.post("laion", *jobs.CELL, 1)
+    confirm, timed = steps[0][1], steps[1][1]
+    assert "--until-floor" in confirm and "--stop-at 2026-12-27T13:00:00Z" in confirm and "--out-suffix _ext2" in confirm
+    assert "--max-confirm 1000" in confirm and "--batch-minutes 55" in confirm
+    assert "--require-meets" in timed and "--out-suffix '_ext2'" in timed
+    assert steps[0][3] and any("ext_tried_ext2.json" in k for k in steps[0][3])
+
+
+def test_laion_r100_round_is_the_pbc5_job_under_a_later_name(monkeypatch):
+    monkeypatch.setattr(common, "DRY", False)
+    old = lib.load_jobs("pbc5-v13-laion3pct-r100c50")
+    new = lib.load_jobs("t07-v13-laion3pct-r100c50")
+    assert new.RUN == "t07-v13-laion3pct-r100c50" and new.R == old.R and new.CAP == old.CAP and new.SOURCE == old.SOURCE

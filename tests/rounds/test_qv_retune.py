@@ -145,3 +145,23 @@ def test_list_out_without_prefix_runs_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["qv_det_final.py", "w:0.001", "--list-out", str(tmp_path / "x.json")])
     with pytest.raises(SystemExit):
         fin.main()
+
+
+def test_stop_at_starts_no_batch_after_the_deadline_and_counts_tried(tmp_path, monkeypatch):
+    cell_dir, calls = until_floor_setup(tmp_path, monkeypatch, [0.5, 0.6, 0.7, 0.8, 0.85])
+    monkeypatch.setattr(sys, "argv", sys.argv + ["--stop-at", "2000-01-01T00:00:00Z", "--out-suffix", "_x"])
+    fin.main()
+    assert calls == []
+    monkeypatch.setattr(sys, "argv", sys.argv[:-4] + ["--stop-at", "2999-01-01T00:00:00Z", "--batch-minutes", "55", "--out-suffix", "_x"])
+    fin.main()
+    tried = json.loads((cell_dir / "ext_tried_x.json").read_text())
+    assert tried["settings_tried"] == 5 and tried["passed"] is False and tried["stopped_at_deadline"] is False
+
+
+def test_existing_passing_run_ends_the_confirm_without_new_runs(tmp_path, monkeypatch):
+    cell_dir, calls = until_floor_setup(tmp_path, monkeypatch, [0.5, 0.95, 0.7, 0.8, 0.85])
+    fin.main()
+    assert calls == ["full_s0", "full_s1", "full_s2"]
+    calls.clear()
+    fin.main()
+    assert calls == []
