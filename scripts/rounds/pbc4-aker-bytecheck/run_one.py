@@ -2,12 +2,23 @@
 Refuses to start unless the preflight passed. lib.json records the shim directory and the filter environment."""
 import argparse
 import json
+import shutil
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import baseline_settings as bs
+
+
+def link_dry_tuned(cell: str, budget: float, T: float, k: int) -> None:
+    """Dry runs look in a dry-tagged tuned dir that no tuning ever fills; copy the real file there."""
+    dry = bs.common.REPO / bs.tuned_path("aker", cell, budget, T, k)
+    if dry.exists() or not bs.common.DRY:
+        return
+    real = Path(str(dry).replace(f"tuned{bs.dry_tag()}", "tuned"))
+    dry.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(real, dry)
 
 
 def main() -> int:
@@ -29,6 +40,7 @@ def main() -> int:
     if not mode_check["ok"]:
         raise SystemExit(f"library check of {a.mode} mode failed: {mode_check.get('why')}")
     shim_dir = mode_check["shim_dir"]
+    link_dry_tuned(a.cell, a.budget, a.T, a.k)
     out = Path(a.out)
     rc = bs.timed_aker(a.mode, a.cell, a.budget, a.T, a.k, out, a.stream, vector_only=a.vec, timed=False, shim_dir=shim_dir)
     if rc != 0:
