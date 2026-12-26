@@ -219,7 +219,7 @@ def test_fetch_with_suffix_writes_final_ext_and_stub_only(monkeypatch, tmp_path)
     monkeypatch.setenv("RECAL_PEER_ROUND", "rr")
     final = {"setting": "s1"}
     store = {
-        "s3://b/runs/final/rr/one/c-a_b0.1_extconfirm/final_ext.json": final,
+        "s3://b/runs/final/pbcc2-qvcache-retune/one/c-a_b0.1_extconfirm/final_ext.json": final,
         "s3://b/runs/final/rr/one/c-a_b0.1_extexport/ext_args.json": {"setting": "s1", "args": {"D": 3}},
     }
     monkeypatch.setattr(peer, "read_s3", store.get)

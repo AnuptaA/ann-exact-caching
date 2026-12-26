@@ -53,15 +53,16 @@ def read_s3(uri: str):
 def find_peer(cell: str, budget: float):
     """(final, tuned) of the first label that has both, or None.
 
-    With RECAL_PEER_SUFFIX (an extended confirm), final{suffix}.json comes from <key>_extconfirm and the setting's args
-    from <key>_extexport/ext_args.json."""
+    With RECAL_PEER_SUFFIX (an extended confirm), final{suffix}.json comes from <key>_extconfirm of RECAL_PEER_FINAL_ROUND
+    (default pbcc2-qvcache-retune) and the setting's args from <key>_extexport/ext_args.json of RECAL_PEER_ROUND."""
     key = f"{cell}_b{budget:g}"
     suffix = os.environ.get("RECAL_PEER_SUFFIX", "")
     tuned_name = bs.tuned_path("qvcache", cell, budget).name
     for label in LABELS:
         root = f"{peer_base()}/{os.environ.get('RECAL_PEER_ROUND', 'p04-qvcache')}/{label}"
         if suffix:
-            final = read_s3(f"{root}/{key}_extconfirm/final{suffix}.json")
+            confirm_root = f"{peer_base()}/{os.environ.get('RECAL_PEER_FINAL_ROUND', 'pbcc2-qvcache-retune')}/{label}"
+            final = read_s3(f"{confirm_root}/{key}_extconfirm/final{suffix}.json")
             tuned = read_s3(f"{root}/{key}_extexport/ext_args.json") if final else None
         else:
             final = read_s3(f"{root}/{key}_final/final.json")
