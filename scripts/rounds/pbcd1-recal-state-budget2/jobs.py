@@ -49,6 +49,8 @@ def jobs(dataset, cell, budget, threads):
     src = B.source_module(SOURCES[(cell, budget)])
     out = []
     for name, sets in src.jobs(dataset, cell, budget, threads):
+        if int(name.rsplit("_s", 1)[1]) not in SEEDS:
+            continue
         path = first_run(dataset, name)
         if path.exists():
             new = second_budget(budget, json.loads(path.read_text()), dataset)
