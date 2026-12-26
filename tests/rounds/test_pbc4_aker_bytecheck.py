@@ -198,4 +198,4 @@ def test_filter_env_override_and_prefix(monkeypatch, tmp_path):
     assert "AKER_FILTER_EF_SEARCH=64" in tuned and "AKER_FILTER_EF_CONSTRUCTION=32" in tuned
     assert "AKER_FILTER" not in unset
     assert "AKER_FILTER_EF_SEARCH=8" in other and "AKER_FILTER_EF_CONSTRUCTION=4" in other
-    assert all("max_queries=30000" in c for c in seen)
+    assert all("--max-queries 30000" in c for c in seen)
