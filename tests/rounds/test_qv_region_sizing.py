@@ -82,6 +82,18 @@ def test_infeasible_candidates_are_skipped_and_recorded(tmp_path, monkeypatch):
     assert [x["setting"] for x in infeasible] == ["a"] and infeasible[0]["max_regions"] == 0
 
 
+def test_candidate_dropped_after_its_full_run_is_not_run_again(tmp_path, monkeypatch):
+    cell_dir, _ = _setup(tmp_path, monkeypatch, lambda i: 19000)
+    args = dict(D=0.0, mini=2, p=0.9, pca_dim=16, buckets=8)
+    cand = [(Path("a_q"), dict(args=dict(args), pca_regions={"end": 1000})), (Path("b_q"), dict(args=dict(args), pca_regions={"end": 1000}))]
+    (cell_dir / "runs" / "first_full_a.json").write_text("{}")
+    plan, infeasible = fin.feasible_candidates("w", "0.001", cand, "_q", 3)
+    assert [t for t, _ in plan] == ["b"] and [x["setting"] for x in infeasible] == ["a"]
+    (cell_dir / "runs" / "full_a.json").write_text("{}")
+    plan, infeasible = fin.feasible_candidates("w", "0.001", cand, "_q", 3)
+    assert [t for t, _ in plan] == ["a", "b"] and not infeasible
+
+
 def test_capped_candidates_are_confirmed_when_every_uncapped_one_outgrows_the_budget(tmp_path, monkeypatch):
     cell_dir, calls = _setup(tmp_path, monkeypatch, lambda i: 80000 if i == 1 else 3000)
     (cell_dir / "cell.json").write_text(json.dumps(dict(budget_bytes=14_000_000, native_coord_bytes=COORD, dim=D, budget=1000)))

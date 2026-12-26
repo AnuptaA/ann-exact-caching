@@ -64,6 +64,11 @@ def feasible_candidates(w, b, cand, prefix, top):
     plan, infeasible = [], []
     for f, r in cand:
         tag = f.stem[:len(f.stem) - len(prefix)]
+        runs = runs_dir(w, b)
+        if (runs / f"first_full_{tag}.json").exists() and not (runs / f"full_{tag}.json").exists():
+            infeasible.append(dict(setting=tag, max_regions=r["args"].get("max_regions") or 0,
+                                   reason="full-stream region count left no room for points (first_full run, no resized run)"))
+            continue
         try:
             sized = resize_plan(w, b, r["args"], r)
         except qv_bytes.InfeasibleBudget as e:

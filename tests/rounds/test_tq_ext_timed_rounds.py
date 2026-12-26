@@ -115,3 +115,13 @@ def test_spacev_replay_best_is_anchored_per_cell(monkeypatch, tmp_path):
     assert arms[1].endswith("timed_S1.json")
     name, cmd, marker, keep = jobs.post("spacev", cell, budget, 1)[0]
     assert "none" not in cmd and cmd.count("--arm") == 2
+
+
+def test_medrag_ext_continue_has_no_deadline_and_no_cap(monkeypatch):
+    monkeypatch.setattr(common, "DRY", False)
+    jobs = lib.load_jobs("t09-medrag-ext-continue")
+    assert jobs.cells("medrag") == [jobs.CELL] and jobs.cells("laion") == []
+    steps = jobs.post("medrag", *jobs.CELL, 1)
+    confirm, timed = steps[0][1], steps[1][1]
+    assert "--until-floor" in confirm and "--max-confirm 1000" in confirm and "--out-suffix _ext2" in confirm
+    assert "--stop-at" not in confirm and "--require-meets" in timed
