@@ -1,6 +1,7 @@
 """Fetch QVCache settings that another instance tuned (p04-qvcache results in S3), so this instance can run the timed step.
 
   python scripts/rounds/peer.py fetch-qv CELL BUDGET [--wait-minutes N]
+  python scripts/rounds/peer.py fetch-run CELL BUDGET SETTING S3_URI_OF_FULL_RUN_JSON SUFFIX
   python scripts/rounds/peer.py fetch-inputs
   python scripts/rounds/peer.py fetch-lance
   python scripts/rounds/peer.py fetch-aker-drift CELL BUDGET STREAM
@@ -218,12 +219,31 @@ def skip_markers(pairs: list[tuple[str, float]]) -> int:
     return 0
 
 
+def fetch_run(cell: str, budget: float, setting: str, src: str, suffix: str) -> int:
+    """Writes final{suffix}.json and the runs/full_<setting>.json stub from one full-stream run file in S3 (src), so that
+    qv_det_final.py --timed --out-suffix <suffix> can time that setting."""
+    run = read_s3(src)
+    if not run or run.get("args") is None:
+        print(f"no full-stream run at {src}", flush=True)
+        return 1
+    d = common.REPO / bs.qv_cell_dir(cell, budget)
+    (d / "runs").mkdir(parents=True, exist_ok=True)
+    final = dict(workload=cell, budget=f"{budget:g}", setting=setting, hit_mean=run["hit_rate"], retention_mean=run["retention"],
+                 meets_target_fresh=run["retention"] >= 0.89)
+    (d / f"final{suffix}.json").write_text(json.dumps(final, indent=1))
+    (d / "runs" / f"full_{setting}.json").write_text(json.dumps({"args": run["args"]}, indent=1))
+    print(f"fetched {setting} for {cell}@{budget:g}: hit {run['hit_rate']:.4f} retention {run['retention']:.4f}", flush=True)
+    return 0
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["fetch-qv", "fetch-inputs", "fetch-lance", "fetch-aker-drift", "skip-markers"])
+    ap.add_argument("cmd", choices=["fetch-qv", "fetch-run", "fetch-inputs", "fetch-lance", "fetch-aker-drift", "skip-markers"])
     ap.add_argument("items", nargs="*")
     ap.add_argument("--wait-minutes", type=float, default=0)
     a = ap.parse_args(argv)
+    if a.cmd == "fetch-run":
+        return fetch_run(a.items[0], float(a.items[1]), a.items[2], a.items[3], a.items[4])
     if a.cmd == "fetch-inputs":
         return fetch_inputs()
     if a.cmd == "fetch-lance":

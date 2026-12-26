@@ -229,3 +229,16 @@ def test_fetch_with_suffix_writes_final_ext_and_stub_only(monkeypatch, tmp_path)
     assert not (d / "final.json").exists()
     assert json.loads((d / "runs" / "full_s1.json").read_text()) == {"args": {"D": 3}}
     assert not (tmp_path / bs.tuned_path("qvcache", "c-a", 0.1)).exists()
+
+
+def test_fetch_run_writes_final_and_stub(monkeypatch, tmp_path):
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    monkeypatch.setattr(common, "RES", "res")
+    run = {"args": {"D": 1}, "hit_rate": 0.4, "retention": 0.95}
+    monkeypatch.setattr(peer, "read_s3", lambda uri: run if uri == "s3://b/x.json" else None)
+    assert peer.fetch_run("c-a", 0.01, "s1", "s3://b/x.json", "_best") == 0
+    d = tmp_path / bs.qv_cell_dir("c-a", 0.01)
+    final = json.loads((d / "final_best.json").read_text())
+    assert final["setting"] == "s1" and final["hit_mean"] == 0.4 and final["meets_target_fresh"]
+    assert json.loads((d / "runs" / "full_s1.json").read_text()) == {"args": {"D": 1}}
+    assert peer.fetch_run("c-a", 0.01, "s1", "s3://b/missing.json", "_best") == 1

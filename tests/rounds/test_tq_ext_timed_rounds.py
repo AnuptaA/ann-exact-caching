@@ -40,3 +40,15 @@ def test_timed_round_fetches_then_times_the_ext_setting(monkeypatch):
     assert "RECAL_PEER_SUFFIX=_ext" in steps[-2][1] and "--out-suffix _ext" in steps[-1][1] and "--timed" in steps[-1][1]
     monkeypatch.setattr(common, "DRY", True)
     assert not any(s[0].endswith("_timed") for s in jobs.post("triviaqa", *jobs.CELL, 1))
+
+
+def test_best_timed_round_fetches_the_run_then_times_it(monkeypatch):
+    monkeypatch.setattr(common, "DRY", False)
+    monkeypatch.setattr(common, "S3", "s3://b/runs/final")
+    jobs = lib.load_jobs("t04-tq-qv-best-timed")
+    steps = jobs.post("triviaqa", *jobs.CELL, 1)
+    assert [s[0] for s in steps[-2:]] == ["triviaqa-ip-0.99_b0.01_runfetch", "triviaqa-ip-0.99_b0.01_timed"]
+    assert "s3://b/runs/final/qvcache-results/laion/triviaqa-ip-0.99/b0.01/runs/full_D0.0025_m2_p0.9_r32x16_SEQUENTIAL_ALL.json" in steps[-2][1]
+    assert "--out-suffix _best" in steps[-1][1] and "--timed" in steps[-1][1]
+    monkeypatch.setattr(common, "DRY", True)
+    assert not any(s[0].endswith("_timed") for s in jobs.post("triviaqa", *jobs.CELL, 1))
