@@ -2,7 +2,7 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2] / "scripts" / "rounds"
-FINAL = sorted(d.name for pat in ("p[0-9][0-9a-z]*-*", "pa[0-9]-*", "pb[0-9]-*", "pba[0-9]-*") for d in ROOT.glob(pat) if d.is_dir() and "dry" not in d.name)
+FINAL = sorted(d.name for pat in ("p[0-9][0-9a-z]*-*", "pa[0-9]-*", "pb[0-9]-*", "pba[0-9]-*", "pbc[0-9]-*") for d in ROOT.glob(pat) if d.is_dir() and "dry" not in d.name)
 
 # round: rounds whose outputs or images it needs
 NEEDS = {
@@ -75,6 +75,7 @@ NEEDS = {
     "pb9-v13-captune-40k": ["p73-r250-labels"],
     "pba1-v13-captests": ["p73-r250-labels"],
     "pba2-v13-captune-40k": ["p73-r250-labels"],
+    "pbc1-v13-exact-backend": ["pb1-v6-headline", "p9zle-headline-v13-tq", "p9zzm1-headline-v13"],
     "pa8-v6-latency": ["p01e-latency", "p06b-replay", "pa1-v6-headline"],
     "p9zza-latency-v6": ["p01e-latency", "p98za-headline-v6"],
     "p9zzb-replay-v6": ["p06b-replay", "p9zza-latency-v6"],
@@ -93,7 +94,7 @@ NEEDS = {
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 166
+    assert len(FINAL) == 167
 
 
 def test_dependencies_sort_first():
