@@ -63,7 +63,7 @@ def compile_old_shim(tp: Path, mode: str, out_dir: Path) -> Path:
 def loaded_libaker(shim: Path, lib_dir: Path, tp: Path) -> list[str]:
     """libaker paths mapped after loading the shim with the run's LD_LIBRARY_PATH (a subprocess, so nothing stays loaded here)."""
     code = ("import ctypes, sys\nctypes.CDLL(sys.argv[1])\n"
-            "print('\\n'.join(sorted({l.split()[-1] for l in open('/proc/self/maps') if 'libaker' in l})))")
+            "print('\\n'.join(sorted({l.split()[-1] for l in open('/proc/self/maps') if l.split()[-1].endswith('/libaker.so')})))")
     env = dict(os.environ, LD_LIBRARY_PATH=f"{lib_dir}:{tp}/boost-install/lib:{tp}/faiss-install/lib64")
     run = subprocess.run([sys.executable, "-c", code, str(shim.resolve())], capture_output=True, text=True, env=env)
     return run.stdout.split() if run.returncode == 0 else [f"load failed: {run.stderr.strip()[-300:]}"]
