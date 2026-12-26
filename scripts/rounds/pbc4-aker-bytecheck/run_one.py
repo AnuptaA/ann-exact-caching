@@ -2,7 +2,6 @@
 Refuses to start unless the preflight passed. lib.json records the shim directory and the filter environment."""
 import argparse
 import json
-import shutil
 import sys
 from pathlib import Path
 
@@ -12,13 +11,15 @@ import baseline_settings as bs
 
 
 def link_dry_tuned(cell: str, budget: float, T: float, k: int) -> None:
-    """Dry runs look in a dry-tagged tuned dir that no tuning ever fills; copy the real file there."""
+    """Dry runs look in a dry-tagged tuned dir that no tuning ever fills; copy the real file there with the dry stamp."""
     dry = bs.common.REPO / bs.tuned_path("aker", cell, budget, T, k)
     if dry.exists() or not bs.common.DRY:
         return
     real = Path(str(dry).replace(f"tuned{bs.dry_tag()}", "tuned"))
     dry.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy(real, dry)
+    data = json.loads(real.read_text())
+    data["stamp"] = bs.baseline_stamp.digest(bs.aker_stamp(cell, budget, k))
+    dry.write_text(json.dumps(data, indent=1))
 
 
 def main() -> int:
