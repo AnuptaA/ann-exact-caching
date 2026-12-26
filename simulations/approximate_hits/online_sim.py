@@ -663,12 +663,15 @@ class Sim:
                                    shell_range=getattr(args, "shell_range", "minmax"),
                                    serve_balls=getattr(args, "core_serve_balls", 0),
                                    serve_cert=getattr(args, "core_serve_cert", False),
-                                   p_cap=getattr(args, "shell_p_cap", 1.0),
+                                   p_cap=0.0 if getattr(args, "no_shells", False) else getattr(args, "shell_p_cap", 1.0),
                                    graph_m=getattr(args, "graph_m", 32), center_graph_m=getattr(args, "center_graph_m", 16),
                                    acct=self.acct)
         else:
             self.cache = Cache(D, args.k, args.R, args.bits, self.M,
                                maintain=not getattr(args, "no_maintain", False))
+        if getattr(args, "no_shells", False):
+            assert hasattr(self.cache, "feat_stats"), "--no-shells needs the core cache"
+            self.cache.feat_stats = {"min": float("inf"), "max": float("-inf"), "distinct": set()}
         self.cache.shell_scope = getattr(args, "shell_scope", "all")
         self.cache.shell_scan_frac = getattr(args, "shell_scan_frac", 1.0)
         n_balls = getattr(args, "n_balls", N_BALLS)
@@ -1292,6 +1295,9 @@ class Sim:
                 self._ex["charged_bytes"] = {k_: float(v_) for k_, v_ in self.cache.charge_report().items()}
             if getattr(self.cache, "index_builds", 0):
                 self._ex["shell_index"] = self._shell_index_log()
+            if getattr(self.cache, "feat_stats", None) is not None:
+                st = self.cache.feat_stats
+                self._ex["intruder_feature"] = {"min": st["min"], "max": st["max"], "distinct": sorted(st["distinct"])}
         if getattr(self.a, "og_recent_share", 0.0) > 0:
             self._recent_step(qb, serve, t)
 
@@ -3268,6 +3274,9 @@ def make_parser():
     ap.add_argument("--shell-p-cap", type=float, default=1.0,
                     help="11-27: largest shell sampling rate (core cache). With PQ shells p would reach 1 and the intruder count scan "
                          "every shell vector of the 10 best-fitting entries; a cap trades estimate noise for decide time")
+    ap.add_argument("--no-shells", action="store_true",
+                    help="ablation (core cache): no shell sample (p = 0), so the intruder feature is the same constant for every query "
+                         "at fit and serve time; the other arguments are unchanged. Logs the feature's min, max and distinct values")
     ap.add_argument("--ball-k-scale", action=argparse.BooleanOptionalAction, default=False,
                     help="11-27 vary k: ball sizes k x (1, 2, 5, 10, 20, 50), at most 500, instead of 10 20 50 100 200 500")
     ap.add_argument("--ball-k-series", action=argparse.BooleanOptionalAction, default=False,

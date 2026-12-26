@@ -87,6 +87,7 @@ class CoreCache(Cache):
         self.qlo = self.qhi = None           # fixed quantization range of the shell sample
         self._holders = {}                   # vector id -> set of entry centers (LRU use marks)
         self._parts = {}                     # entry center -> (ball ids, sample ids) as added to the core (database changes, doc 9aw)
+        self.feat_stats = None               # --no-shells: running min, max and distinct values of the intruder feature
         self._core_p = None                  # sampling rate the core's samples were built with
         self._scope_set = None
         self.delete_rule = "oracle"
@@ -550,6 +551,11 @@ class CoreCache(Cache):
         hit, score, near, nr, feat = res[:5]
         self.last_fast = np.asarray(res[5], dtype=bool) if len(res) > 5 else np.zeros(len(qidx), bool)
         X = np.asarray(feat, dtype=np.float64)
+        if self.feat_stats is not None and len(X):
+            st = self.feat_stats
+            st["min"], st["max"] = min(st["min"], float(X[:, -1].min())), max(st["max"], float(X[:, -1].max()))
+            if len(st["distinct"]) < 16:
+                st["distinct"].update(map(float, np.unique(X[:, -1])[:16]))
         near = np.asarray(near, dtype=np.int64)
         if self.core.n_cached() < self.k:
             near[:] = 0
