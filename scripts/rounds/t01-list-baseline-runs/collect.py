@@ -1,8 +1,8 @@
 """List, or stage for upload, the full-stream baseline runs on this machine.
 
 Covers the Aker and Proximity+ tuning folders (prefix and full-stream runs), the tuned-setting files and the QVCache result
-folders (prefix and full-stream runs, region counts, final results). Result JSON and text only: no arrays, logs, per-query
-files or timings. Skipped: dry folders, anything with 'tripclick' in its path or content, and files that look like
+folders (prefix and full-stream runs, region counts, final results). Result and single-client timing JSON and text only: no arrays, logs or per-query
+arrays. Skipped: dry folders, anything with 'tripclick' in its path or content, and files that look like
 credentials. The manifest lists every file that goes (path, size) and every file that is skipped for a content reason."""
 import argparse
 import json
@@ -19,7 +19,6 @@ RES = Path(common.RES)
 ROOT_GLOBS = ("baselines/aker_tune_*", "baselines/tuned*", "qvcache_det*")
 KEEP_SUFFIX = {".json", ".txt"}
 KEEP_NAMES = {"POOL_FRAC"}
-SKIP_PREFIX = ("timed_",)
 MAX_FILE_BYTES = 5_000_000
 MAX_TOTAL_BYTES = 2_000_000_000
 NAME_FLAGS = re.compile(r"secret|credential|token|\.env|\.pem|id_rsa|passw", re.I)
@@ -50,8 +49,6 @@ def candidates():
                 yield path, "path"
             elif NAME_FLAGS.search(path.name):
                 yield path, "name_flag"
-            elif path.name.startswith(SKIP_PREFIX):
-                yield path, "timed_file"
             elif path.suffix not in KEEP_SUFFIX and path.name not in KEEP_NAMES and not path.name.startswith(("TUNED", "REFINED", "CELL_")):
                 yield path, "type"
             elif path.stat().st_size > MAX_FILE_BYTES:
@@ -79,7 +76,7 @@ def plan():
             slot = by_reason.setdefault(reason, dict(files=0, bytes=0))
             slot["files"] += 1
             slot["bytes"] += size
-            if reason not in ("type", "timed_file"):
+            if reason != "type":
                 skipped.append((path, size, reason))
     return keep, skipped, by_reason
 

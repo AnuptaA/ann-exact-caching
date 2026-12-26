@@ -31,7 +31,7 @@ def test_plan_keeps_results_and_flags_the_rest(monkeypatch, tmp_path):
     monkeypatch.setattr(collect, "RES", tmp_path)
     keep, skipped, by_reason = collect.plan()
     names = sorted(p.name for p, _ in keep)
-    assert names == ["full_x.json", "prox_0.1.json"]
+    assert names == ["full_x.json", "prox_0.1.json", "timed_x.json"]
     assert {r for _, _, r in skipped} == {"path", "tripclick", "secret_assignment"}
-    assert by_reason["type"]["files"] == 2 and by_reason["timed_file"]["files"] == 1
+    assert by_reason["type"]["files"] == 2
     assert collect.tuning_structure(keep) == {"aker_tune_diskann/cell/trace_b0.01": {"runs": 1}}
