@@ -133,3 +133,20 @@ def test_medrag_ext_continue_has_no_deadline_and_no_cap(monkeypatch):
     confirm, timed = steps[0][1], steps[1][1]
     assert "--until-floor" in confirm and "--max-confirm 1000" in confirm and "--out-suffix _ext2" in confirm
     assert "--stop-at" not in confirm and "--require-meets" in timed
+
+
+def test_spacev_drift_qv_round_matches_the_p99zzs2_replay_options(monkeypatch):
+    monkeypatch.setattr(common, "DRY", False)
+    monkeypatch.setenv("RECAL_AKER_TAG", "_pbcc2")
+    jobs = lib.load_jobs("t10-spacev-drift-qv-new")
+    monkeypatch.setattr(jobs.common, "deep_for", lambda cell, *a, **k: [128])
+    assert jobs.cells("spacev") == [jobs.CELL] and jobs.cells("laion") == []
+    qv, replay = jobs.post("spacev", *jobs.CELL, 1)
+    assert "--stream multishift" in qv[1] and "--qv-res qvcache_det_diskann_pbcc2" in qv[1] and "--budget 0.01" in qv[1]
+    cmd = replay[1]
+    assert "--k-deep 128" in cmd and "--stream-name multishift" in cmd and "--clients 16" in cmd and "--n 1000000" in cmd
+    assert cmd.count("--arm") == 2 and "--arm ours_debt=" in cmd and "p99zzs2-v6-spacev-drift-replay" in cmd
+    assert cmd.index("--arm ours_debt=") < cmd.index("--arm qvcache=")
+    monkeypatch.setattr(common, "DRY", True)
+    qv, replay = jobs.post("spacev", *jobs.CELL, 1)
+    assert "--qv-res qvcache_det_diskann_pbcc2" in qv[1] and "--max-queries" in qv[1]
