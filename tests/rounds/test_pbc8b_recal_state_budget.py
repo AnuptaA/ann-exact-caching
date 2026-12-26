@@ -23,7 +23,7 @@ def fake_run(k=10):
 
 
 def test_design_state_is_max_over_batches(jobs):
-    st = jobs.design_state(fake_run())
+    st = jobs.design_state(fake_run(), 100)
     assert st["answers"] == 700 * 10 * 8
     assert st["miss_vectors"] == 700 * 100
     assert st["scoring_set"] == 800
@@ -32,7 +32,7 @@ def test_design_state_is_max_over_batches(jobs):
 
 
 def test_reduced_budget_subtracts_state(jobs):
-    assert jobs.reduced_budget(0.003, 1_672_000) == pytest.approx(0.003 - 1_672_000 / 1e9)
+    assert jobs.reduced_budget(0.003, 1_672_000, "spacev") == pytest.approx(0.003 - 1_672_000 / 1e9)
 
 
 def test_only_budget_and_out_change(jobs, monkeypatch, tmp_path):
@@ -52,10 +52,11 @@ def test_only_budget_and_out_change(jobs, monkeypatch, tmp_path):
     assert name == "c_b0.003_s0"
     assert sets[0] == "preset=final-v6" and "core_ef1=16" in sets and "seed=0" in sets
     reduced = float(next(s for s in sets if s.startswith("budget=")).split("=")[1])
-    assert reduced == pytest.approx(0.003 - jobs.design_state(fake_run())["total"] / 1e9)
+    assert reduced == pytest.approx(0.003 - jobs.design_state(fake_run(), 100)["total"] / 1e9)
     assert next(s for s in sets if s.startswith("out=")).startswith(f"out={tmp_path / 'new'}")
 
 
 def test_cells_and_post(jobs):
     assert len(jobs.cells("spacev")) == 4 and jobs.cells("laion") == []
+    assert jobs.cells("medrag") == [("medrag-ip-100k", 0.0003)]
     assert jobs.post("spacev", "spacev-aker-0.6", 0.003, 1)[0][0] == "spacev-aker-0.6_b0.003_report"

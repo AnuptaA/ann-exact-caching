@@ -21,7 +21,8 @@ def main() -> int:
     ap.add_argument("--budget", type=float, required=True)
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
-    m_bytes = a.budget * J.N_DB * J.VEC_BYTES
+    n_db, vec_bytes = J.GEOMETRY[a.dataset]
+    m_bytes = a.budget * n_db * vec_bytes
     rnd = J.SOURCES[(a.cell, a.budget)]
     rows = []
     for seed in J.SEEDS:
@@ -32,13 +33,13 @@ def main() -> int:
         new = json.loads(done.read_text())
         orig_path = J.source_run(rnd, a.dataset, name)
         orig = json.loads(orig_path.read_text()) if orig_path.exists() else None
-        state = J.design_state(new)
+        state = J.design_state(new, vec_bytes)
         charged = J.charged_bytes(new)
         rows.append(dict(seed=seed, original_budget_bytes=m_bytes,
-                         reduced_budget_bytes=next(e["aux"]["budget_vec"] for e in new["og_log"] if e.get("aux") and "budget_vec" in e["aux"]) * J.VEC_BYTES,
+                         reduced_budget_bytes=next(e["aux"]["budget_vec"] for e in new["og_log"] if e.get("aux") and "budget_vec" in e["aux"]) * vec_bytes,
                          charged_bytes=charged, state_bytes=state["total"], state_parts=state, sum_bytes=charged + state["total"],
                          sum_over_original=(charged + state["total"]) / m_bytes, over_by_bytes=max(0.0, charged + state["total"] - m_bytes),
-                         original_state_bytes=J.design_state(orig)["total"] if orig else None))
+                         original_state_bytes=J.design_state(orig, vec_bytes)["total"] if orig else None))
         print(f"seed {seed}: reduced {rows[-1]['reduced_budget_bytes']:.0f} charged {charged:.0f} state {state['total']:.0f} "
               f"sum/M {rows[-1]['sum_over_original']:.4f}", flush=True)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
