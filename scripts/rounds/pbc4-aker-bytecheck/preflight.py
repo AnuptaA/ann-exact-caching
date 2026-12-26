@@ -30,6 +30,17 @@ def describe(path: Path) -> dict:
                 env_names=names)
 
 
+def source_evidence(tp: Path, lib_dir: str) -> dict:
+    """Recorded only: diff of the library source tree against the clone and against the old Proximity+ copy (not a gate)."""
+    out = {}
+    for name in ("aker", "aker_prox"):
+        run = subprocess.run(["diff", "-rq", "-x", "build", "-x", ".git", str(tp / name), str(tp / lib_dir)], capture_output=True, text=True)
+        out[f"vs_{name}"] = run.stdout.splitlines()
+    patched = tp / lib_dir / "src/core/ak_anns_cache.cc"
+    out["init_frac_lines"] = [l.strip() for l in patched.read_text().splitlines() if "k_init_frac" in l or "AKER_INIT_FRAC" in l] if patched.exists() else []
+    return out
+
+
 def compile_old_shim(tp: Path, mode: str, out_dir: Path) -> Path:
     name, lib_dir = SHIMS[mode]
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -63,7 +74,7 @@ def check_mode(tp: Path, mode: str, old_time: float, new_marker_present: bool, o
     shim, lib = REAL / name, tp / lib_dir / "build" / "lib" / "libaker.so"
     res = dict(mode=mode, shim=describe(shim), lib=describe(lib), shim_dir=None, ok=True)
     if lib.stat().st_mtime > old_time:
-        res.update(ok=False, why="library is newer than the old build marker")
+        res.update(ok=False, why="library is newer than the old build marker", source_evidence=source_evidence(tp, lib_dir))
         return res
     if shim.stat().st_mtime > old_time or new_marker_present:
         target = out_dir / name
