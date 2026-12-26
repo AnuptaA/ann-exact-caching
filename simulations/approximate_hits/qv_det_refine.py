@@ -16,6 +16,8 @@ from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, str(Path(__file__).parent))
+import qv_bytes                                                    # noqa: E402
+import qv_charge                                                   # noqa: E402
 import qv_sweep                                                    # noqa: E402
 from qv_sweep import RES, _run, tag                                # noqa: E402
 
@@ -34,10 +36,15 @@ def load_runs(w, b):
 
 
 def job(w, b, D, m, p, dims, bk, L=128, strat="SEQUENTIAL_LRU_ADAPTIVE", cap=0):
+    """The job tuple, or None when the setting's charge leaves no room for points (QV_CHARGE_REGIONS)."""
+    try:
+        charge = qv_charge.charge_args(w, b, dims, bk, cap)
+    except qv_bytes.InfeasibleBudget:
+        return None
     name = tag(D, m, p, dims, bk, cap) + (f"_L{L}" if L != 128 else "") + ("_" + strat if strat != "SEQUENTIAL_LRU_ADAPTIVE" else "") + f"_q{Q}"
     return (w, b, name, ["--D", str(D), "--mini", str(m), "--p", str(p), "--pca-dim", str(dims), "--buckets", str(bk),
                          "--memory-L", str(L), "--strategy", strat, "--max-queries", str(Q), "--det"]
-            + (["--max-regions", str(cap)] if cap else []))
+            + charge + (["--max-regions", str(cap)] if cap else []))
 
 
 def cap_of(args):
@@ -111,7 +118,7 @@ def main():
     a = ap.parse_args()
     TARGET = a.target
     for rnd in [round_a] * a.passes + [round_l]:
-        jobs = [j for c in a.cells for j in rnd(*c.split(":"))]
+        jobs = [j for c in a.cells for j in rnd(*c.split(":")) if j is not None]
         print(rnd.__name__, len(jobs), "jobs", flush=True)
         with ThreadPoolExecutor(a.workers) as ex:
             list(ex.map(lambda j: _run(*j), jobs))

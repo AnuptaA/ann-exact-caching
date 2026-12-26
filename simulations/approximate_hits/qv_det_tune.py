@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, str(Path(__file__).parent))
 import qv_bytes                                                    # noqa: E402
+import qv_charge                                                   # noqa: E402
 import qv_sweep                                                    # noqa: E402
 from qv_sweep import RES, REPO, _run, tag                          # noqa: E402
 
@@ -88,10 +89,15 @@ def main():
             if not cap_feasible(w, b, dims, cap):
                 skipped.append(dict(D=D, mini=m, p=p, pca_dim=dims, buckets=bk, max_regions=cap))
                 continue
+            try:
+                charge = qv_charge.charge_args(w, b, dims, bk, cap)
+            except qv_bytes.InfeasibleBudget:
+                skipped.append(dict(D=D, mini=m, p=p, pca_dim=dims, buckets=bk, max_regions=cap))
+                continue
             name = tag(D, m, p, dims, bk, cap) + f"_q{a.max_queries}"
             extra = ["--D", str(D), "--mini", str(m), "--p", str(p), "--pca-dim", str(dims), "--buckets", str(bk),
                      "--max-queries", str(a.max_queries), "--det"]
-            jobs.append((w, b, name, extra + (["--max-regions", str(cap)] if cap else [])))
+            jobs.append((w, b, name, extra + charge + (["--max-regions", str(cap)] if cap else [])))
         (RES / w / f"b{b}" / "infeasible_caps.json").write_text(json.dumps(skipped, indent=1))
         if not any(j[0] == w and j[1] == b for j in jobs):
             sys.exit(f"{c}: every setting is infeasible at this budget")

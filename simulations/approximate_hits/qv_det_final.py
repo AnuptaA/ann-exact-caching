@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, str(Path(__file__).parent))
 import qv_bytes                          # noqa: E402
+import qv_charge                         # noqa: E402
 from qv_sweep import REPO, RES, _run     # noqa: E402
 
 TARGET = 0.9
@@ -50,8 +51,9 @@ def sized_args(w, b, args, regions):
 
 
 def resize_plan(w, b, args, prefix_run):
-    """Full-stream job for one prefix candidate, sized at the region count of its prefix run."""
-    regions = end_regions(prefix_run) or qv_bytes.QV_REGIONS_ALLOWANCE
+    """Full-stream job for one prefix candidate, sized at the full-stream region count of its (dims, buckets) pair when the cell
+    has one (region_counts.json), else at the region count of its prefix run."""
+    regions = qv_charge.regions_for(w, b, args["pca_dim"], args["buckets"]) or end_regions(prefix_run) or qv_bytes.QV_REGIONS_ALLOWANCE
     return sized_args(w, b, args, regions)
 
 
@@ -108,6 +110,28 @@ def confirm(plan, workers):
         cs[:] = [x for x in cs if x is not None]
     with ThreadPoolExecutor(workers) as ex:
         list(ex.map(lambda j: _run(*j), redo))
+
+
+def meets_floor(w, b, tag):
+    f = runs_dir(w, b) / f"full_{tag}.json"
+    return f.exists() and load(f)["retention"] >= TARGET
+
+
+def confirm_until_floor(plan, batch, workers):
+    """Full-stream runs of each cell's ordered candidates, `batch` at a time, until a batch holds a setting that meets the floor
+    (or the candidates run out). plan is cut to the candidates that were run."""
+    rest = {k: list(cs) for k, cs in plan.items()}
+    plan.clear()
+    active = set(rest)
+    while active:
+        step = {k: rest[k][:batch] for k in active}
+        for k in active:
+            rest[k] = rest[k][batch:]
+        confirm(step, workers)
+        for k in list(active):
+            plan.setdefault(k, []).extend(step[k])
+            if any(meets_floor(*k, tag) for tag, _ in step[k]) or not rest[k]:
+                active.discard(k)
 
 
 def select(plan, out_name):
@@ -174,6 +198,10 @@ def main():
                     "confirmed for this target (a setting chosen for another target may meet this one)")
     ap.add_argument("--out-suffix", default="", help="appended to the final file name (before .json), so an earlier file is kept")
     ap.add_argument("--top", type=int, default=3, help="prefix settings confirmed on the full stream per cell")
+    ap.add_argument("--until-floor", action="store_true", help="confirm candidates in batches of --top, in order of prefix hit rate "
+                    "(prefix retention at the floor first, then the rest by prefix retention), until one meets the floor on the "
+                    "full stream; at most --max-confirm candidates")
+    ap.add_argument("--max-confirm", type=int, default=12)
     a = ap.parse_args()
     global TARGET
     TARGET = a.target - a.tol
@@ -185,12 +213,19 @@ def main():
             w, b = c.split(":")
             runs = [(f, load(f)) for f in sorted(runs_dir(w, b).glob(f"*{a.prefix}.json")) if not f.name.startswith(("full_", "timed_"))]
             ok = sorted([r for r in runs if r[1]["retention"] >= TARGET], key=lambda r: -r[1]["hit_rate"])
-            cand = ok if ok else sorted(runs, key=lambda r: -r[1]["retention"])
-            plan[(w, b)], infeasible = feasible_candidates(w, b, cand, a.prefix, a.top if ok else 2)
+            if a.until_floor:
+                rest = sorted([r for r in runs if r[1]["retention"] < TARGET], key=lambda r: -r[1]["retention"])
+                plan[(w, b)], infeasible = feasible_candidates(w, b, ok + rest, a.prefix, a.max_confirm)
+            else:
+                cand = ok if ok else sorted(runs, key=lambda r: -r[1]["retention"])
+                plan[(w, b)], infeasible = feasible_candidates(w, b, cand, a.prefix, a.top if ok else 2)
             write_infeasible(w, b, infeasible)
             if not plan[(w, b)]:
                 sys.exit(f"{c}: every candidate setting is infeasible at this budget")
-        confirm(plan, a.workers)
+        if a.until_floor:
+            confirm_until_floor(plan, a.top, a.workers)
+        else:
+            confirm(plan, a.workers)
         pool = {k: with_all_full_runs(*k, cs) for k, cs in plan.items()} if a.pool_full else plan
         missing = select(pool, out_name)
         # every uncapped candidate outgrew the budget on the full stream: confirm the region-capped candidates
