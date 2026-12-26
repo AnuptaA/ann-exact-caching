@@ -1,5 +1,5 @@
 """t05-tq-replay-best: anchored throughput replay of TriviaQA 0.99 at 1%: ReCal (ours@0.01) and the best QVCache full run
-(qvcache@0.01), in one backend start, with the check file and the ReCal recording of the p06e replay. The other arms of that
+(qvcache@0.01), in one backend start, with the check file of p01e-latency and the v13 ReCal recording (p9zi-latency-v6-tq, the one the figure uses). The other arms of that
 replay stand (same backend, clients, node cache and stream). Needs the timed recording of t04-tq-qv-best-timed."""
 import importlib.util
 import os
@@ -16,6 +16,7 @@ CELL = ("triviaqa-ip-0.99", 0.01)
 SETTING = "D0.0025_m2_p0.9_r32x16_SEQUENTIAL_ALL"
 STOP_ON_FAILURE = True
 F01_ROUND = "p01e-latency"
+V13_ROUND = "p9zi-latency-v6-tq"
 
 
 def _f01():
@@ -41,12 +42,17 @@ def finals_root(dataset):
     return Path(os.environ.get("RECAL_REAL_RUNS", "/data/runs/final")) / F01_ROUND / dataset
 
 
+def v13_root(dataset):
+    """The v13 ReCal recordings (the ones the throughput figure uses)."""
+    return Path(os.environ.get("RECAL_REAL_RUNS", "/data/runs/final")) / V13_ROUND / dataset
+
+
 def timed_path(cell, budget):
     return common.REPO / bs.qv_cell_dir(cell, budget) / "runs" / f"timed_{SETTING}.json"
 
 
 def arms(dataset, cell, budget):
-    ours = finals_root(dataset) / f"{cell}_b{budget:g}_ours" / "ogreedy.json"
+    ours = v13_root(dataset) / f"{cell}_b{budget:g}_ours" / "ogreedy.json"
     qv = timed_path(cell, budget)
     if not qv.exists():
         if not common.DRY:

@@ -1,6 +1,6 @@
 """t08-spacev-qv-replay-best: anchored throughput replay of the SPACEV QVCache picks that changed in pbcd2-qvcache-retune.
 
-Per cell one backend start with ours@<b> (the p01e-latency recording) and qvcache@<b> (timed recording of the cell's current
+Per cell one backend start with ours@<b> (the v13 recording the throughput figure uses, with its --k-deep) and qvcache@<b> (timed recording of the cell's current
 final.json setting), for each budget in BUDGETS. The other arms of the p06b/p40 replays stand. Needs the timed recordings
 written by pbcd2-qvcache-retune. Timed: run it with nothing else on the machine."""
 import importlib.util
@@ -18,6 +18,7 @@ RUN = "t08-spacev-qv-replay-best"
 BUDGETS = {"spacev-aker-0.6": (0.1,), "spacev-aker-0.99": (0.1,)}
 STOP_ON_FAILURE = True
 F01_ROUND = "p01e-latency"
+V13_ROUND = {"spacev-aker-0.6": "p99zzs1-v6-spacev-latency", "spacev-aker-0.99": "p99zzs9-v6-spacev099-latency"}
 
 
 def _f01():
@@ -45,6 +46,11 @@ def finals_root(dataset):
     return Path(os.environ.get("RECAL_REAL_RUNS", "/data/runs/final")) / F01_ROUND / dataset
 
 
+def v13_root(dataset, cell):
+    """The v13 ReCal recordings (the ones the throughput figure uses)."""
+    return Path(os.environ.get("RECAL_REAL_RUNS", "/data/runs/final")) / V13_ROUND[cell] / dataset
+
+
 def timed_path(cell, budget):
     cell_dir = common.REPO / bs.qv_cell_dir(cell, budget)
     final = cell_dir / "final.json"
@@ -57,7 +63,7 @@ def arms(dataset, cell):
     ours = []
     qvs = []
     for budget in BUDGETS[cell]:
-        recording = finals_root(dataset) / f"{cell}_b{budget:g}_ours" / "ogreedy.json"
+        recording = v13_root(dataset, cell) / f"{cell}_b{budget:g}_ours" / "ogreedy.json"
         qv = timed_path(cell, budget)
         if qv is None or not qv.exists():
             if not common.DRY:
@@ -71,7 +77,7 @@ def arms(dataset, cell):
 def post(dataset, cell, budget, threads):
     out = common.RUNS / RUN / dataset / f"{cell}_replay_best" / "replay.json"
     check = finals_root(dataset) / f"{cell}_nodes_check" / "nodes_check.json"
-    args = ["replay", "--cell", cell, "--out", out, "--check", check] + sum([["--arm", a] for a in arms(dataset, cell)], [])
+    args = ["replay", "--cell", cell, "--out", out, "--check", check, "--k-deep", common.deep_for(cell)[0]] + sum([["--arm", a] for a in arms(dataset, cell)], [])
     return [(f"{cell}_replay_best", F01.drv(*args), str(out), [])]
 
 

@@ -73,6 +73,7 @@ def test_replay_best_has_only_ours_and_the_new_qvcache_arm(monkeypatch, tmp_path
     assert arms[1].endswith(f"timed_{jobs.SETTING}.json")
     name, cmd, marker, keep = jobs.post("triviaqa", cell, budget, 1)[0]
     assert "none" not in cmd and cmd.count("--arm") == 2 and "p01e-latency" in cmd
+    assert "p9zi-latency-v6-tq/triviaqa/triviaqa-ip-0.99_b0.01_ours/ogreedy.json" in arms[0]
 
 
 def test_laion_ext_continue_has_deadline_and_requires_a_pass_for_timing(monkeypatch):
@@ -99,6 +100,7 @@ def test_spacev_replay_best_is_anchored_per_cell(monkeypatch, tmp_path):
     monkeypatch.setenv("RECAL_REAL_RUNS", str(tmp_path))
     monkeypatch.setattr(common, "REPO", tmp_path)
     jobs = lib.load_jobs("t08-spacev-qv-replay-best")
+    monkeypatch.setattr(jobs.common, "deep_for", lambda cell, *a, **k: [128])
     assert [c for c, _ in jobs.cells("spacev")] == list(jobs.BUDGETS) and jobs.cells("laion") == []
     cell, budget = jobs.cells("spacev")[0]
     try:
@@ -115,6 +117,8 @@ def test_spacev_replay_best_is_anchored_per_cell(monkeypatch, tmp_path):
     assert arms[1].endswith("timed_S1.json")
     name, cmd, marker, keep = jobs.post("spacev", cell, budget, 1)[0]
     assert "none" not in cmd and cmd.count("--arm") == 2
+    assert f"{jobs.V13_ROUND[cell]}/spacev/{cell}_b0.1_ours/ogreedy.json" in arms[0]
+    assert "--k-deep 128" in cmd
 
 
 def test_medrag_ext_continue_has_no_deadline_and_no_cap(monkeypatch):
