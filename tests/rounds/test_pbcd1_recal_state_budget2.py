@@ -5,6 +5,7 @@ pytest.importorskip("simulations.approximate_hits.online_sim")
 import phase234lib as lib
 
 common = lib.common
+ROUND4 = "t03-recal-state-budget3"
 
 
 @pytest.fixture
@@ -36,7 +37,7 @@ def test_seed_within_budget_keeps_first_budget(jobs):
 
 def test_pbcd4_runs_only_seed_0_from_the_pbcd1_runs(monkeypatch, tmp_path):
     monkeypatch.setattr(common, "DRY", False)
-    mod = lib.load_jobs("pbcd4-recal-state-budget3")
+    mod = lib.load_jobs(ROUND4)
 
     class Src:
         @staticmethod
@@ -53,4 +54,4 @@ def test_pbcd4_runs_only_seed_0_from_the_pbcd1_runs(monkeypatch, tmp_path):
     monkeypatch.setattr(common, "RUNS", tmp_path / "new")
     out = mod.jobs("medrag", "c", 0.0003, 1)
     assert [n for n, _ in out] == ["c_b0.0003_s0"]
-    assert f"out={tmp_path / 'new' / 'pbcd4-recal-state-budget3'}" in out[0][1][1]
+    assert f"out={tmp_path / 'new' / ROUND4}" in out[0][1][1]
