@@ -51,13 +51,21 @@ def read_s3(uri: str):
 
 
 def find_peer(cell: str, budget: float):
-    """(final, tuned) of the first label that has both, or None."""
+    """(final, tuned) of the first label that has both, or None.
+
+    With RECAL_PEER_SUFFIX (an extended confirm), final{suffix}.json comes from <key>_extconfirm and the setting's args
+    from <key>_extexport/ext_args.json."""
     key = f"{cell}_b{budget:g}"
+    suffix = os.environ.get("RECAL_PEER_SUFFIX", "")
     tuned_name = bs.tuned_path("qvcache", cell, budget).name
     for label in LABELS:
         root = f"{peer_base()}/{os.environ.get('RECAL_PEER_ROUND', 'p04-qvcache')}/{label}"
-        final = read_s3(f"{root}/{key}_final/final.json")
-        tuned = read_s3(f"{root}/{key}_tuned/{tuned_name}") if final else None
+        if suffix:
+            final = read_s3(f"{root}/{key}_extconfirm/final{suffix}.json")
+            tuned = read_s3(f"{root}/{key}_extexport/ext_args.json") if final else None
+        else:
+            final = read_s3(f"{root}/{key}_final/final.json")
+            tuned = read_s3(f"{root}/{key}_tuned/{tuned_name}") if final else None
         if final and tuned and final.get("setting") and tuned.get("setting") == final["setting"]:
             return final, tuned
     return None
@@ -65,12 +73,15 @@ def find_peer(cell: str, budget: float):
 
 def write_peer(cell: str, budget: float, final: dict, tuned: dict) -> None:
     d = common.REPO / bs.qv_cell_dir(cell, budget)
+    suffix = os.environ.get("RECAL_PEER_SUFFIX", "")
     (d / "runs").mkdir(parents=True, exist_ok=True)
-    (d / "final.json").write_text(json.dumps(final, indent=1))
+    (d / f"final{suffix}.json").write_text(json.dumps(final, indent=1))
     pca = d.parent / "base_pca100k.bin"     # the workload's PCA sample is seeded and the same on every instance
     if pca.exists() and not (d / pca.name).exists():
         os.link(pca, d / pca.name)
     (d / "runs" / f"full_{final['setting']}.json").write_text(json.dumps({"args": tuned["args"]}, indent=1))
+    if suffix:
+        return
     path = common.REPO / bs.tuned_path("qvcache", cell, budget)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(tuned, indent=1))

@@ -208,3 +208,24 @@ def test_fetch_lance_keeps_existing_reads_and_reports_missing_files(monkeypatch,
     assert kept.read_text() == "mine"
     assert (kept.parents[2] / "triviaqa-ip-0.99-lance" / "depth" / "lance_s3_reads.json").read_text() == "fetched"
     assert sum(1 for c in calls if c[2] == "cp") == 1
+
+
+def test_fetch_with_suffix_writes_final_ext_and_stub_only(monkeypatch, tmp_path):
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    monkeypatch.setattr(common, "RES", "res")
+    monkeypatch.setattr(common, "S3", "s3://b/runs/final")
+    monkeypatch.setattr(peer, "LABELS", ["one"])
+    monkeypatch.setenv("RECAL_PEER_SUFFIX", "_ext")
+    monkeypatch.setenv("RECAL_PEER_ROUND", "rr")
+    final = {"setting": "s1"}
+    store = {
+        "s3://b/runs/final/rr/one/c-a_b0.1_extconfirm/final_ext.json": final,
+        "s3://b/runs/final/rr/one/c-a_b0.1_extexport/ext_args.json": {"setting": "s1", "args": {"D": 3}},
+    }
+    monkeypatch.setattr(peer, "read_s3", store.get)
+    assert peer.fetch_qv("c-a", 0.1, 0) == 0
+    d = tmp_path / bs.qv_cell_dir("c-a", 0.1)
+    assert json.loads((d / "final_ext.json").read_text()) == final
+    assert not (d / "final.json").exists()
+    assert json.loads((d / "runs" / "full_s1.json").read_text()) == {"args": {"D": 3}}
+    assert not (tmp_path / bs.tuned_path("qvcache", "c-a", 0.1)).exists()
