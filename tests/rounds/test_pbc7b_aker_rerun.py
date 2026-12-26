@@ -86,3 +86,13 @@ def test_tag_and_scale_env(monkeypatch):
     tagged = bs.tuned_path("aker", "rc-diffusiondb", 0.03)
     assert plain != tagged and "_pbc7r1" in str(tagged)
     assert bs.aker_tune_dir() != Path(str(bs.aker_tune_dir()).replace("_pbc7r1", ""))
+
+
+def test_replay_arms_swap_only_the_rerun_budget(jobs, monkeypatch):
+    table = {"spacev-aker-0.6@0.01": {"aker": "/o/a1", "proximity": "/o/p1", "qvcache": "/o/q1"}}
+    monkeypatch.setattr(jobs.p06b_module(), "derive_table", lambda dataset: table)
+    monkeypatch.setattr(jobs.p06b_module().F01, "replay_budgets", lambda dataset, cell: [0.01, 0.1])
+    _, arms = jobs.replay_arms("spacev", "spacev-aker-0.6", 0.1)
+    named = [a.split("=")[0] for a in arms]
+    assert named == ["none", "ours@0.01", "aker@0.01", "proximity@0.01", "qvcache@0.01", "ours@0.1", "aker@0.1", "proximity@0.1"]
+    assert "/o/a1" in arms[2] and "pbc7b-aker-budget-rerun" in arms[-1] and "/prox/out/aker.json" in arms[-1]

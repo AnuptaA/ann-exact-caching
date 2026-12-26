@@ -46,11 +46,21 @@ def rerun_step(dataset, cell, budget):
     return (root.name, cmd, str(root / "result.json"), [])
 
 
+_P06B = []
+
+
+def p06b_module():
+    if not _P06B:
+        spec = importlib.util.spec_from_file_location("p06b_jobs", Path(__file__).parent.parent / "p06b-replay" / "jobs.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _P06B.append(mod)
+    return _P06B[0]
+
+
 def replay_arms(dataset, cell, budget):
     """The arms of the cell's p06b replay, with the new recordings at this budget."""
-    spec = importlib.util.spec_from_file_location("p06b_jobs", Path(__file__).parent.parent / "p06b-replay" / "jobs.py")
-    p06b = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(p06b)
+    p06b = p06b_module()
     f01 = p06b.F01
     root = run_cell.step_dir(dataset, cell, budget, "full")
     table = p06b.derive_table(dataset)
