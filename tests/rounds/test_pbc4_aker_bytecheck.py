@@ -180,3 +180,22 @@ def test_rebuilt_library_is_accepted_only_for_the_init_patch(monkeypatch, tmp_pa
     res = pre.check_mode(tp, mode, 100.0, False, tp / "aker_old_shims")
     assert res["ok"] is ok
     assert res["same_source_rebuild"] is (mode == "aker" and patch_only)
+
+
+def test_filter_env_override_and_prefix(monkeypatch, tmp_path):
+    monkeypatch.setattr(common, "DRY", False)
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    cell = "triviaqa-ip-0.6"
+    path = bs.tuned_path("aker", cell, 0.01, 0.9, 10)
+    (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / path).write_text(json.dumps({"prox": dict(series="prox_fs64_fc32", x=0.03), "aker": dict(series="init_at0.5", x=0.04),
+                                             "stamp": bs.baseline_stamp.digest(bs.aker_stamp(cell, 0.01, 10))}))
+    seen = []
+    monkeypatch.setattr(bs.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or type("R", (), {"returncode": 0})())
+    for env in (None, {}, {"AKER_FILTER_EF_SEARCH": 8, "AKER_FILTER_EF_CONSTRUCTION": 4}):
+        assert bs.timed_aker("prox", cell, 0.01, 0.9, 10, str(tmp_path / "o"), timed=False, filter_env=env, max_queries=30000) == 0
+    tuned, unset, other = seen
+    assert "AKER_FILTER_EF_SEARCH=64" in tuned and "AKER_FILTER_EF_CONSTRUCTION=32" in tuned
+    assert "AKER_FILTER" not in unset
+    assert "AKER_FILTER_EF_SEARCH=8" in other and "AKER_FILTER_EF_CONSTRUCTION=4" in other
+    assert all("max_queries=30000" in c for c in seen)

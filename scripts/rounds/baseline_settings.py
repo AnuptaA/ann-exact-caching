@@ -463,14 +463,15 @@ def select_aker(cell, budget, T=T0, k=10):
     return out
 
 
-def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False, vector_only=False, timed=True, shim_dir=None):
+def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False, vector_only=False, timed=True, shim_dir=None,
+               filter_env=None, max_queries=None):
     """One run of Aker or Proximity+ at the tuned setting: timed (the cache path timed, misses charged DiskANN's measured latency)
     or untimed (hit rate and recall only)."""
     data = json.loads((common.REPO / tuned_path("aker", cell, budget, T, k)).read_text())
     if data.get("stamp") != baseline_stamp.digest(aker_stamp(cell, budget, k)):
         raise SystemExit(f"{tuned_path('aker', cell, budget, T, k)} is not stamped for this grid and budget: rerun its tuning")
     tuned = data[mode]
-    sets = ["preset=final"] + common.base_sets(cell, budget, out, None, 1, seed=0, design_ef1=True)
+    sets = ["preset=final"] + common.base_sets(cell, budget, out, max_queries, 1, seed=0, design_ef1=True)
     lat = f"{common.RES}/timing_v6/{cell}/backend_s50_lat.npy"
     shifted = f"{common.RES}/timing_v6/{cell}/backend_s50_{stream}_lat.npy"
     if stream != "trace" and (common.REPO / shifted).exists():
@@ -488,7 +489,7 @@ def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False, 
     tp = os.environ.get("TP", str(TP))
     boost = f"{tp}/boost-install/lib:{tp}/faiss-install/lib64"
     sp = aker_series.parse(tuned["series"])
-    filt = "".join(f" {k_}={v}" for k_, v in aker_series.env(tuned["series"]).items())
+    filt = "".join(f" {k_}={v}" for k_, v in (aker_series.env(tuned["series"]) if filter_env is None else filter_env).items())
     shim = f" AKER_SHIM_DIR={shim_dir}" if shim_dir else ""
     frac = pool_frac(cell, budget, k, old=old_budget, vec=vector_only) if old_budget or vector_only else data.get("pool_frac")
     if frac is not None:
