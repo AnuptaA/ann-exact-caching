@@ -36,6 +36,8 @@ def source_evidence(tp: Path, lib_dir: str) -> dict:
     for name in ("aker", "aker_prox"):
         run = subprocess.run(["diff", "-rq", "-x", "build", "-x", ".git", str(tp / name), str(tp / lib_dir)], capture_output=True, text=True)
         out[f"vs_{name}"] = run.stdout.splitlines()
+        full = subprocess.run(["diff", "-ru", "-x", "build", "-x", ".git", str(tp / name), str(tp / lib_dir)], capture_output=True, text=True)
+        out[f"full_diff_vs_{name}"] = full.stdout.splitlines()[:400]
     patched = tp / lib_dir / "src/core/ak_anns_cache.cc"
     out["init_frac_lines"] = [l.strip() for l in patched.read_text().splitlines() if "k_init_frac" in l or "AKER_INIT_FRAC" in l] if patched.exists() else []
     return out
