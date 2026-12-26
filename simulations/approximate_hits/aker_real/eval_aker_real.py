@@ -70,7 +70,7 @@ class Aker:
             first = os.environ.get("LD_LIBRARY_PATH", "").split(":")[0]
             if not first.endswith("aker_prox/build/lib"):
                 raise SystemExit("Proximity mode: put ~/third_party/aker_prox/build/lib first in LD_LIBRARY_PATH")
-        lib = ctypes.CDLL(str(HERE / name))
+        lib = ctypes.CDLL(str(Path(os.environ.get("AKER_SHIM_DIR") or HERE) / name))
         P = ctypes.c_void_p
         lib.shim_create.restype = P
         lib.shim_create.argtypes = [ctypes.c_uint32, ctypes.c_uint64, ctypes.c_uint32,

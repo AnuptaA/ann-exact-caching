@@ -77,6 +77,7 @@ NEEDS = {
     "pba2-v13-captune-40k": ["p73-r250-labels"],
     "pbc2-v13-noshell-true": ["pb1-v6-headline", "p9zle-headline-v13-tq", "p9zzm1-headline-v13", "p94c-v6-headline-v13", "p99zzsa-v13-headline099"],
     "pbc3-v13-spacev-multishift": ["p94c-v6-headline-v13"],
+    "pbc4-aker-bytecheck": ["p03-aker", "p03b-aker-k100"],
     "pbc1-v13-exact-backend": ["pb1-v6-headline", "p9zle-headline-v13-tq", "p9zzm1-headline-v13"],
     "pa8-v6-latency": ["p01e-latency", "p06b-replay", "pa1-v6-headline"],
     "p9zza-latency-v6": ["p01e-latency", "p98za-headline-v6"],
@@ -96,7 +97,7 @@ NEEDS = {
 
 
 def test_final_rounds_exist():
-    assert len(FINAL) == 169
+    assert len(FINAL) == 170
 
 
 def test_dependencies_sort_first():

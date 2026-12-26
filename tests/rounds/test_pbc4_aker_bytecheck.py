@@ -1,0 +1,128 @@
+import importlib.util
+import json
+import os
+import shlex
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("simulations.approximate_hits.online_sim")
+
+import phase234lib as lib
+
+common = lib.common
+import baseline_settings as bs
+ROUND = Path(__file__).resolve().parents[2] / "scripts" / "rounds" / "pbc4-aker-bytecheck"
+
+
+def load_preflight():
+    spec = importlib.util.spec_from_file_location("pbc4_preflight", ROUND / "preflight.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.fixture
+def jobs(monkeypatch):
+    monkeypatch.setattr(common, "DRY", False)
+    return lib.load_jobs("pbc4-aker-bytecheck")
+
+
+def test_cells_and_variants(jobs):
+    assert jobs.cells("triviaqa") == [] and jobs.cells("scale") == []
+    assert {c for ds in jobs.DATASETS for c in jobs.cells(ds)} == {
+        ("spacev-aker-0.6", 0.01), ("spacev-aker-0.99", 0.01), ("rc-diffusiondb", 0.01), ("medrag-ip-100k", 0.001)}
+    kinds = {c: [(T, k, st, v) for T, k, st, v in jobs.variants(*c)] for c in jobs.cells("spacev") + jobs.cells("medrag")}
+    assert len(kinds[("spacev-aker-0.99", 0.01)]) == 7 and len(kinds[("spacev-aker-0.6", 0.01)]) == 5
+    assert (0.9, 10, "multishift", False) in kinds[("spacev-aker-0.6", 0.01)]
+    assert {k for _, k, _, _ in kinds[("medrag-ip-100k", 0.001)]} == {1, 5, 10, 100}
+    assert all(v is True for *_, v in kinds[("medrag-ip-100k", 0.001)][-1:])
+
+
+def test_steps_are_untimed_and_gated_by_the_preflight(jobs):
+    for ds in jobs.DATASETS:
+        for cell, budget in jobs.cells(ds):
+            steps = jobs.post(ds, cell, budget, 8)
+            assert steps[0][0] == "preflight" and len({s[0] for s in steps}) == len(steps)
+            assert not any(common.is_timed_step(s[0]) for s in steps)
+            assert len(steps) == 1 + 2 * len(jobs.variants(cell, budget))
+            for name, cmd, marker, _ in steps[1:]:
+                assert "run_one.py" in cmd and "--preflight" in cmd and marker.endswith("bytes_check.json")
+            assert len(jobs.expected(ds, cell, budget)) == 4 * len(jobs.variants(cell, budget))
+
+
+def test_no_build_step(jobs):
+    names = {s[0] for ds in jobs.DATASETS for c, b in jobs.cells(ds) for s in jobs.post(ds, c, b, 8)}
+    assert not any("build" in n for n in names)
+
+
+def test_dry_takes_one_of_each_kind(monkeypatch, jobs):
+    full = len(jobs.variants("medrag-ip-100k", 0.001))
+    monkeypatch.setattr(common, "DRY", True)
+    assert len(jobs.variants("medrag-ip-100k", 0.001)) < full
+
+
+def test_shim_dir_only_when_given(monkeypatch, tmp_path):
+    monkeypatch.setattr(common, "DRY", False)
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    path = bs.tuned_path("aker", "spacev-aker-0.99", 0.01, 0.9, 10)
+    (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / path).write_text(json.dumps({"aker": dict(series="init_at0.25_fs64_fc32", x=0.02), "prox": dict(series="prox_fs64_fc32", x=0.05),
+                                             "stamp": bs.baseline_stamp.digest(bs.aker_stamp("spacev-aker-0.99", 0.01, 10))}))
+    for mode in ("aker", "prox"):
+        seen = []
+        monkeypatch.setattr(bs.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or type("R", (), {"returncode": 0})())
+        for shim_dir in (None, "/x/aker_old_shims"):
+            assert bs.timed_aker(mode, "spacev-aker-0.99", 0.01, 0.9, 10, str(tmp_path / "o"), timed=False, shim_dir=shim_dir) == 0
+        plain, shimmed = seen
+        assert "AKER_SHIM_DIR" not in plain and "AKER_SHIM_DIR=/x/aker_old_shims" in shimmed
+        assert plain == shimmed.replace(" AKER_SHIM_DIR=/x/aker_old_shims", "")
+        assert "timing_compose" not in plain
+        assert "AKER_FILTER_EF_SEARCH=64" in plain and "AKER_FILTER_EFS" not in plain
+
+
+def build_tree(root, shim_age, lib_age, new_marker):
+    real = root / "simulations/approximate_hits/aker_real"
+    real.mkdir(parents=True)
+    tp = root / "tp"
+    for mode, (name, d) in load_preflight().SHIMS.items():
+        (tp / d / "build/lib").mkdir(parents=True)
+        (tp / d / "build/lib/libaker.so").write_bytes(b"x AKER_FILTER_EF_SEARCH AKER_FILTER_EF_CONSTRUCTION")
+        (real / name).write_bytes(b"shim")
+        os.utime(real / name, (shim_age, shim_age))
+        os.utime(tp / d / "build/lib/libaker.so", (lib_age, lib_age))
+    return tp
+
+
+@pytest.mark.parametrize("shim_age,lib_age,new_marker,rebuilt,ok", [
+    (50, 50, False, False, True), (200, 50, False, True, True), (50, 50, True, True, True), (50, 200, False, False, False)])
+def test_preflight_rebuilds_into_a_new_directory_only_when_needed(monkeypatch, tmp_path, shim_age, lib_age, new_marker, rebuilt, ok):
+    pre = load_preflight()
+    tp = build_tree(tmp_path, shim_age, lib_age, new_marker)
+    monkeypatch.chdir(tmp_path)
+    built = []
+
+    def fake_compile(tp_, mode, out_dir):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        target = out_dir / pre.SHIMS[mode][0]
+        target.write_bytes(b"old shim")
+        built.append(target)
+        return target
+
+    monkeypatch.setattr(pre, "compile_old_shim", fake_compile)
+    res = pre.check_mode(tp, "prox", 100.0, new_marker, tp / "aker_old_shims")
+    assert res["ok"] is ok
+    if ok:
+        assert res["rebuilt"] is rebuilt and bool(built) is rebuilt
+        assert res["shim_dir"] == (str(tp / "aker_old_shims") if rebuilt else None)
+    assert not (tmp_path / "simulations/approximate_hits/aker_real" / pre.SHIMS["prox"][0]).read_bytes() == b"old shim"
+
+
+def test_preflight_rejects_vendored_filter_env_names(monkeypatch, tmp_path):
+    pre = load_preflight()
+    tp = build_tree(tmp_path, 50, 50, False)
+    shim = tmp_path / "simulations/approximate_hits/aker_real" / pre.SHIMS["prox"][0]
+    shim.write_bytes(b"AKER_FILTER_EFS")
+    os.utime(shim, (50, 50))
+    monkeypatch.chdir(tmp_path)
+    assert pre.check_mode(tp, "prox", 100.0, False, tp / "aker_old_shims")["ok"] is False

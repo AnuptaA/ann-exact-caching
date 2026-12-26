@@ -1,0 +1,95 @@
+"""Library check before the runs of pbc4-aker-bytecheck. The runs must load the Aker library build of the p03 rounds
+(marker b7b38698bdc1), not the vendored build of later commits (marker 85f7f6f4a74a).
+
+Prints size, mtime, sha256 and the AKER_* names found in each shim and library. A shim newer than the old marker, or the
+new marker present, means a later build replaced it: the shim of OLD_REV is then compiled into a new directory
+($TP/aker_old_shims), linked against the existing old library; nothing is rebuilt in place. A library newer than the old
+marker cannot be recovered and fails the check. Writes preflight.json (ok, per-mode shim_dir or null)."""
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+OLD_REV = "8239f8a"
+OLD_MARKER = "aker_filter_ef.b7b38698bdc1.built"
+NEW_MARKER = "aker_filter_ef.85f7f6f4a74a.built"
+REAL = Path("simulations/approximate_hits/aker_real")
+SHIMS = {"aker": ("libakershim_init.so", "aker_init"), "prox": ("libakershim_prox.so", "aker_prox")}
+SERIES_ENV = {b"AKER_FILTER_EF_SEARCH", b"AKER_FILTER_EF_CONSTRUCTION"}
+VENDORED_ENV = {b"AKER_FILTER_EFS", b"AKER_FILTER_EFC", b"AKER_FILTER_M"}
+
+
+def describe(path: Path) -> dict:
+    data = path.read_bytes()
+    names = sorted({m.decode() for m in re.findall(rb"AKER_[A-Z_]+", data)})
+    return dict(path=str(path), size=len(data), mtime=path.stat().st_mtime, sha256=hashlib.sha256(data).hexdigest(),
+                env_names=names)
+
+
+def compile_old_shim(tp: Path, mode: str, out_dir: Path) -> Path:
+    name, lib_dir = SHIMS[mode]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    src = out_dir / f"aker_shim_{OLD_REV}.cc"
+    if not src.exists():
+        src.write_text(subprocess.run(["git", "show", f"{OLD_REV}:{REAL}/aker_shim.cc"], check=True, capture_output=True,
+                                      text=True).stdout)
+    inc = tp / ("aker_init" if mode == "aker" else "aker") / "inc"
+    lib = tp / lib_dir / "build" / "lib"
+    target = out_dir / name
+    cmd = ["g++", "-O2", "-std=c++17", "-shared", "-fPIC", "-DBOOST_LOG_DYN_LINK", f"-I{inc}", f"-I{tp}/boost-install/include",
+           f"-I{tp}/faiss-install/include", str(src), f"-L{lib}", "-laker", f"-L{tp}/boost-install/lib", "-lboost_log",
+           "-lboost_thread", f"-Wl,-rpath,{lib}", f"-Wl,-rpath,{tp}/boost-install/lib", "-o", f"{target}.tmp"]
+    print(" ".join(cmd), flush=True)
+    subprocess.run(cmd, check=True)
+    os.replace(f"{target}.tmp", target)
+    return target
+
+
+def check_mode(tp: Path, mode: str, old_time: float, new_marker_present: bool, out_dir: Path) -> dict:
+    name, lib_dir = SHIMS[mode]
+    shim, lib = REAL / name, tp / lib_dir / "build" / "lib" / "libaker.so"
+    res = dict(mode=mode, shim=describe(shim), lib=describe(lib), shim_dir=None, ok=True)
+    if lib.stat().st_mtime > old_time:
+        res.update(ok=False, why="library is newer than the old build marker")
+        return res
+    if shim.stat().st_mtime > old_time or new_marker_present:
+        target = out_dir / name
+        if not target.exists():
+            compile_old_shim(tp, mode, out_dir)
+        res.update(shim_dir=str(out_dir), old_shim=describe(target), rebuilt=True)
+        shim_names = set(n.encode() for n in res["old_shim"]["env_names"])
+    else:
+        res["rebuilt"] = False
+        shim_names = set(n.encode() for n in res["shim"]["env_names"])
+    lib_names = set(n.encode() for n in res["lib"]["env_names"])
+    if not SERIES_ENV <= lib_names or (VENDORED_ENV & (shim_names | lib_names)):
+        res.update(ok=False, why="filter env names are not the series names")
+    return res
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", required=True)
+    out = Path(ap.parse_args().out)
+    tp = Path(os.environ.get("TP", Path.home() / "third_party"))
+    markers = {m.name: m.stat().st_mtime for m in REAL.glob("aker_filter_ef.*.built")}
+    print("markers", json.dumps(markers, indent=1), flush=True)
+    result = dict(markers=markers, modes={}, ok=OLD_MARKER in markers)
+    if result["ok"]:
+        for mode in SHIMS:
+            result["modes"][mode] = check_mode(tp, mode, markers[OLD_MARKER], NEW_MARKER in markers, tp / "aker_old_shims")
+            result["ok"] = result["ok"] and result["modes"][mode]["ok"]
+    else:
+        result["why"] = f"{OLD_MARKER} missing"
+    out.mkdir(parents=True, exist_ok=True)
+    print(json.dumps(result, indent=1), flush=True)
+    (out / ("preflight.json" if result["ok"] else "preflight.failed.json")).write_text(json.dumps(result, indent=1))
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

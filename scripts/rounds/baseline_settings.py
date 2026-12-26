@@ -463,7 +463,7 @@ def select_aker(cell, budget, T=T0, k=10):
     return out
 
 
-def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False, vector_only=False, timed=True):
+def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False, vector_only=False, timed=True, shim_dir=None):
     """One run of Aker or Proximity+ at the tuned setting: timed (the cache path timed, misses charged DiskANN's measured latency)
     or untimed (hit rate and recall only)."""
     data = json.loads((common.REPO / tuned_path("aker", cell, budget, T, k)).read_text())
@@ -489,16 +489,17 @@ def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False, 
     boost = f"{tp}/boost-install/lib:{tp}/faiss-install/lib64"
     sp = aker_series.parse(tuned["series"])
     filt = "".join(f" {k_}={v}" for k_, v in aker_series.env(tuned["series"]).items())
+    shim = f" AKER_SHIM_DIR={shim_dir}" if shim_dir else ""
     frac = pool_frac(cell, budget, k, old=old_budget, vec=vector_only) if old_budget or vector_only else data.get("pool_frac")
     if frac is not None:
         sets += [f"aker_real_pool_frac={frac}"]
     if mode == "prox":
         sets += [f"aker_real_prox={tuned['x']}"]
-        env = f"OMP_NUM_THREADS=1 LD_LIBRARY_PATH={tp}/aker_prox/build/lib:{boost}{filt}"
+        env = f"OMP_NUM_THREADS=1 LD_LIBRARY_PATH={tp}/aker_prox/build/lib:{boost}{shim}{filt}"
     else:
         sets += ["aker_real_prox=none", f"aker_real_at={sp['at']:g}", f"aker_real_al={sp['al']:g}"]
         env = (f"OMP_NUM_THREADS=1 LD_LIBRARY_PATH={tp}/aker_init/build/lib:{boost} AKER_SHIM=libakershim_init.so "
-               f"AKER_INIT_FRAC={tuned['x']}{filt}")
+               f"AKER_INIT_FRAC={tuned['x']}{shim}{filt}")
     cmd = common.pin_command(common.run_command(sets).replace("PYTHONPATH=. ", f"PYTHONPATH=. {env} ", 1), "aker" if mode == "aker" else "proximity")
     Path(out).mkdir(parents=True, exist_ok=True)
     print(cmd, flush=True)
