@@ -71,3 +71,12 @@ def test_changed_timed_decision(tmp_path):
 def test_instance_scripts_set_the_tag():
     for f in ROUND.glob("*.sh"):
         assert "RECAL_AKER_TAG=_pbcc2" in f.read_text(), f
+
+
+def test_pbcd2_wrapper_uses_its_own_round_name(monkeypatch):
+    monkeypatch.setattr(common, "DRY", False)
+    old = lib.load_jobs("pbcc2-qvcache-retune")
+    new = lib.load_jobs("pbcd2-qvcache-retune")
+    assert new.cells("spacev") == old.cells("spacev")
+    assert new.base.RUN == "pbcd2-qvcache-retune"
+    assert new.base.HERE == old.HERE
