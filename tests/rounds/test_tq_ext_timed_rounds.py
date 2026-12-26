@@ -92,3 +92,26 @@ def test_laion_r100_round_is_the_pbc5_job_under_a_later_name(monkeypatch):
     old = lib.load_jobs("pbc5-v13-laion3pct-r100c50")
     new = lib.load_jobs("t07-v13-laion3pct-r100c50")
     assert new.RUN == "t07-v13-laion3pct-r100c50" and new.R == old.R and new.CAP == old.CAP and new.SOURCE == old.SOURCE
+
+
+def test_spacev_replay_best_is_anchored_per_cell(monkeypatch, tmp_path):
+    monkeypatch.setattr(common, "DRY", False)
+    monkeypatch.setenv("RECAL_REAL_RUNS", str(tmp_path))
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    jobs = lib.load_jobs("t08-spacev-qv-replay-best")
+    assert [c for c, _ in jobs.cells("spacev")] == list(jobs.BUDGETS) and jobs.cells("laion") == []
+    cell, budget = jobs.cells("spacev")[0]
+    try:
+        jobs.arms("spacev", cell)
+        raise AssertionError("a missing recording must stop the round")
+    except SystemExit:
+        pass
+    cell_dir = tmp_path / jobs.bs.qv_cell_dir(cell, budget)
+    (cell_dir / "runs").mkdir(parents=True)
+    (cell_dir / "final.json").write_text('{"setting": "S1"}')
+    (cell_dir / "runs" / "timed_S1.json").write_text("{}")
+    arms = jobs.arms("spacev", cell)
+    assert [a.split("=")[0] for a in arms] == ["ours@0.1", "qvcache@0.1"]
+    assert arms[1].endswith("timed_S1.json")
+    name, cmd, marker, keep = jobs.post("spacev", cell, budget, 1)[0]
+    assert "none" not in cmd and cmd.count("--arm") == 2
