@@ -53,7 +53,6 @@ def main():
     ap.add_argument("--n", type=int, required=True)
     ap.add_argument("--index-dir", required=True)
     ap.add_argument("--threads", type=int, default=32)
-    ap.add_argument("--build-gb", type=int, default=90, help="build memory limit of the disk index (GB)")
     ap.add_argument("--beam", type=int, default=32)
     ap.add_argument("--target", type=float, default=0.95)
     ap.add_argument("--nodes", type=int, default=None, help="base node cache for the latency (default: SPACEV's, node_cache.json)")
@@ -68,7 +67,7 @@ def main():
         db = base(a.n)
         t0 = time.time()
         diskannpy.build_disk_index(data=db, distance_metric="l2", index_directory=str(d), complexity=100, graph_degree=64,
-                                   search_memory_maximum=32 * a.n / 1e9, build_memory_maximum=a.build_gb, num_threads=a.threads,
+                                   search_memory_maximum=32 * a.n / 1e9, build_memory_maximum=128, num_threads=a.threads,
                                    pq_disk_bytes=0, index_prefix="ann")
         (out / "diskann_build.json").write_text(json.dumps({"n_db": a.n, "build_s": time.time() - t0, "built_in": str(d),
                                                             "R": 64, "L": 100, "pq_gb": 32 * a.n / 1e9}, indent=1))
