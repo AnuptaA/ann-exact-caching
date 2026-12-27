@@ -466,13 +466,14 @@ def select_aker(cell, budget, T=T0, k=10):
 
 
 def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False, vector_only=False, timed=True, shim_dir=None,
-               filter_env=None, max_queries=None, pool_scale=1.0):
+               filter_env=None, max_queries=None, pool_scale=1.0, backend_labels=None, tuned_override=None):
     """One run of Aker or Proximity+ at the tuned setting: timed (the cache path timed, misses charged DiskANN's measured latency)
-    or untimed (hit rate and recall only). pool_scale shrinks the tuned pool (a rerun that must fit its byte budget)."""
+    or untimed (hit rate and recall only). pool_scale shrinks the tuned pool (a rerun that must fit its byte budget).
+    backend_labels: answers file scored against instead of DiskANN's; tuned_override: {series, x} replacing the stored setting."""
     data = json.loads((common.REPO / tuned_path("aker", cell, budget, T, k)).read_text())
     if data.get("stamp") != baseline_stamp.digest(aker_stamp(cell, budget, k)):
         raise SystemExit(f"{tuned_path('aker', cell, budget, T, k)} is not stamped for this grid and budget: rerun its tuning")
-    tuned = data[mode]
+    tuned = tuned_override or data[mode]
     sets = ["preset=final"] + common.base_sets(cell, budget, out, max_queries, 1, seed=0, design_ef1=True)
     lat = f"{common.RES}/timing_v6/{cell}/backend_s50_lat.npy"
     shifted = f"{common.RES}/timing_v6/{cell}/backend_s50_{stream}_lat.npy"
@@ -486,6 +487,8 @@ def timed_aker(mode, cell, budget, T, k, out, stream="trace", old_budget=False, 
         sets += [f"backend_file={backend_file(cell, 100)}"]
         if timed:
             sets += [f"timing_compose={common.RES}/timing_v6/{cell}-k100/backend_s50_lat.npy"]
+    if backend_labels:
+        sets += [f"backend_file={backend_labels}", "backend_target=0.95"]
     for f in [x.split("=", 1)[1] for x in sets if x.startswith("timing_compose=")]:
         common.require_own_latency(f)
     tp = os.environ.get("TP", str(TP))
