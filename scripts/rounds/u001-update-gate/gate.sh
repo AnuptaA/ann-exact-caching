@@ -11,8 +11,8 @@ PY="${RECAL_ANN_PY:-.venv-ann/bin/python}"
 RES=simulations/approximate_hits/results
 PREP="$RES/online/$PREP_NAME"
 WORK=/data/work/updates/$FAMILY
-OUT=/data/runs/final/t13e-update-gate/$LABEL
-S3="s3://${RECAL_BUCKET}/runs/final/t13e-update-gate/$LABEL"
+OUT=/data/runs/final/u001-update-gate/$LABEL
+S3="s3://${RECAL_BUCKET}/runs/final/u001-update-gate/$LABEL"
 FB=simulations/approximate_hits/fresh_backend.py
 mkdir -p "$OUT" "$WORK"
 : > "$OUT/phases.tsv"
