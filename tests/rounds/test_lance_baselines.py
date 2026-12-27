@@ -38,8 +38,13 @@ def test_every_cell_has_a_qvcache_pick():
     assert len(cells) == 12
 
 
-def test_triviaqa_cells_split_by_instance(monkeypatch):
+def test_triviaqa_cells_run_on_one_instance_unless_split(monkeypatch):
     monkeypatch.delenv("RECAL_S3_LABEL", raising=False)
-    assert {c for c, _ in lance_round.cells("triviaqa")} == {"triviaqa-ip-0.6"}
+    monkeypatch.delenv("RECAL_LB_TRIVIAQA2", raising=False)
+    assert len(lance_round.cells("triviaqa")) == 4
     monkeypatch.setenv("RECAL_S3_LABEL", "triviaqa2")
+    assert lance_round.cells("triviaqa") == []
+    monkeypatch.setenv("RECAL_LB_TRIVIAQA2", "1")
     assert {c for c, _ in lance_round.cells("triviaqa")} == {"triviaqa-ip-0.99"}
+    monkeypatch.delenv("RECAL_S3_LABEL")
+    assert {c for c, _ in lance_round.cells("triviaqa")} == {"triviaqa-ip-0.6"}
