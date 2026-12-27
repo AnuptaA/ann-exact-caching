@@ -34,7 +34,7 @@ DRY_RES = "dry_tkext"
 QV = "qv"
 AKER = "aker"
 CELLS = {
-    "triviaqa": [dict(kind=QV, cell="triviaqa-ip-0.6", budget=0.01, k=10, T=0.8, pool_from="triviaqa2", ranked_only=True)],
+    "triviaqa": [dict(kind=QV, cell="triviaqa-ip-0.6", budget=0.01, k=10, T=0.85, ranked_only=True)],
     "triviaqa2": [dict(kind=QV, cell="triviaqa-ip-0.6", budget=0.01, k=10, T=0.85, ranked_only=True),
                   dict(kind=QV, cell="triviaqa-ip-0.6", budget=0.01, k=5, T=0.9, ranked_only=True)],
     "laion": [dict(kind=AKER, cell="rc-diffusiondb", budget=0.01, T=0.95, mode="aker"),
@@ -130,9 +130,10 @@ def finished_runs(runs: Path) -> dict:
     return found
 
 
-def start_snapshot(store: Path, runs: Path) -> set:
-    """Settings with a full run before the first continuation round; written once. A pass among the others ends the cell."""
-    path = store / "tk_ext_start.json"
+def start_snapshot(store: Path, runs: Path, target: float) -> set:
+    """Settings with a full run before the first continuation round of this target; written once. A pass among the others ends
+    the cell."""
+    path = store / f"tk_ext_start_T{target:g}.json"
     if not path.exists():
         path.write_text(json.dumps(sorted(finished_runs(runs))))
     return set(load(path))
@@ -163,7 +164,7 @@ def run_qv(a) -> dict:
     subprocess.run(f"{env} {common.PY} {SIM}/qv_det_final.py {cell} --list-out {order_file} {flags}", shell=True, cwd=common.REPO,
                    check=True)
     candidates = load(order_file)["cells"][cell]
-    start = start_snapshot(store, runs)
+    start = start_snapshot(store, runs, a.target)
     before = finished_runs(runs)
     sys.path.insert(0, str(common.REPO / SIM))
     os.environ["QV_RES"] = res
