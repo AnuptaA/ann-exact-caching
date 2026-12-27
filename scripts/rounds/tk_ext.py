@@ -35,8 +35,7 @@ QV = "qv"
 AKER = "aker"
 CELLS = {
     "triviaqa": [dict(kind=QV, cell="triviaqa-ip-0.6", budget=0.01, k=10, T=0.85, ranked_only=True)],
-    "triviaqa2": [dict(kind=QV, cell="triviaqa-ip-0.6", budget=0.01, k=10, T=0.85, ranked_only=True),
-                  dict(kind=QV, cell="triviaqa-ip-0.6", budget=0.01, k=5, T=0.9, ranked_only=True)],
+    "triviaqa2": [dict(kind=QV, cell="triviaqa-ip-0.6", budget=0.01, k=5, T=0.9, ranked_only=True)],
     "laion": [dict(kind=AKER, cell="rc-diffusiondb", budget=0.01, T=0.95, mode="aker"),
               dict(kind=AKER, cell="rc-diffusiondb", budget=0.01, T=0.95, mode="prox")],
     "medrag": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=10, T=0.95),
