@@ -161,3 +161,22 @@ def test_recheck_matches_the_series_and_sees_a_wrong_answer():
     res = recheck(stream, rank, ev, bad, block=20, every=10)
     assert res["blocks"][1]["min"] == 0.7 and res["blocks"][0]["min"] == 1.0
     assert res["points"][30] == 0.7
+
+
+def test_recheck_cli_exits_3_when_a_block_mean_is_below_the_floor(tmp_path, monkeypatch):
+    import sys
+    from simulations.approximate_hits import recall_recheck as rr
+    res = {"n": 2, "mean": 0.9, "points": {0: 1.0}, "blocks": [{"start": 0, "mean": 0.92, "min": 0.7}]}
+    monkeypatch.setattr(rr, "recheck", lambda *a, **k: res)
+    monkeypatch.setattr(rr, "load_rank", lambda p: None)
+    monkeypatch.setattr(rr, "Events", lambda *a: None)
+    lab = tmp_path / "lab"
+    lab.mkdir()
+    np.save(lab / "ids.npy", np.arange(2))
+    np.save(lab / "answer.npy", np.zeros((2, 2), np.int32))
+    np.save(lab / "deep.npy", np.zeros((2, 3), np.int32))
+    (lab / "labels.json").write_text('{"n": 2}')
+    monkeypatch.setattr(sys, "argv", ["x", "--prep", "p", "--labels", str(lab), "--schedule", "burst", "--out", str(tmp_path / "o")])
+    with pytest.raises(SystemExit) as e:
+        rr.main()
+    assert e.value.code == 3

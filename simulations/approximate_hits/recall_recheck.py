@@ -51,6 +51,7 @@ def main():
     ap.add_argument("--schedule", choices=["burst", "gradual"], required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--block", type=int, default=5000)
+    ap.add_argument("--floor", type=float, default=0.93, help="exit 3 if a block mean is below this")
     a = ap.parse_args()
     from simulations.approximate_hits.backend_states import RequestLabels
     lab = RequestLabels(a.labels)
@@ -63,6 +64,10 @@ def main():
     for b in res["blocks"]:
         print(f"  block {b['start']:>6}: mean {b['mean']:.4f} min {b['min']:.2f}")
     print("single-request points:", {k: round(v, 2) for k, v in res["points"].items()})
+    low = [b["start"] for b in res["blocks"] if b["mean"] < a.floor]
+    if low:
+        print(f"STOP: block means below {a.floor} at {low}")
+        raise SystemExit(3)
 
 
 if __name__ == "__main__":
