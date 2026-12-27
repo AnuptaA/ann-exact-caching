@@ -34,7 +34,8 @@ DRY_RES = "dry_tkext"
 QV = "qv"
 AKER = "aker"
 CELLS = {
-    "triviaqa": [dict(kind=QV, cell="triviaqa-ip-0.6", budget=0.01, k=10, T=0.85, ranked_only=True)],
+    "triviaqa": [dict(kind=QV, cell="triviaqa-ip-0.6", budget=0.01, k=5, T=0.9, ranked_only=True, pool_from="triviaqa2",
+                      stage_k=10)],
     "triviaqa2": [dict(kind=QV, cell="triviaqa-ip-0.6", budget=0.01, k=5, T=0.9, ranked_only=True)],
     "laion": [dict(kind=AKER, cell="rc-diffusiondb", budget=0.01, T=0.95, mode="aker"),
               dict(kind=AKER, cell="rc-diffusiondb", budget=0.01, T=0.95, mode="prox")],
@@ -59,6 +60,7 @@ def step_command(dataset: str, c: dict, out: Path, batches: int, dry: bool) -> s
     if c["kind"] == QV:
         base += f" --k {c['k']}" + (f" --pool-from {c['pool_from']}" if c.get("pool_from") else "")
         base += " --ranked-only" if c.get("ranked_only") else ""
+        base += f" --stage-k {c['stage_k']}" if c.get("stage_k") else ""
     else:
         base += f" --mode {c['mode']}"
     return base
@@ -138,6 +140,25 @@ def start_snapshot(store: Path, runs: Path, target: float) -> set:
     return set(load(path))
 
 
+def stage_store(store: Path, source: Path, label: str, rel: str, k: int) -> None:
+    """Creates the store of a k whose answers are the same file as another k's (k 1 and 5 reuse the k 10 labels): cell.json from the
+    other instance's S3 copy, top, stream and PCA sample from the source store. Nothing existing is touched."""
+    if (store / "cell.json").exists():
+        return
+    bucket = os.environ["RECAL_BUCKET"]
+    (store / "runs").mkdir(parents=True, exist_ok=True)
+    src = f"s3://{bucket}/runs/final/t02-copy-baseline-runs/{label}/baseline_runs_copy/files/{rel}/cell.json"
+    subprocess.run(["aws", "s3", "cp", src, str(store / "cell.json"), "--only-show-errors"], check=True)
+    staged, mine = load(store / "cell.json"), load(source / "cell.json")
+    differ = [key for key in set(staged) | set(mine) if key not in ("k", "top") and staged.get(key) != mine.get(key)]
+    if staged.get("k") != k or differ:
+        (store / "cell.json").rename(store / "cell.json.rejected")
+        raise SystemExit(f"staged cell.json differs from the source store in {sorted(differ)} (k {staged.get('k')})")
+    for name in ("top.npy", "stream.npy", "base_pca100k.bin"):
+        if (source / name).exists():
+            shutil.copy(source / name, store / name)
+
+
 def seed_dry_store(src: Path, dst: Path) -> None:
     shutil.rmtree(dst, ignore_errors=True)
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns("timed_*", "*.log", "*.perq*"))
@@ -148,6 +169,8 @@ def run_qv(a) -> dict:
     res = bs.qv_res(a.k)
     cell_rel = f"{a.cell}/b{a.budget:g}"
     store = common.REPO / common.RES / res / cell_rel
+    if a.stage_k:
+        stage_store(store, common.REPO / common.RES / bs.qv_res(a.stage_k) / cell_rel, a.pool_from, f"{res}/{cell_rel}", a.k)
     if a.dry:
         res = f"{res}_{DRY_RES}"
         seed_dry_store(store, common.REPO / common.RES / res / cell_rel)
@@ -293,6 +316,7 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--pool-from")
     ap.add_argument("--ranked-only", action="store_true")
+    ap.add_argument("--stage-k", type=int, help="create this cell's store from the one of this k when it has none")
     ap.add_argument("--dry", action="store_true")
     a = ap.parse_args()
     report = run_qv(a) if a.kind == QV else run_aker(a)

@@ -150,3 +150,36 @@ def test_tk_ext_aker_options_are_accepted_by_aker_tune():
     help_text = subprocess.run([sys.executable, str(ROOT / "simulations/approximate_hits/aker_real/aker_tune.py"), "--help"],
                                capture_output=True, text=True, check=True).stdout
     assert flags and all(flag in help_text for flag in flags)
+
+
+def stage_fixture(tmp_path, monkeypatch, staged):
+    sys.path.insert(0, str(ROOT / "scripts/rounds"))
+    import tk_ext
+
+    source = tmp_path / "k10"
+    source.mkdir()
+    (source / "cell.json").write_text(json.dumps(dict(k=10, top="/ann/k10/top.npy", n_db=5)))
+    (source / "top.npy").write_text("top")
+    (source / "stream.npy").write_text("stream")
+    monkeypatch.setenv("RECAL_BUCKET", "bucket")
+
+    def fake_run(cmd, check):
+        Path(cmd[4]).write_text(json.dumps(staged))
+
+    monkeypatch.setattr(tk_ext.subprocess, "run", fake_run)
+    return tk_ext, source, tmp_path / "k5"
+
+
+def test_stage_store_copies_the_source_files(tmp_path, monkeypatch):
+    tk_ext, source, store = stage_fixture(tmp_path, monkeypatch, dict(k=5, top="/ann/k5/top.npy", n_db=5))
+    tk_ext.stage_store(store, source, "label", "rel", 5)
+    assert (store / "top.npy").read_text() == "top" and (store / "stream.npy").read_text() == "stream"
+    assert json.loads((store / "cell.json").read_text())["k"] == 5
+    assert not (store / "base_pca100k.bin").exists()
+
+
+def test_stage_store_rejects_a_different_cell(tmp_path, monkeypatch):
+    tk_ext, source, store = stage_fixture(tmp_path, monkeypatch, dict(k=5, top="x", n_db=6))
+    with pytest.raises(SystemExit):
+        tk_ext.stage_store(store, source, "label", "rel", 5)
+    assert not (store / "cell.json").exists() and not (store / "top.npy").exists()
