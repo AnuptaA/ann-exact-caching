@@ -3,6 +3,7 @@
   python scripts/rounds/lance_baselines.py aker --cell C --budget B --out DIR
   python scripts/rounds/lance_baselines.py qv --cell C --budget B --out DIR
   python scripts/rounds/lance_baselines.py timed-new --cell C --budget B --out DIR
+  python scripts/rounds/lance_baselines.py preflight --cell C --budget B --out DIR
 
 aker and qv first run the stored setting (the DiskANN pick) with LanceDB's answers as labels. When its recall of hits is below
 the floor (T - 0.01) or its charge is above 1.01 x the budget, the ranked settings of the DiskANN tuning follow in batches, until
@@ -296,10 +297,59 @@ def qv_timed(a, qv_result: dict, out: Path) -> dict:
     return dict(setting=tag, cache_path_ms=float(np.mean(data["timing"]["dt_ms"])), timed_hit=float(np.mean(data["timing"]["hit"])))
 
 
+def succeeds(cmd: list) -> bool:
+    try:
+        return subprocess.run(cmd, capture_output=True).returncode == 0
+    except FileNotFoundError:
+        return False
+
+
+def preflight_problems(cell: str, budget: float) -> list:
+    """Missing inputs of a cell's three steps, as readable messages (empty: all present)."""
+    problems = []
+    if not os.environ.get("RECAL_BUCKET"):
+        problems.append("RECAL_BUCKET is not set")
+    lance = REPO / lance_file(cell)
+    prep = RES / "online" / cell
+    needed = [lance, prep / "streams.npz", prep / "q.npy", REPO / bs.backend_file(cell, 10),
+              REPO / common.RES / "timing_v6" / cell / "backend_s50_lat.npy"]
+    problems += [f"missing {p}" for p in needed if not Path(p).exists()]
+    if lance.exists():
+        with np.load(lance) as z:
+            if "answer_0.95" not in z.files:
+                problems.append(f"{lance} has no answer_0.95")
+            elif z["answer_0.95"].shape[0] != np.load(prep / "q.npy", mmap_mode="r").shape[0]:
+                problems.append(f"{lance}: rows differ from the queries of {prep}")
+    tag = AKER_TAG.get((cell, budget))
+    if tag:
+        os.environ["RECAL_AKER_TAG"] = tag
+    tuned = REPO / bs.tuned_path("aker", cell, budget)
+    folder = REPO / bs.aker_tune_dir(10) / cell / f"trace_b{budget:g}_pre"
+    problems += [f"missing {p}" for p in (tuned, folder) if not p.exists()]
+    if not bs.QV_DIR.exists():
+        problems.append(f"missing QVCache build {bs.QV_DIR}")
+    if not succeeds(["docker", "image", "inspect", "qvcache-vldb26"]):
+        problems.append("docker image qvcache-vldb26 is missing")
+    if os.environ.get("RECAL_BUCKET"):
+        label, store, tag_qv = QV_PICK[(cell, budget)]
+        key = f"{s3_copy_root(label)}/{store}/{cell}/b{budget:g}/runs/full_{tag_qv}.json"
+        if not succeeds(["aws", "s3", "ls", key]):
+            problems.append(f"the stored QVCache run {store}/{cell}/b{budget:g}/runs/full_{tag_qv}.json is not in the tuning copy")
+    return problems
+
+
+def run_preflight(a) -> None:
+    problems = preflight_problems(a.cell, a.budget)
+    write_json(Path(a.out) / "result.json", dict(cell=a.cell, budget=a.budget, ok=not problems, problems=problems))
+    if problems:
+        raise SystemExit("preflight failed:\n" + "\n".join(problems))
+    print("preflight ok", flush=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("aker", "qv", "timed-new"):
+    for name in ("aker", "qv", "timed-new", "preflight"):
         p = sub.add_parser(name)
         p.add_argument("--cell", required=True)
         p.add_argument("--budget", type=float, required=True)
@@ -308,7 +358,7 @@ def main() -> None:
             p.add_argument("--aker-dir", required=True)
             p.add_argument("--qv-dir", required=True)
     a = ap.parse_args()
-    {"aker": run_aker, "qv": run_qv, "timed-new": run_timed_new}[a.cmd](a)
+    {"aker": run_aker, "qv": run_qv, "timed-new": run_timed_new, "preflight": run_preflight}[a.cmd](a)
 
 
 if __name__ == "__main__":

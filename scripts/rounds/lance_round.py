@@ -34,11 +34,15 @@ def step_dir(run, dataset, cell, budget, kind):
     return common.RUNS / run / dataset / f"{cell}_b{budget:g}_{kind}"
 
 
-def post(run, dataset, cell, budget, threads):
+def post(run, dataset, cell, budget, threads, preflight=False):
     aker, qv, timed = (step_dir(run, dataset, cell, budget, k) for k in ("lance_aker", "lance_qv", "lance_timed_new"))
     args = f"--cell {cell} --budget {budget:g}"
     py = common.PY
-    return [
+    steps = []
+    if preflight:
+        check = step_dir(run, dataset, cell, budget, "lance_preflight")
+        steps.append((check.name, f"{py} {HERE} preflight {args} --out {check}", str(check / "result.json"), []))
+    return steps + [
         (aker.name, f"{py} {HERE} aker {args} --out {aker}", str(aker / "result.json"), []),
         (qv.name, f"{py} {HERE} qv {args} --out {qv}", str(qv / "result.json"), []),
         (timed.name, f"{py} {HERE} timed-new {args} --aker-dir {aker} --qv-dir {qv} --out {timed}", str(timed / "result.json"), []),
