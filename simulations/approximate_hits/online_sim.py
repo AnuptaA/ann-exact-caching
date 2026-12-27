@@ -622,6 +622,53 @@ def parse_refit(spec):
     raise SystemExit(f"--refit: none | after-stop | every:N, not {spec!r}")
 
 
+class UpdateTimers:
+    """CPU seconds per update step, exclusive of nested timed steps. Logging only."""
+
+    def __init__(self):
+        self.t = {}
+        self.n_ins = 0
+        self.n_del = 0
+        self._kids = []
+        self.in_insert = False
+
+    def step(self, name):
+        return _TimedStep(self, name)
+
+    def wrap(self, obj, method, name):
+        fn = getattr(obj, method)
+
+        def timed(*args, **kwargs):
+            with self.step(name() if callable(name) else name):
+                return fn(*args, **kwargs)
+
+        setattr(obj, method, timed)
+
+    def take(self):
+        out = {k: round(v, 6) for k, v in self.t.items()}
+        out.update(n_ins=self.n_ins, n_del=self.n_del)
+        self.t, self.n_ins, self.n_del = {}, 0, 0
+        return out
+
+
+class _TimedStep:
+    def __init__(self, timers, name):
+        self.timers, self.name = timers, name
+
+    def __enter__(self):
+        import time as _t
+        self.c0 = _t.process_time()
+        self.timers._kids.append(0.0)
+
+    def __exit__(self, *exc):
+        import time as _t
+        total = _t.process_time() - self.c0
+        kids = self.timers._kids.pop()
+        self.timers.t[self.name] = self.timers.t.get(self.name, 0.0) + total - kids
+        if self.timers._kids:
+            self.timers._kids[-1] += total
+
+
 class Sim:
     def __init__(self, D, stream, args):
         self.D, self.stream, self.a = D, stream, args
@@ -2367,15 +2414,19 @@ class Sim:
         j = int(np.searchsorted(ev["t"], s, side="right"))
         if j <= self.ev_i:
             return 0
+        tm = self._install_update_timers()
         sl = slice(self.ev_i, j)
         ins = ev["insert"][sl]
         ids = ev["id"][sl]
         pres = self.D["present"]
-        pres[ids[ins]] = True
-        pres[ids[~ins]] = False
-        self._last_ins = np.asarray(ids[ins], dtype=np.int64)      # 11-27: for the update-cost probe (_update_probe)
+        with tm.step("sim_presence"):
+            pres[ids[ins]] = True
+            pres[ids[~ins]] = False
+            self._last_ins = np.asarray(ids[ins], dtype=np.int64)      # 11-27: for the update-cost probe (_update_probe)
         self.ev_i = j
         n_ins = int(ins.sum())
+        tm.n_ins += n_ins
+        tm.n_del += int(len(ins) - n_ins)
         lists_mode = getattr(self.a, "delete_rule", "oracle") != "oracle" or getattr(self.a, "insert_check", "linear") != "linear"
         if not lists_mode or getattr(self.a, "insert_check", "linear") == "linear":
             self.cost["center_checks"] += n_ins * len(self.cache.entries)
@@ -2384,7 +2435,8 @@ class Sim:
         if self.D.get("labels") is not None and n_ins:
             self._insert_into_rows(self._last_ins)
         if not (getattr(self.a, "no_maintain", False) and getattr(self.a, "cache_impl", "python") == "core"):
-            self.cache.data_changed(ids)
+            with tm.step("data_changed_own"):
+                self.cache.data_changed(ids)
             if lists_mode:
                 st = self.cache.update_stats
                 if getattr(self.a, "insert_check", "linear") != "linear":
@@ -2398,9 +2450,40 @@ class Sim:
         if __import__("os").environ.get("CORE_CHECK") and hasattr(self.cache, "check"):
             logger.info(f"CORE_CHECK after updates: {self.cache.check()} cached vectors, {len(self.cache.entries)} entries, p {self.cache.p:.3f}")
         if self.a.method == "ogreedy" and n_ins:
-            self._trim_after_updates()
+            with tm.step("trim_after_updates"):
+                self._trim_after_updates()
         self.cal_stale = True
         return j - sl.start
+
+    def _install_update_timers(self):
+        """Time the cache update methods from here; the cache files stay as they are."""
+        tm = self.__dict__.setdefault("_update_timers", UpdateTimers())
+        cache = self.cache
+        if getattr(cache, "_update_timers_on", False):
+            return tm
+        for name in ("_apply_inserts", "_core_update", "_set_list_geo", "_refill"):
+            if not hasattr(cache, name):
+                continue
+            if name == "_apply_inserts":
+                inner = getattr(cache, name)
+
+                def run_inserts(*args, _inner=inner, **kwargs):
+                    tm.in_insert = True
+                    try:
+                        return _inner(*args, **kwargs)
+                    finally:
+                        tm.in_insert = False
+
+                setattr(cache, name, run_inserts)
+                tm.wrap(cache, name, "insert_handling")
+            elif name == "_refill":
+                tm.wrap(cache, name,
+                        lambda: "refill_insert" if tm.in_insert else "refill_delete")
+            else:
+                label = "core_update" if name == "_core_update" else "list_geo"
+                tm.wrap(cache, name, label)
+        cache._update_timers_on = True
+        return tm
 
     def _insert_into_rows(self, ins):
         """Backend labels only. An entry's stored list is the backend's answer at the time of its request, so it cannot hold a
@@ -2409,10 +2492,13 @@ class Sim:
         data_changed then moves the ball's farthest vector out to the shell and draws the new shell vectors' samples as
         for any other shell vector. Rows are patched in place; the CPU time is counted in the update cost (check_cpu_s)."""
         import time as _t
+        tm = Sim._install_update_timers(self)
         c0 = _t.process_time()
         rc = 0.0
         cache, D = self.cache, self.D
         if len(ins) and cache.entries and hasattr(cache, "geo"):
+            setup = tm.step("sim_row_setup")
+            setup.__enter__()
             cs = np.fromiter(cache.entries.keys(), dtype=np.int64, count=len(cache.entries))
             C = np.ascontiguousarray(np.asarray(D["q"][cs], np.float32))
             c_sq = (C * C).sum(axis=1)
@@ -2430,14 +2516,21 @@ class Sim:
                     dr = rows[c] = np.where(ok, d, np.inf).astype(np.float32)
                     rc += _t.process_time() - r0
                 edge[i] = dr[min(cache.geo[c][1], len(row)) - 1]
+            setup.__exit__(None, None, None)
             hits = {}
             chunk = max(256, min(8192, int(3e7 // len(cs))))
             for lo in range(0, len(ins), chunk):
-                X = np.ascontiguousarray(np.asarray(D["db"][ins[lo:lo + chunk]], np.float32))
-                d = sq_dist(X, C, c_sq)
-                ii, jj = np.nonzero(d <= edge[None, :])
-                for i, j in zip(ii.tolist(), jj.tolist()):
-                    hits.setdefault(int(cs[j]), []).append((float(d[i, j]), int(ins[lo + i])))
+                with tm.step("sim_fetch_inserts"):
+                    X = np.asarray(D["db"][ins[lo:lo + chunk]], np.float32)
+                    X = np.ascontiguousarray(X)
+                with tm.step("check_distances"):
+                    d = sq_dist(X, C, c_sq)
+                    ii, jj = np.nonzero(d <= edge[None, :])
+                    for i, j in zip(ii.tolist(), jj.tolist()):
+                        found = (float(d[i, j]), int(ins[lo + i]))
+                        hits.setdefault(int(cs[j]), []).append(found)
+            patch = tm.step("list_patch")
+            patch.__enter__()
             for c, found in hits.items():
                 row, dr = D["rank"][c], rows[c]
                 new = [(dx, x) for dx, x in sorted(found) if x not in row]
@@ -2456,6 +2549,7 @@ class Sim:
                 keep[drop] = False
                 D["rank"][c] = row2[keep]
                 rows[c] = dr2[keep]
+            patch.__exit__(None, None, None)
             self._check_pairs = getattr(self, "_check_pairs", 0) + sum(len(v) for v in hits.values())
             self._rowcache_cpu = getattr(self, "_rowcache_cpu", 0.0) + rc
         else:
@@ -2485,6 +2579,9 @@ class Sim:
         out = {"check_cpu_s": getattr(self, "_check_cpu", 0.0), "check_pairs": getattr(self, "_check_pairs", 0),
                "rowcache_cpu_s": getattr(self, "_rowcache_cpu", 0.0)}
         self._check_cpu, self._check_pairs, self._rowcache_cpu = 0.0, 0, 0.0
+        tm = self.__dict__.get("_update_timers")
+        if tm is not None:
+            out["parts"] = tm.take()
         return out
 
     def _deliver_updates(self, pos):

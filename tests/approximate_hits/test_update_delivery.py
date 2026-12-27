@@ -253,3 +253,28 @@ def test_waiting_edge_is_the_last_present_vector_of_a_short_list():
     stub._waiting = {3: []}
     osim.Sim._count_waiting(stub, np.array([310]))
     assert stub._waiting == {3: []}
+
+
+def test_update_parts_are_recorded_and_leave_the_run_unchanged(tmp_path, monkeypatch):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    sim, *_ = run(tmp_path / "a", "request")
+    recs = sim.cost["updates"]
+    assert len(recs) == 2
+    assert sum(r["parts"]["n_ins"] for r in recs) == 1
+    assert sum(r["parts"]["n_del"] for r in recs) == 1
+    for r in recs:
+        parts = {k: v for k, v in r["parts"].items() if not k.startswith("n_")}
+        assert "sim_presence" in parts and min(parts.values()) >= 0
+        assert sum(parts.values()) <= r["cpu_s"] * 1.05 + 1e-3
+    assert "check_distances" in recs[0]["parts"] or "check_distances" in recs[1]["parts"]
+    served = [b["served"] for b in sim.log]
+
+    def bare(self):
+        return self.__dict__.setdefault("_update_timers", osim.UpdateTimers())
+
+    monkeypatch.setattr(osim.Sim, "_install_update_timers", bare)
+    sim2, *_ = run(tmp_path / "b", "request")
+    assert [b["served"] for b in sim2.log] == served
+    assert [b["served_retention_sum"] for b in sim2.log] == [
+        b["served_retention_sum"] for b in sim.log]
