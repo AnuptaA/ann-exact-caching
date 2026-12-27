@@ -96,3 +96,17 @@ def test_prep_round_covers_the_sizes():
     mod = load("scale-cache-prep")
     steps = mod.post("spacev", "spacev-aker-0.6-n1000000", 0.01, 4)
     assert "scale_prep.py spacev-aker-0.6 1000000" in steps[0][1]
+
+
+def test_stash_moves_old_tuning_state_and_aker_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    import stash_scale_files as st
+
+    cell, budget = next(iter(st.sc.cells("spacev")))
+    made = list(st.candidates(cell, budget))
+    for path in made:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("old")
+    st.main(tmp_path / "stash")
+    assert not any(p.exists() for p in made)
+    assert all((tmp_path / "stash" / p.relative_to(tmp_path)).read_text() == "old" for p in made)
