@@ -289,3 +289,21 @@ def test_update_parts_in_lists_mode(tmp_path):
             parts[k] = parts.get(k, 0) + v
     assert parts["n_ins"] == 1 and parts["n_del"] == 1
     assert "insert_handling" in parts and "data_changed_own" in parts
+
+
+def test_insert_pairs_hooks_count_both_checks(tmp_path, monkeypatch):
+    from simulations.approximate_hits import core_cache as cc
+    from simulations.approximate_hits import insert_pairs as ip
+    for obj, name in ((osim.Sim, "_insert_into_rows"), (osim.Sim, "apply_events"), (cc.CoreCache, "_apply_inserts"),
+                      (cc.CoreCache, "_init_list"), (cc.CoreCache, "remove")):
+        monkeypatch.setattr(obj, name, getattr(obj, name))
+    ip.reset()
+    ip.install(min_burst=1)
+    extra = ["--delete-rule", "refill", "--insert-check", "center-hnsw", "--core-ball-mode", "fit-m"]
+    sim, *_ = run(tmp_path, "request", extra)
+    st = ip.S["stats"]
+    assert st["inserts"] == 1 and st["entries"] > 0
+    assert st["brute_pairs"] == st["both"] + st["brute_only"]
+    assert st["brute_ball"] + st["brute_shell"] == st["brute_pairs"]
+    assert sum(st["brute_only_cause"].values()) == st["brute_only"]
+    ip.reset()
