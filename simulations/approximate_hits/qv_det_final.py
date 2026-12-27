@@ -119,21 +119,34 @@ def confirm(plan, workers):
         list(ex.map(lambda j: _run(*j), redo))
 
 
+def finished(f):
+    """A full-stream file with a result (a copy may hold a file that only has its args)."""
+    return f.exists() and "retention" in load(f)
+
+
 def meets_floor(w, b, tag):
     f = runs_dir(w, b) / f"full_{tag}.json"
-    return f.exists() and load(f)["retention"] >= TARGET
+    return finished(f) and load(f)["retention"] >= TARGET
 
 
-def confirm_until_floor(plan, batch, workers, stop_at=None, batch_minutes=0.0):
+def confirm_until_floor(plan, batch, workers, stop_at=None, batch_minutes=0.0, new_only=False):
     """Full-stream runs of each cell's ordered candidates, `batch` at a time, until a batch holds a setting that meets the floor
     (or the candidates run out). A cell that already has a passing full run among its candidates is not run again. With stop_at
     (epoch seconds) no batch starts that would not end by then (batch_minutes). plan is cut to the candidates that were run
-    or already had a run; returns whether the deadline stopped it."""
+    or already had a run; returns whether the deadline stopped it.
+    new_only: candidates that already have a full run count as tried and are skipped, and a stored passing run does not end the
+    cell: the next batches of untried candidates run until one batch holds a pass (the selection then pools every full run)."""
     rest = {k: list(cs) for k, cs in plan.items()}
     plan.clear()
-    done = {k for k, cs in rest.items() if any(meets_floor(*k, tag) for tag, _ in cs)}
+    if new_only:
+        rest = {k: [c for c in cs if not finished(runs_dir(*k) / f"full_{c[0]}.json")] for k, cs in rest.items()}
+        done = {k for k, cs in rest.items() if not cs}
+    else:
+        done = {k for k, cs in rest.items() if any(meets_floor(*k, tag) for tag, _ in cs)}
     for k in done:
-        plan[k] = [c for c in rest[k] if (runs_dir(*k) / f"full_{c[0]}.json").exists()]
+        plan[k] = [c for c in rest[k] if finished(runs_dir(*k) / f"full_{c[0]}.json")]
+    if new_only:
+        plan.update({k: [] for k in done})
     active = set(rest) - done
     stopped = False
     while active:
@@ -154,7 +167,7 @@ def confirm_until_floor(plan, batch, workers, stop_at=None, batch_minutes=0.0):
 def write_tried(plan, out_suffix, stopped):
     """Per cell: candidates that have a full-stream run, and whether any meets the floor."""
     for (w, b), cs in plan.items():
-        tried = [tag for tag, _ in cs if (runs_dir(w, b) / f"full_{tag}.json").exists()]
+        tried = [tag for tag, _ in cs if finished(runs_dir(w, b) / f"full_{tag}.json")]
         (RES / w / f"b{b}" / f"ext_tried{out_suffix}.json").write_text(json.dumps(
             dict(settings_tried=len(tried), passed=any(meets_floor(w, b, t) for t in tried), stopped_at_deadline=stopped,
                  settings=tried), indent=1))
@@ -167,7 +180,7 @@ def select(plan, out_name):
         best = None
         for tag, args in cs:
             f = runs_dir(w, b) / f"full_{tag}.json"
-            if not f.exists():
+            if not finished(f):
                 continue
             r = load(f)
             meets = r["retention"] >= TARGET
@@ -194,7 +207,7 @@ def with_all_full_runs(w, b, settings):
     """settings plus every other full-stream run of the cell (they are shared across targets), for the selection only."""
     known = {tag for tag, _ in settings}
     extra = [(f.stem[len("full_"):], None) for f in sorted(runs_dir(w, b).glob("full_*.json"))
-             if f.stem[len("full_"):] not in known]
+             if f.stem[len("full_"):] not in known and finished(f)]
     return settings + extra
 
 
@@ -244,6 +257,8 @@ def main():
     ap.add_argument("--until-floor", action="store_true", help="confirm candidates in batches of --top, in order of prefix hit rate "
                     "(prefix retention at the floor first, then the rest by prefix retention), until one meets the floor on the "
                     "full stream; at most --max-confirm candidates")
+    ap.add_argument("--new-runs-only", action="store_true", help="with --until-floor: skip candidates that already have a full run "
+                    "and ignore stored passing runs; stop at the first batch of new runs that holds a pass")
     ap.add_argument("--max-confirm", type=int, default=12)
     ap.add_argument("--stop-at", help="UTC time (ISO, e.g. 2026-12-27T13:00:00Z) after which --until-floor starts no new batch")
     ap.add_argument("--batch-minutes", type=float, default=0.0, help="with --stop-at: a batch starts only if it can end by then")
@@ -274,7 +289,7 @@ def main():
                 sys.exit(f"{c}: every candidate setting is infeasible at this budget")
         if a.until_floor:
             stop_at = datetime.fromisoformat(a.stop_at.replace("Z", "+00:00")).timestamp() if a.stop_at else None
-            stopped = confirm_until_floor(plan, a.top, a.workers, stop_at, a.batch_minutes)
+            stopped = confirm_until_floor(plan, a.top, a.workers, stop_at, a.batch_minutes, a.new_runs_only)
             write_tried(plan, a.out_suffix, stopped)
         else:
             confirm(plan, a.workers)

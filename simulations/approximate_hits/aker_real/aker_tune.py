@@ -225,23 +225,24 @@ def run_jobs(jobs, workers, first_core):
         list(ex.map(do, jobs))
 
 
-def ranked_aker(prep, b):
-    """Aker settings of the prefix stage that meet the target, best prefix hit rate first (the order best_per_mode takes its top 3)."""
+def ranked_aker(prep, b, mode="aker"):
+    """Settings of one mode (aker or prox) of the prefix stage that meet the target, best prefix hit rate first (the order
+    best_per_mode takes its top 3)."""
     global DIRSUF
     DIRSUF = "_pre"
-    runs = [r for r in stage_runs(prep, b) if aker_series.parse(r[0])["mode"] == "aker" and r[3] >= TARGET]
+    runs = [r for r in stage_runs(prep, b) if aker_series.parse(r[0])["mode"] == mode and r[3] >= TARGET]
     DIRSUF = ""
     return [(r[0], r[1]) for r in sorted(runs, key=lambda r: -r[2])]
 
 
-def confirm_until_floor(cells, workers, first_core, max_new=None):
+def confirm_until_floor(cells, workers, first_core, max_new=None, mode="aker"):
     """Full-stream runs of the ranked Aker settings in rank order, a batch of `workers` at a time, until a batch holds a run with
     retention >= TARGET or the list ends. Runs that already exist count as tried. max_new caps the new runs (dry runs)."""
     global DIRSUF
     DIRSUF = ""
     for cell in cells:
         prep, b = cell.split(":")
-        ranked = ranked_aker(prep, b)
+        ranked = ranked_aker(prep, b, mode)
         tried, new = [], 0
         for i in range(0, len(ranked), workers):
             batch = ranked[i:i + workers]
@@ -259,7 +260,7 @@ def confirm_until_floor(cells, workers, first_core, max_new=None):
                 break
         out = dict(target=TARGET, ranked=len(ranked), tried=len(tried), new_runs=new, passed=any(t["meets"] for t in tried),
                    remaining=len(ranked) - len(tried), runs=tried)
-        (cell_dir(prep, b) / "CONFIRM.json").write_text(json.dumps(out, indent=1))
+        (cell_dir(prep, b) / ("CONFIRM.json" if mode == "aker" else f"CONFIRM_{mode}.json")).write_text(json.dumps(out, indent=1))
         print(json.dumps({k: v for k, v in out.items() if k != "runs"}), flush=True)
 
 
@@ -295,6 +296,7 @@ def main():
     ap.add_argument("--alpha-t", type=float, nargs="+", default=None, help="Aker alpha_T values (default ALPHA_T)")
     ap.add_argument("--confirm-until-floor", action="store_true", help="only the full-stream confirmation of Aker's ranked prefix "
                     "settings, in rank order, until one meets --target or the list ends (CONFIRM.json in the cell folder)")
+    ap.add_argument("--confirm-mode", choices=["aker", "prox"], default="aker", help="with --confirm-until-floor: which mode's ranked list")
     ap.add_argument("--max-new", type=int, default=None, help="with --confirm-until-floor: at most this many new runs (dry runs)")
     ap.add_argument("--backend-file", default=None, help="labels = this backend's answers (needs --backend-target)")
     ap.add_argument("--backend-target", default="0.95")
@@ -312,7 +314,7 @@ def main():
     if a.summary:
         return summary(a.cells)
     if a.confirm_until_floor:
-        confirm_until_floor(a.cells, a.workers, a.first_core, a.max_new)
+        confirm_until_floor(a.cells, a.workers, a.first_core, a.max_new, a.confirm_mode)
         return summary(a.cells)
     tune(a.cells, a.workers, a.first_core)
     summary(a.cells)
