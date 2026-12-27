@@ -284,7 +284,7 @@ class DiskDynamic:
         tags = (np.asarray(ids) + 1).astype(np.uint32)
         timed = min(len(ids), 200)
         if len(ids) - timed >= 64:
-            self.ix.insert_batch(x[:-timed], tags[:-timed], num_threads=self.threads)
+            self.ix.batch_insert(x[:-timed], tags[:-timed], num_threads=self.threads)
             x, tags = x[-timed:], tags[-timed:]
         for v, t in zip(x, tags):
             t0 = time.perf_counter()
