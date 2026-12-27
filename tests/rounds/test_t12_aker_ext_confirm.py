@@ -88,3 +88,14 @@ def test_round_has_one_step_and_a_confirm_command_for_aker_only():
     assert cmd.endswith("--max-new 2") and "--max-new" not in rc.confirm_command("c", 0.003, "0.1", "")
     assert ":0.003 " in cmd
     assert "--target 0.87 " in rc.confirm_command("c", 0.003, "0.1", "", "0.87")
+
+
+def test_t12d_wrapper_runs_the_t12b_script_under_its_own_run_name():
+    pytest.importorskip("simulations.approximate_hits.online_sim")
+    import phase234lib as lib
+
+    mod = lib.load_jobs("t12d-spacev-aker003-ext-confirm")
+    steps = mod.post("spacev", "spacev-aker-0.6", 0.003, 1)
+    name, cmd, marker, _ = steps[0]
+    assert "t12d-spacev-aker003-ext-confirm" in marker and "t12b-spacev-aker003-ext-confirm/run_cell.py" in cmd
+    assert "--target" not in cmd
