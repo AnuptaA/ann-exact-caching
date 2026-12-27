@@ -15,13 +15,13 @@ HERE = "scripts/rounds/lance_baselines.py"
 
 
 def cells(dataset):
-    """triviaqa2 runs the triviaqa script; it gets no cells unless RECAL_LB_TRIVIAQA2=1, which then moves the 0.99 cells there."""
+    """RECAL_LB_ZIPF (0.6 or 0.99) keeps one TriviaQA workload; the triviaqa2 label has no cells unless it is set."""
     chosen = BUDGETS.get(dataset, [])
     if dataset == "triviaqa":
-        on_second = os.environ.get("RECAL_S3_LABEL") == "triviaqa2"
-        split = os.environ.get("RECAL_LB_TRIVIAQA2") == "1"
-        chosen = [c for c in chosen if not split or c[0].endswith("0.99") == on_second]
-        if on_second and not split:
+        zipf = os.environ.get("RECAL_LB_ZIPF")
+        if zipf:
+            chosen = [c for c in chosen if c[0].endswith(zipf)]
+        elif os.environ.get("RECAL_S3_LABEL") == "triviaqa2":
             chosen = []
     return chosen
 
