@@ -32,13 +32,13 @@ DRY_RES = "dry_tkext"
 QV = "qv"
 AKER = "aker"
 CELLS = {
-    "triviaqa": [dict(kind=QV, cell="triviaqa-ip-0.6", budget=0.01, k=10, T=0.8, pool_from="triviaqa2")],
-    "triviaqa2": [dict(kind=QV, cell="triviaqa-ip-0.6", budget=0.01, k=10, T=0.85),
-                  dict(kind=QV, cell="triviaqa-ip-0.6", budget=0.01, k=5, T=0.9)],
+    "triviaqa": [dict(kind=QV, cell="triviaqa-ip-0.6", budget=0.01, k=10, T=0.8, pool_from="triviaqa2", ranked_only=True)],
+    "triviaqa2": [dict(kind=QV, cell="triviaqa-ip-0.6", budget=0.01, k=10, T=0.85, ranked_only=True),
+                  dict(kind=QV, cell="triviaqa-ip-0.6", budget=0.01, k=5, T=0.9, ranked_only=True)],
     "laion": [dict(kind=AKER, cell="rc-diffusiondb", budget=0.01, T=0.95, mode="aker"),
               dict(kind=AKER, cell="rc-diffusiondb", budget=0.01, T=0.95, mode="prox")],
     "medrag": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=10, T=0.95),
-               dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=5, T=0.9),
+               dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=5, T=0.9, ranked_only=True),
                dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9)],
 }
 BATCHES = {"triviaqa": 3, "triviaqa2": 3, "laion": 6, "medrag": 6}
@@ -57,6 +57,7 @@ def step_command(dataset: str, c: dict, out: Path, batches: int, dry: bool) -> s
     base += f" --batches {batches} --out {out}" + (" --dry" if dry else "")
     if c["kind"] == QV:
         base += f" --k {c['k']}" + (f" --pool-from {c['pool_from']}" if c.get("pool_from") else "")
+        base += " --ranked-only" if c.get("ranked_only") else ""
     else:
         base += f" --mode {c['mode']}"
     return base
@@ -182,7 +183,7 @@ def run_qv(a) -> dict:
     if not found_earlier:
         rc = subprocess.run(
             f"{env} {common.PY} {SIM}/qv_det_final.py {cell} --workers 8 --until-floor --max-confirm 1000 --new-runs-only "
-            f"--pool-full --max-batches {a.batches} --charge-limit {CHARGE_LIMIT:g} --out-suffix {suffix} {flags}",
+            f"{'--ranked-only ' if a.ranked_only else ''}--pool-full --max-batches {a.batches} --charge-limit {CHARGE_LIMIT:g} --out-suffix {suffix} {flags}",
             shell=True, cwd=common.REPO).returncode
     seconds = time.time() - started
     tried_file = store / f"ext_tried{suffix}.json"
@@ -193,11 +194,12 @@ def run_qv(a) -> dict:
     infeasible_file = store / "infeasible_configs.json"
     infeasible = {x["setting"] for x in load(infeasible_file)} if infeasible_file.exists() else set()
     listed = [c["setting"] for c in candidates]
-    usable = [t for t in listed if t not in infeasible]
+    scope = [c["setting"] for c in candidates if c["meets_prefix_floor"] or not a.ranked_only]
+    usable = [t for t in scope if t not in infeasible]
     best = max(passing, key=lambda p: p["hit_rate"]) if passing else None
     remaining = [t for t in usable if t not in after]
     return dict(cell=a.cell, budget=a.budget, k=a.k, target=a.target, floor=floor, charge_limit=CHARGE_LIMIT,
-                settings_listed=len(listed), meet_prefix_floor=sum(c["meets_prefix_floor"] for c in candidates),
+                settings_listed=len(listed), settings_in_scope=len(scope), meet_prefix_floor=sum(c["meets_prefix_floor"] for c in candidates),
                 infeasible=len(infeasible & set(listed)), tried_before=len([t for t in usable if t in before]),
                 tried_now=len([t for t in usable if t in after and t not in before]), remaining=len(remaining),
                 full_runs_total=len(after), pool_files_copied=copied, best_passing=best, passing_runs=len(passing),
@@ -282,6 +284,7 @@ def main() -> int:
     ap.add_argument("--batches", type=int, required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--pool-from")
+    ap.add_argument("--ranked-only", action="store_true")
     ap.add_argument("--dry", action="store_true")
     a = ap.parse_args()
     report = run_qv(a) if a.kind == QV else run_aker(a)

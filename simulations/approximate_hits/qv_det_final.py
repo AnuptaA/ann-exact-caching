@@ -280,6 +280,8 @@ def main():
                     "full stream; at most --max-confirm candidates")
     ap.add_argument("--new-runs-only", action="store_true", help="with --until-floor: skip candidates that already have a full run "
                     "and ignore stored passing runs; stop at the first batch of new runs that holds a pass")
+    ap.add_argument("--ranked-only", action="store_true", help="with --until-floor: only the candidates whose prefix retention "
+                    "meets the floor (the cell's ranked list)")
     ap.add_argument("--max-batches", type=int, help="with --until-floor: start at most this many batches")
     ap.add_argument("--charge-limit", type=float, help="with --until-floor: a pass also needs a charge share of the budget at "
                     "most this (see charge_share)")
@@ -305,7 +307,7 @@ def main():
             ok = sorted([r for r in runs if r[1]["retention"] >= TARGET], key=lambda r: -r[1]["hit_rate"])
             if a.until_floor:
                 rest = sorted([r for r in runs if r[1]["retention"] < TARGET], key=lambda r: -r[1]["retention"])
-                plan[(w, b)], infeasible = feasible_candidates(w, b, ok + rest, a.prefix, a.max_confirm)
+                plan[(w, b)], infeasible = feasible_candidates(w, b, ok if a.ranked_only else ok + rest, a.prefix, a.max_confirm)
             else:
                 cand = ok if ok else sorted(runs, key=lambda r: -r[1]["retention"])
                 plan[(w, b)], infeasible = feasible_candidates(w, b, cand, a.prefix, a.top if ok else 2)
