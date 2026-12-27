@@ -2,6 +2,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "simulations/approximate_hits"))
 sys.path.insert(0, str(ROOT / "simulations/approximate_hits/aker_real"))
@@ -84,3 +86,54 @@ def test_max_batches_caps_new_batches(tmp_path, monkeypatch):
     stopped = qd.confirm_until_floor({("w", "b"): cands(12)}, 3, 1, new_only=True, max_batches=2)
     assert stopped
     assert calls == ["c1", "c2", "c3", "c4", "c5", "c6"]
+
+
+def charge_store(tmp_path, monkeypatch, runs):
+    monkeypatch.setattr(qd, "RES", tmp_path)
+    monkeypatch.setattr(qd, "TARGET", 0.89)
+    monkeypatch.setattr(qd, "CHARGE_LIMIT", 1.01)
+    qd.cell_geometry.cache_clear()
+    cell = tmp_path / "w" / "b0.01"
+    (cell / "runs").mkdir(parents=True)
+    (cell / "cell.json").write_text(json.dumps(dict(dim=8, native_coord_bytes=4, budget_bytes=10000)))
+    for tag, (capacity, hit, retention) in runs.items():
+        run = dict(args=dict(capacity=capacity, pca_dim=2, regions_charged=1), pca_regions=dict(end=1), hit_rate=hit,
+                   retention=retention)
+        (cell / "runs" / f"full_{tag}.json").write_text(json.dumps(run))
+    return cell
+
+
+def test_select_follows_the_charge_limit(tmp_path, monkeypatch):
+    cell = charge_store(tmp_path, monkeypatch, {"big": (100, 0.09, 0.95), "fits": (96, 0.05, 0.92)})
+    qd.select({("w", "0.01"): [("big", None), ("fits", None)]}, "final_x.json")
+    final = json.loads((cell / "final_x.json").read_text())
+    assert final["setting"] == "fits"
+    assert final["meets_target_fresh"] is True
+
+
+def test_select_without_a_passing_run_takes_the_highest_retention(tmp_path, monkeypatch):
+    cell = charge_store(tmp_path, monkeypatch, {"big": (100, 0.09, 0.95), "low": (96, 0.05, 0.50)})
+    qd.select({("w", "0.01"): [("big", None), ("low", None)]}, "final_x.json")
+    final = json.loads((cell / "final_x.json").read_text())
+    assert final["setting"] == "big" and final["meets_target_fresh"] is False
+
+
+def test_write_infeasible_keeps_existing_entries(tmp_path, monkeypatch):
+    monkeypatch.setattr(qd, "RES", tmp_path)
+    cell = tmp_path / "w" / "b0.01"
+    cell.mkdir(parents=True)
+    path = cell / "infeasible_configs.json"
+    path.write_text(json.dumps([dict(setting="a", reason="old")]))
+    qd.write_infeasible("w", "0.01", [dict(setting="a", reason="new"), dict(setting="b", reason="new")])
+    assert json.loads(path.read_text()) == [dict(setting="a", reason="old"), dict(setting="b", reason="new")]
+    qd.write_infeasible("w", "0.01", [])
+    assert len(json.loads(path.read_text())) == 2
+
+
+def test_charge_limit_needs_geometry(monkeypatch):
+    for name in ("TARGET", "ROUNDS", "NO_PIN", "K", "OUT", "BACKEND"):
+        monkeypatch.setattr(at, name, getattr(at, name))
+    monkeypatch.setattr(sys, "argv", ["aker_tune.py", "c:0.01", "--confirm-until-floor", "--charge-limit", "1.01"])
+    with pytest.raises(SystemExit) as stop:
+        at.main()
+    assert stop.value.code == 2

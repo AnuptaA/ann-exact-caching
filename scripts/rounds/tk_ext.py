@@ -8,7 +8,9 @@ full-stream runs of the cell (stored ones included) or the exhausted list, and o
   python scripts/rounds/tk_ext.py qv --cell C --budget B --k K --target T --batches N --out DIR [--pool-from LABEL] [--dry]
   python scripts/rounds/tk_ext.py aker --cell C --budget B --mode aker|prox --target T --batches N --out DIR [--dry]
 
-Round jobs.py files call hooks()."""
+Report fields: settings_listed is the number of prefix runs of the cell (Aker and Proximity+: of the mode); settings_in_scope
+(QVCache) and ranked (Aker and Proximity+) are the ones the round may confirm, those that meet the prefix floor, or all for a
+QVCache cell without --ranked-only. Round jobs.py files call hooks()."""
 import argparse
 import json
 import os
@@ -43,7 +45,7 @@ CELLS = {
 }
 BATCHES = {"triviaqa": 3, "triviaqa2": 3, "laion": 6, "medrag": 6}
 DRY_BATCHES = {QV: 0, AKER: 1}
-DRY_REAL_QV = {"medrag": 1}     # cells of this dataset whose first QVCache cell runs one real batch in a dry round
+DRY_REAL_QV = {"medrag": 1}  # cells of this dataset whose first QVCache cell runs one real batch in a dry round
 
 
 def label(c: dict) -> str:

@@ -12,10 +12,13 @@ needs a quiet machine, run with few workers on pinned cores), the arm throughput
 import sys
 import json
 import argparse
+import functools
 import time
 from datetime import datetime
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 import qv_bytes                          # noqa: E402
@@ -81,7 +84,12 @@ def feasible_candidates(w, b, cand, prefix, top):
 
 
 def write_infeasible(w, b, infeasible):
-    (RES / w / f"b{b}" / "infeasible_configs.json").write_text(json.dumps(infeasible, indent=1))
+    """Adds the entries to infeasible_configs.json; entries already in the file stay."""
+    path = RES / w / f"b{b}" / "infeasible_configs.json"
+    merged = json.loads(path.read_text()) if path.exists() else []
+    known = {e["setting"] for e in merged}
+    merged += [e for e in infeasible if e["setting"] not in known]
+    path.write_text(json.dumps(merged, indent=1))
 
 
 def runs_dir(w, b):
@@ -125,10 +133,17 @@ def finished(f):
     return f.exists() and "retention" in load(f)
 
 
+@functools.lru_cache(maxsize=None)
+def cell_geometry(w, b):
+    """(cell.json, query dimension) of a cell."""
+    cell = load(RES / w / f"b{b}" / "cell.json")
+    d = cell.get("dim") or int(np.load(cell["q"].replace("/ann", str(REPO)), mmap_mode="r").shape[1])
+    return cell, d
+
+
 def charge_share(w, b, run):
     """Logical bytes of the run's cache (points at its capacity, PCA state, measured region records) over the budget."""
-    cell = load(RES / w / f"b{b}" / "cell.json")
-    d = cell.get("dim") or int(__import__("numpy").load(cell["q"].replace("/ann", str(REPO)), mmap_mode="r").shape[1])
+    cell, d = cell_geometry(w, b)
     args = run["args"]
     regions = end_regions(run) or args.get("regions_charged", 0)
     used = (args["capacity"] * qv_bytes.point_bytes(d, cell["native_coord_bytes"])
@@ -204,14 +219,14 @@ def select(plan, out_name):
             if not finished(f):
                 continue
             r = load(f)
-            meets = r["retention"] >= TARGET
+            meets = meets_floor(w, b, tag)
             key = (meets, r["hit_rate"] if meets else r["retention"])
             if best is None or key > best[0]:
                 best = (key, tag, args, r)
         if best:
             key, tag, args, r = best
             res = dict(workload=w, budget=b, setting=tag, hit_rate=[r["hit_rate"]], retention=[r["retention"]], hit_mean=r["hit_rate"],
-                       retention_mean=r["retention"], meets_target_fresh=bool(r["retention"] >= TARGET), meets_target_in_selection=bool(key[0]),
+                       retention_mean=r["retention"], meets_target_fresh=bool(key[0]), meets_target_in_selection=bool(key[0]),
                        deterministic=True, capacity=r["args"].get("capacity"), max_regions=r["args"].get("max_regions") or 0,
                        regions_charged=r["args"].get("regions_charged"), regions_measured=end_regions(r),
                        regions_within_charge=end_regions(r) is not None

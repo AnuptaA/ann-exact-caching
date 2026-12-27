@@ -49,7 +49,7 @@ FILTER_EF_EXTRA = [(16, 8), (32, 16), (64, 32)]            # (efSearch, efConstr
 BACKEND = []          # --backend-file / --backend-target of eval_aker_real.py (labels = the backend's answers instead of the exact top-500)
 TARGET = 0.9
 ROUNDS = 3
-CHARGE = None          # (limit, d, coord, budget_bytes): a pass also needs its charge share at most limit
+CHARGE = None  # (limit, d, coord, budget_bytes): a pass also needs its charge share at most limit
 NO_PIN = False
 K = 10
 PROX_GRID = [0.005, 0.01, 0.02, 0.03, 0.05, 0.07, 0.1, 0.15, 0.2, 0.3]
@@ -337,6 +337,8 @@ def main():
         BACKEND = ["--backend-file", a.backend_file, "--backend-target", a.backend_target]
     TARGET, ROUNDS = a.target, a.rounds
     if a.charge_limit is not None:
+        if not a.geometry:
+            ap.error("--charge-limit needs --geometry")
         d, coord, budget_bytes = a.geometry.split(",")
         CHARGE = (a.charge_limit, int(d), int(coord), float(budget_bytes))
     NO_PIN = a.no_pin
