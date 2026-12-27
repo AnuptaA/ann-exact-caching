@@ -30,6 +30,9 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, str(Path(__file__).parent))
 import aker_series  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).parent.parent))
+import aker_bytes  # noqa: E402
+
 REPO = Path(os.environ.get("RECAL_REPO", Path(__file__).resolve().parents[3]))
 RES = REPO / "simulations/approximate_hits/results"
 OUT = Path(os.environ["AKER_TUNE_OUT"]) if os.environ.get("AKER_TUNE_OUT") else RES / "aker_v2"
@@ -46,6 +49,7 @@ FILTER_EF_EXTRA = [(16, 8), (32, 16), (64, 32)]            # (efSearch, efConstr
 BACKEND = []          # --backend-file / --backend-target of eval_aker_real.py (labels = the backend's answers instead of the exact top-500)
 TARGET = 0.9
 ROUNDS = 3
+CHARGE = None          # (limit, d, coord, budget_bytes): a pass also needs its charge share at most limit
 NO_PIN = False
 K = 10
 PROX_GRID = [0.005, 0.01, 0.02, 0.03, 0.05, 0.07, 0.1, 0.15, 0.2, 0.3]
@@ -235,18 +239,35 @@ def ranked_aker(prep, b, mode="aker"):
     return [(r[0], r[1]) for r in sorted(runs, key=lambda r: -r[2])]
 
 
-def confirm_until_floor(cells, workers, first_core, max_new=None, mode="aker"):
+def charge_share(prep, b, series, x):
+    """Logical bytes of the finished run's cache (its final status) over the budget."""
+    _, d, coord, budget_bytes = CHARGE
+    status = json.loads((cell_dir(prep, b) / f"{tag(series, x)}.json").read_text())["status"]
+    used = aker_bytes.bytes_of(aker_bytes.parse_status(status), d, coord, K, aker_series.parse(series)["mode"] == "aker")
+    return used / budget_bytes
+
+
+def passes(prep, b, series, x, retention):
+    return retention >= TARGET and (CHARGE is None or charge_share(prep, b, series, x) <= CHARGE[0])
+
+
+def confirm_until_floor(cells, workers, first_core, max_new=None, mode="aker", max_batches=None):
     """Full-stream runs of the ranked Aker settings in rank order, a batch of `workers` at a time, until a batch holds a run with
-    retention >= TARGET or the list ends. Runs that already exist count as tried. max_new caps the new runs (dry runs)."""
+    retention >= TARGET (and the charge limit, when set) or the list ends. Runs that already exist count as tried. max_new caps the
+    new runs (dry runs); max_batches the batches that start a new run."""
     global DIRSUF
     DIRSUF = ""
     for cell in cells:
         prep, b = cell.split(":")
         ranked = ranked_aker(prep, b, mode)
-        tried, new = [], 0
+        tried, new, new_batches = [], 0, 0
         for i in range(0, len(ranked), workers):
             batch = ranked[i:i + workers]
             todo = [(prep, b, s, x) for s, x in batch if result(prep, b, s, x) is None]
+            if todo and max_batches is not None:
+                if new_batches >= max_batches:
+                    break
+                new_batches += 1
             if max_new is not None:
                 todo = todo[:max(0, max_new - new)]
             print(f"confirm batch {i // workers}: {len(todo)} new runs", flush=True)
@@ -255,7 +276,8 @@ def confirm_until_floor(cells, workers, first_core, max_new=None, mode="aker"):
             for rank, (s, x) in enumerate(batch, start=i):
                 r = result(prep, b, s, x)
                 if r:
-                    tried.append(dict(rank=rank, series=s, x=x, hit=r[0], ret=r[1], meets=r[1] >= TARGET))
+                    tried.append(dict(rank=rank, series=s, x=x, hit=r[0], ret=r[1], meets=passes(prep, b, s, x, r[1]),
+                                      **(dict(charge=charge_share(prep, b, s, x)) if CHARGE else {})))
             if any(t["meets"] for t in tried) or (max_new is not None and new >= max_new):
                 break
         out = dict(target=TARGET, ranked=len(ranked), tried=len(tried), new_runs=new, passed=any(t["meets"] for t in tried),
@@ -280,7 +302,7 @@ def summary(cells):
 
 
 def main():
-    global TARGET, ROUNDS, NO_PIN, K, OUT, PROX_GRID, INIT_GRID, ALPHA_T, BACKEND
+    global TARGET, ROUNDS, NO_PIN, K, OUT, PROX_GRID, INIT_GRID, ALPHA_T, BACKEND, CHARGE
     ap = argparse.ArgumentParser()
     ap.add_argument("cells", nargs="+")
     ap.add_argument("--workers", type=int, default=8)
@@ -297,6 +319,10 @@ def main():
     ap.add_argument("--confirm-until-floor", action="store_true", help="only the full-stream confirmation of Aker's ranked prefix "
                     "settings, in rank order, until one meets --target or the list ends (CONFIRM.json in the cell folder)")
     ap.add_argument("--confirm-mode", choices=["aker", "prox"], default="aker", help="with --confirm-until-floor: which mode's ranked list")
+    ap.add_argument("--max-batches", type=int, default=None, help="with --confirm-until-floor: at most this many batches with a new run")
+    ap.add_argument("--charge-limit", type=float, default=None, help="with --confirm-until-floor: a pass also needs a charge share "
+                    "of the budget at most this; needs --geometry")
+    ap.add_argument("--geometry", default=None, help="d,coord_bytes,budget_bytes of the cell, for --charge-limit")
     ap.add_argument("--max-new", type=int, default=None, help="with --confirm-until-floor: at most this many new runs (dry runs)")
     ap.add_argument("--backend-file", default=None, help="labels = this backend's answers (needs --backend-target)")
     ap.add_argument("--backend-target", default="0.95")
@@ -310,11 +336,14 @@ def main():
     if a.backend_file:
         BACKEND = ["--backend-file", a.backend_file, "--backend-target", a.backend_target]
     TARGET, ROUNDS = a.target, a.rounds
+    if a.charge_limit is not None:
+        d, coord, budget_bytes = a.geometry.split(",")
+        CHARGE = (a.charge_limit, int(d), int(coord), float(budget_bytes))
     NO_PIN = a.no_pin
     if a.summary:
         return summary(a.cells)
     if a.confirm_until_floor:
-        confirm_until_floor(a.cells, a.workers, a.first_core, a.max_new, a.confirm_mode)
+        confirm_until_floor(a.cells, a.workers, a.first_core, a.max_new, a.confirm_mode, a.max_batches)
         return summary(a.cells)
     tune(a.cells, a.workers, a.first_core)
     summary(a.cells)

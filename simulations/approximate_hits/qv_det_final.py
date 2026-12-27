@@ -23,6 +23,7 @@ import qv_charge                         # noqa: E402
 from qv_sweep import REPO, RES, _run     # noqa: E402
 
 TARGET = 0.9
+CHARGE_LIMIT = None
 
 
 def load(f):
@@ -124,18 +125,33 @@ def finished(f):
     return f.exists() and "retention" in load(f)
 
 
+def charge_share(w, b, run):
+    """Logical bytes of the run's cache (points at its capacity, PCA state, measured region records) over the budget."""
+    cell = load(RES / w / f"b{b}" / "cell.json")
+    d = cell.get("dim") or int(__import__("numpy").load(cell["q"].replace("/ann", str(REPO)), mmap_mode="r").shape[1])
+    args = run["args"]
+    regions = end_regions(run) or args.get("regions_charged", 0)
+    used = (args["capacity"] * qv_bytes.point_bytes(d, cell["native_coord_bytes"])
+            + qv_bytes.fixed_bytes(d, args["pca_dim"], regions))
+    return used / cell["budget_bytes"]
+
+
 def meets_floor(w, b, tag):
     f = runs_dir(w, b) / f"full_{tag}.json"
-    return finished(f) and load(f)["retention"] >= TARGET
+    if not finished(f):
+        return False
+    run = load(f)
+    return run["retention"] >= TARGET and (CHARGE_LIMIT is None or charge_share(w, b, run) <= CHARGE_LIMIT)
 
 
-def confirm_until_floor(plan, batch, workers, stop_at=None, batch_minutes=0.0, new_only=False):
+def confirm_until_floor(plan, batch, workers, stop_at=None, batch_minutes=0.0, new_only=False, max_batches=None):
     """Full-stream runs of each cell's ordered candidates, `batch` at a time, until a batch holds a setting that meets the floor
     (or the candidates run out). A cell that already has a passing full run among its candidates is not run again. With stop_at
     (epoch seconds) no batch starts that would not end by then (batch_minutes). plan is cut to the candidates that were run
     or already had a run; returns whether the deadline stopped it.
     new_only: candidates that already have a full run count as tried and are skipped, and a stored passing run does not end the
-    cell: the next batches of untried candidates run until one batch holds a pass (the selection then pools every full run)."""
+    cell: the next batches of untried candidates run until one batch holds a pass (the selection then pools every full run).
+    max_batches caps the batches started in this call."""
     rest = {k: list(cs) for k, cs in plan.items()}
     plan.clear()
     if new_only:
@@ -149,10 +165,15 @@ def confirm_until_floor(plan, batch, workers, stop_at=None, batch_minutes=0.0, n
         plan.update({k: [] for k in done})
     active = set(rest) - done
     stopped = False
+    started = 0
     while active:
         if stop_at is not None and time.time() + batch_minutes * 60 > stop_at:
             stopped = True
             break
+        if max_batches is not None and started >= max_batches:
+            stopped = True
+            break
+        started += 1
         step = {k: rest[k][:batch] for k in active}
         for k in active:
             rest[k] = rest[k][batch:]
@@ -259,14 +280,18 @@ def main():
                     "full stream; at most --max-confirm candidates")
     ap.add_argument("--new-runs-only", action="store_true", help="with --until-floor: skip candidates that already have a full run "
                     "and ignore stored passing runs; stop at the first batch of new runs that holds a pass")
+    ap.add_argument("--max-batches", type=int, help="with --until-floor: start at most this many batches")
+    ap.add_argument("--charge-limit", type=float, help="with --until-floor: a pass also needs a charge share of the budget at "
+                    "most this (see charge_share)")
     ap.add_argument("--max-confirm", type=int, default=12)
     ap.add_argument("--stop-at", help="UTC time (ISO, e.g. 2026-12-27T13:00:00Z) after which --until-floor starts no new batch")
     ap.add_argument("--batch-minutes", type=float, default=0.0, help="with --stop-at: a batch starts only if it can end by then")
     ap.add_argument("--list-out", help="write the cell's candidates in confirm order (prefix hit rate, retention, whether a "
                     "full-stream run exists) to this file and exit; runs nothing; exits with an error when no prefix run exists")
     a = ap.parse_args()
-    global TARGET
+    global TARGET, CHARGE_LIMIT
     TARGET = a.target - a.tol
+    CHARGE_LIMIT = a.charge_limit
     if a.list_out:
         write_candidate_list(a.cells, a.prefix, a.list_out)
         return
@@ -289,7 +314,7 @@ def main():
                 sys.exit(f"{c}: every candidate setting is infeasible at this budget")
         if a.until_floor:
             stop_at = datetime.fromisoformat(a.stop_at.replace("Z", "+00:00")).timestamp() if a.stop_at else None
-            stopped = confirm_until_floor(plan, a.top, a.workers, stop_at, a.batch_minutes, a.new_runs_only)
+            stopped = confirm_until_floor(plan, a.top, a.workers, stop_at, a.batch_minutes, a.new_runs_only, a.max_batches)
             write_tried(plan, a.out_suffix, stopped)
         else:
             confirm(plan, a.workers)

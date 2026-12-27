@@ -77,3 +77,10 @@ def test_args_only_file_is_not_a_run(tmp_path, monkeypatch):
     (tmp_path / "runs" / "full_c1.json").write_text(json.dumps({"args": {}}))
     qd.confirm_until_floor({("w", "b"): cands(3)}, 3, 1, new_only=True)
     assert calls == ["c1", "c2"]
+
+
+def test_max_batches_caps_new_batches(tmp_path, monkeypatch):
+    calls = qv_setup(tmp_path, monkeypatch, stored=["c0"], passing=set())
+    stopped = qd.confirm_until_floor({("w", "b"): cands(12)}, 3, 1, new_only=True, max_batches=2)
+    assert stopped
+    assert calls == ["c1", "c2", "c3", "c4", "c5", "c6"]
