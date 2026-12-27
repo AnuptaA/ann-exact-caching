@@ -1,12 +1,12 @@
 #!/bin/bash
-# t13d-scale-build: DiskANN indexes of the SPACEV1B prefixes (1M as a first check, then 100M, 30M, 3M), then the search list and
+# @ROUND@: DiskANN indexes of the SPACEV1B prefixes (1M as a first check, then 100M, 30M, 3M), then the search list and
 # answers per Zipf stream (scale_backend.py build, answers). Nothing else runs beside it. Untimed.
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
 export RECAL_BUCKET="${RECAL_BUCKET:-recal-eval-aa}"
 PY="${RECAL_ANN_PY:-.venv-ann/bin/python}"
 RES=simulations/approximate_hits/results
-OUT=/data/runs/final/t13d-scale-build/spacev
-S3="s3://${RECAL_BUCKET}/runs/final/t13d-scale-build/spacev"
+OUT=/data/runs/final/@ROUND@/spacev
+S3="s3://${RECAL_BUCKET}/runs/final/@ROUND@/spacev"
 mkdir -p "$OUT"
 status=0
 sync_out() {
@@ -24,7 +24,7 @@ run_phase() {
     sync_out
     return $rc
 }
-for n in 1000000 100000000 30000000 3000000; do
+for n in @SIZES@; do
     if [ -e "$RES/backends/spacev-n$n/diskann/ann_disk.index" ]; then
         printf "%s\tbuild\tkept\t0\n" "$n" >> "$OUT/phases.tsv"
         continue
@@ -32,7 +32,7 @@ for n in 1000000 100000000 30000000 3000000; do
     run_phase "$n" build || { status=$?; break; }
 done
 if [ "$status" -eq 0 ]; then
-    for n in 1000000 100000000 30000000 3000000; do
+    for n in @SIZES@; do
         if [ -e "$RES/backends/spacev-aker-0.6-n$n/diskann.npz" ] || [ -e "$RES/backends/spacev-aker-0.99-n$n/diskann.npz" ]; then
             printf "%s\tanswers\tkept\t0\n" "$n" >> "$OUT/phases.tsv"
             continue
