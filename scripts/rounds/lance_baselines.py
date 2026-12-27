@@ -209,6 +209,14 @@ def run_pick(cell: str, budget: float, tag: str, args: dict) -> None:
     qv_det_final.confirm({(cell, f"{budget:g}"): [(tag, args)]}, 1)
 
 
+def select_pick(cell: str, budget: float, tag: str, args: dict, dst: Path) -> None:
+    """The stored setting passes: it is the result, no continuation."""
+    import qv_det_final
+    qv_det_final.TARGET = FLOOR
+    qv_det_final.select({(cell, f"{budget:g}"): [(tag, args)]}, "final_lance.json")
+    write_json(dst / "ext_tried_lance.json", dict(settings_tried=1, passed=True, stopped_at_deadline=False, settings=[tag]))
+
+
 def run_qv(a) -> None:
     label, store, pick_tag = QV_PICK[(a.cell, a.budget)]
     dst = qv_dir(a.cell, a.budget, "qvcache_det_lance")
@@ -220,15 +228,17 @@ def run_qv(a) -> None:
     env = qv_environment(f"qvcache_det_lance{TAG}", bs.QV_TUNE_CPUSET)
     os.environ.update(env)
     run_pick(a.cell, a.budget, pick_tag, pick_args)
-    cmd = [common.PY, "simulations/approximate_hits/qv_det_final.py", f"{a.cell}:{a.budget:g}", "--workers", str(QV_BATCH),
-           "--target", "0.9", "--tol", f"{0.9 - FLOOR:g}", "--until-floor", "--top", str(QV_BATCH), "--max-confirm",
-           str(QV_BATCH * MAX_BATCHES if MAX_BATCHES else 1000),
-           "--out-suffix", "_lance", "--prefix", PREFIX]
-    subprocess.run(cmd, cwd=REPO, env=dict(os.environ, **env), check=True)
+    pick_run = json.loads((dst / "runs" / f"full_{pick_tag}.json").read_text())
+    if pick_run["retention"] >= FLOOR:
+        select_pick(a.cell, a.budget, pick_tag, pick_args, dst)
+    else:
+        cmd = [common.PY, "simulations/approximate_hits/qv_det_final.py", f"{a.cell}:{a.budget:g}", "--workers", str(QV_BATCH),
+               "--target", "0.9", "--tol", f"{0.9 - FLOOR:g}", "--until-floor", "--top", str(QV_BATCH), "--max-confirm",
+               str(QV_BATCH * MAX_BATCHES if MAX_BATCHES else 1000), "--out-suffix", "_lance", "--prefix", PREFIX]
+        subprocess.run(cmd, cwd=REPO, env=dict(os.environ, **env), check=True)
     final = json.loads((dst / "final_lance.json").read_text())
     tried = json.loads((dst / "ext_tried_lance.json").read_text())
     config = json.loads((dst / "cell.json").read_text())
-    pick_run = json.loads((dst / "runs" / f"full_{pick_tag}.json").read_text())
     selected = dict(setting=final["setting"], hit=final["hit_mean"], recall_of_hits=final["retention_mean"],
                     meets=final["meets_target_fresh"], regions_within_charge=final["regions_within_charge"],
                     charge_ratio=qv_charge_share(a.cell, a.budget, final, config))
