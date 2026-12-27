@@ -33,8 +33,8 @@ def post_warmup(log, args):
 
 
 def windows(log, args, size=WINDOW):
-    """Per window of about `size` queries: (end t, hit rate, recall of hits against the labels, audited recall estimate or nan,
-    recall of hits against the exact ranking)."""
+    """Per window of about `size` queries, plus the shorter last window: (end t, hit rate, recall of hits against the labels,
+    audited recall estimate or nan, recall of hits against the exact ranking)."""
     out = []
     n = s = a = 0
     rec = exact = aud = 0.0
@@ -49,6 +49,8 @@ def windows(log, args, size=WINDOW):
             out.append((b["t"], s / n, rec / s if s else 1.0, aud / a if a else float("nan"), exact / s if s else 1.0))
             n = s = a = 0
             rec = exact = aud = 0.0
+    if n:
+        out.append((b["t"], s / n, rec / s if s else 1.0, aud / a if a else float("nan"), exact / s if s else 1.0))
     return out
 
 
