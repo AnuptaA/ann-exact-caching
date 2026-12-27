@@ -2402,7 +2402,7 @@ class Sim:
         self.cal_stale = True
         return j - sl.start
 
-    def _insert_into_rows(self, ins, chunk=8192):
+    def _insert_into_rows(self, ins):
         """Backend labels only. An entry's stored list is the backend's answer at the time of its request, so it cannot hold a
         vector inserted later. As in a real cache, each insert is compared with every entry center and joins the lists of
         the entries whose outer radius (the R-th present vector, the edge of the shell) it falls inside, at its distance rank.
@@ -2426,6 +2426,7 @@ class Sim:
                     dr = rows[c] = np.where(ok, d, np.inf).astype(np.float32)
                 edge[i] = dr[min(cache.geo[c][1], len(row)) - 1]
             hits = {}
+            chunk = max(256, min(8192, int(3e7 // len(cs))))
             for lo in range(0, len(ins), chunk):
                 X = np.ascontiguousarray(np.asarray(D["db"][ins[lo:lo + chunk]], np.float32))
                 d = sq_dist(X, C, c_sq)
