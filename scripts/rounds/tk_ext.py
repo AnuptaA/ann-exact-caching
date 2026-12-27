@@ -42,7 +42,7 @@ CELLS = {
                dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=5, T=0.9, ranked_only=True),
                dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9)],
 }
-BATCHES = {"triviaqa": 3, "triviaqa2": 3, "laion": 6, "medrag": 6}
+BATCHES = {"triviaqa": 3, "triviaqa2": 3, "laion": 30, "medrag": 6}
 DRY_BATCHES = {QV: 0, AKER: 1}
 DRY_REAL_QV = {"medrag": 1}  # cells of this dataset whose first QVCache cell runs one real batch in a dry round
 
