@@ -26,7 +26,8 @@ class RequestLabels:
             raise SystemExit(f"{self.dir}: ids, answer and deep must have one row per request")
 
     def check_stream(self, stream):
-        if len(stream) != len(self.ids) or not np.array_equal(np.asarray(stream), self.ids):
+        n = len(stream)
+        if n > len(self.ids) or not np.array_equal(np.asarray(stream), self.ids[:n]):
             raise SystemExit(f"{self.dir}: labels were made for another stream")
 
     def initial_rows(self, n_queries):

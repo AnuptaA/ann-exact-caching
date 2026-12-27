@@ -93,6 +93,7 @@ def test_request_labels_rows(tmp_path):
     (tmp_path / "labels.json").write_text('{"n": 4}')
     lab = RequestLabels(tmp_path)
     lab.check_stream(ids)
+    lab.check_stream(ids[:2])
     with pytest.raises(SystemExit):
         lab.check_stream(ids[::-1])
     ans, deep = lab.initial_rows(10)
