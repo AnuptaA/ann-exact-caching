@@ -150,3 +150,25 @@ def test_spacev_drift_qv_round_matches_the_p99zzs2_replay_options(monkeypatch):
     monkeypatch.setattr(common, "DRY", True)
     qv, replay = jobs.post("spacev", *jobs.CELL, 1)
     assert "--qv-res qvcache_det_diskann_pbcc2" in qv[1] and "--max-queries" in qv[1]
+
+
+def test_fullfiles_listing_is_numbers_only(tmp_path, monkeypatch):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("t11_collect", "scripts/rounds/t11-medrag-qv003-fullfiles/collect.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    runs = tmp_path / "res" / "w" / "b0.1" / "runs"
+    runs.mkdir(parents=True)
+    (runs / "first_full_A.json").write_text(json.dumps(dict(hit_rate=0.1, retention=0.8, text="secret",
+                                                            args=dict(capacity=5, regions_charged=7, pca_dim=16, buckets=8),
+                                                            pca_regions={"end": 9})))
+    (runs / "full_B.json").write_text("{bad")
+    (runs / "A_q40000.json").write_text("{}")
+    (tmp_path / "res" / "w" / "b0.1" / "cell.json").write_text(json.dumps(dict(budget_bytes=10, dim=4, native_coord_bytes=4)))
+    monkeypatch.setattr(mod.common, "RES", str(tmp_path / "res"))
+    monkeypatch.setattr(sys, "argv", ["x", "--res", ".", "--cell", "w", "--budget", "0.1", "--out", str(tmp_path / "o.json")])
+    mod.main()
+    out = json.loads((tmp_path / "o.json").read_text())
+    assert [f["name"] for f in out["files"]] == ["first_full_A.json", "full_B.json"]
+    first = out["files"][0]
+    assert first["regions_charged"] == 7 and first["regions_end"] == 9 and "text" not in first and out["files"][1]["error"]
