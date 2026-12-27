@@ -215,19 +215,41 @@ def test_row_distance_cache_cpu_is_reported_apart():
     assert rec["rowcache_cpu_s"] > 0 and rec["check_cpu_s"] >= 0 and rec["check_pairs"] == 1
 
 
-def test_waiting_candidates_count_inserts_in_their_range_and_are_not_patched():
+def test_waiting_pairs_count_only_candidates_admitted_at_the_batch_end():
     D, cache, stub, db, q = _unit_world()
-    stub.cost, stub.a = {}, type("A", (), {"R": 20})()
-    stub._waiting = {}
-    osim.Sim._note_waiting(stub, np.array([3, 0]))     # 0 is an entry, 3 is a candidate
-    assert list(stub._waiting) == [3]
+    stub.cost, stub._waiting = {}, {}
+    osim.Sim._note_waiting(stub, np.array([3, 4, 0]))     # 0 is an entry
+    assert sorted(stub._waiting) == [3, 4]
     row = D["rank"][3].copy()
-    edge = float(((db[row[19]] - q[3]) ** 2).sum())
+    edge = float(((db[row[-1]] - q[3]) ** 2).sum())
     inside, outside = 310, 311
     u = np.ones(db.shape[1], np.float32) / np.sqrt(db.shape[1])
     db[inside] = q[3] + u * np.sqrt(edge) * 0.5
     db[outside] = q[3] + u * np.sqrt(edge) * 2.0
     D["present"][[inside, outside]] = True
     osim.Sim._count_waiting(stub, np.array([inside, outside]))
-    assert stub.cost["waiting_pairs"] == 1 and stub.cost["waiting_inserts"] == 1
     assert np.array_equal(D["rank"][3], row)
+    cache.add(3, 5)                                       # candidate 3 is admitted, 4 is not
+    osim.Sim._close_waiting(stub)
+    assert stub.cost["waiting_pairs"] == 1 and stub.cost["waiting_inserts"] == 1
+    assert stub._waiting == {}
+
+
+def test_waiting_edge_is_the_last_present_vector_of_a_short_list():
+    D, cache, stub, db, q = _unit_world()
+    stub.cost, stub._waiting = {}, {}
+    osim.Sim._note_waiting(stub, np.array([3]))
+    D["present"][D["rank"][3][10:]] = False               # fewer present vectors than R
+    last = D["rank"][3][9]
+    edge = float(((db[last] - q[3]) ** 2).sum())
+    u = np.ones(db.shape[1], np.float32) / np.sqrt(db.shape[1])
+    db[310] = q[3] + u * np.sqrt(edge) * 0.9
+    D["present"][310] = True
+    osim.Sim._count_waiting(stub, np.array([310]))
+    cache.add(3, 5)
+    osim.Sim._close_waiting(stub)
+    assert stub.cost["waiting_pairs"] == 1
+    D["present"][D["rank"][3]] = False                    # no present vector: nothing counted
+    stub._waiting = {3: []}
+    osim.Sim._count_waiting(stub, np.array([310]))
+    assert stub._waiting == {3: []}

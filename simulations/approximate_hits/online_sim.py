@@ -2503,37 +2503,40 @@ class Sim:
         return n
 
     def _note_waiting(self, missed):
-        """Counter only: misses of this batch that are not entries yet (candidates, admitted at the batch end)."""
+        """Counter only: misses of this batch that are not entries yet."""
         for q in np.asarray(missed).tolist():
             if q not in self.cache.entries:
-                self._waiting[q] = True
+                self._waiting.setdefault(q, [])
 
     def _count_waiting(self, ins):
-        """Counter only, not part of the update cost and not used by the cache: inserts that land inside the range (distance to
-        the R-th present vector of the stored list) of a candidate that missed earlier in the same batch. Such an insert is
-        not in the candidate's list when it is admitted at the batch end."""
-        waiting = getattr(self, "_waiting", None)
-        if not waiting or not len(ins):
+        """Counter only, outside the update cost. Per waiting miss, keep the inserts
+        that land within the last present vector of its stored list."""
+        if not self._waiting or not len(ins):
             return
         D = self.D
         X = np.ascontiguousarray(np.asarray(D["db"][ins], np.float32))
-        hit_ins = np.zeros(len(ins), bool)
-        pairs = 0
-        for c in waiting:
+        for c, found in self._waiting.items():
             row = D["rank"][c]
-            row = row[(row >= 0)]
+            row = row[row >= 0]
             row = row[D["present"][row]]
-            if len(row) < self.a.R:
+            if not len(row):
                 continue
-            edge = ((np.asarray(D["db"][row[self.a.R - 1]], np.float32) - D["q"][c]) ** 2).sum()
-            d = ((X - np.asarray(D["q"][c], np.float32)) ** 2).sum(axis=1)
-            inside = d <= edge
-            pairs += int(inside.sum())
-            hit_ins |= inside
+            q = np.asarray(D["q"][c], np.float32)
+            edge = ((np.asarray(D["db"][row[-1]], np.float32) - q) ** 2).sum()
+            inside = ((X - q) ** 2).sum(axis=1) <= edge
+            if inside.any():
+                found.append(np.asarray(ins)[inside])
+
+    def _close_waiting(self):
+        """Counter only, at the batch end: count the pairs of candidates that were
+        admitted as entries in this batch, and the distinct inserts among them."""
         cost = self.cost
-        cost["waiting_pairs"] = cost.get("waiting_pairs", 0) + pairs
-        cost["waiting_inserts"] = cost.get("waiting_inserts", 0) + int(hit_ins.sum())
-        cost["waiting_deliveries"] = cost.get("waiting_deliveries", 0) + 1
+        ids = [x for c, f in self._waiting.items() if c in self.cache.entries for x in f]
+        if ids:
+            ids = np.concatenate(ids)
+            cost["waiting_pairs"] = cost.get("waiting_pairs", 0) + len(ids)
+            cost["waiting_inserts"] = cost.get("waiting_inserts", 0) + len(np.unique(ids))
+        self._waiting = {}
 
     def _ball_units(self):
         """Pool vectors charged to the balls: cached vectors plus, under bytes accounting, every structure but the shell samples."""
@@ -2999,6 +3002,8 @@ class Sim:
                 elif method == "ogreedy":
                     self._bt = (np.asarray(qb), np.asarray(serve, bool), np.asarray(audit, bool), np.asarray(score))
                     self.ogreedy_update(qb, serve, near, t)
+                    if deliver and lab is not None:
+                        self._close_waiting()
                     self.cal_stale = True
                     if self._ex is not None:
                         self.log[-1].update(self._ex)
