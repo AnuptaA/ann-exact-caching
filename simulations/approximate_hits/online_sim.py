@@ -2499,7 +2499,41 @@ class Sim:
             if getattr(self.a, "update_probe", True):
                 rec.update(self._update_probe())
             self.cost.setdefault("updates", []).append(rec)
+            self._count_waiting(self._last_ins)
         return n
+
+    def _note_waiting(self, missed):
+        """Counter only: misses of this batch that are not entries yet (candidates, admitted at the batch end)."""
+        for q in np.asarray(missed).tolist():
+            if q not in self.cache.entries:
+                self._waiting[q] = True
+
+    def _count_waiting(self, ins):
+        """Counter only, not part of the update cost and not used by the cache: inserts that land inside the range (distance to
+        the R-th present vector of the stored list) of a candidate that missed earlier in the same batch. Such an insert is
+        not in the candidate's list when it is admitted at the batch end."""
+        waiting = getattr(self, "_waiting", None)
+        if not waiting or not len(ins):
+            return
+        D = self.D
+        X = np.ascontiguousarray(np.asarray(D["db"][ins], np.float32))
+        hit_ins = np.zeros(len(ins), bool)
+        pairs = 0
+        for c in waiting:
+            row = D["rank"][c]
+            row = row[(row >= 0)]
+            row = row[D["present"][row]]
+            if len(row) < self.a.R:
+                continue
+            edge = ((np.asarray(D["db"][row[self.a.R - 1]], np.float32) - D["q"][c]) ** 2).sum()
+            d = ((X - np.asarray(D["q"][c], np.float32)) ** 2).sum(axis=1)
+            inside = d <= edge
+            pairs += int(inside.sum())
+            hit_ins |= inside
+        cost = self.cost
+        cost["waiting_pairs"] = cost.get("waiting_pairs", 0) + pairs
+        cost["waiting_inserts"] = cost.get("waiting_inserts", 0) + int(hit_ins.sum())
+        cost["waiting_deliveries"] = cost.get("waiting_deliveries", 0) + 1
 
     def _ball_units(self):
         """Pool vectors charged to the balls: cached vectors plus, under bytes accounting, every structure but the shell samples."""
@@ -2762,6 +2796,7 @@ class Sim:
             else:
                 chunks = [(u0, u0 + step) for u0 in range(0, len(qb), step)]
             mid_events = 0
+            self._waiting = {}
             for u0, u1 in chunks:
                 qs = qb[u0:u1]
                 if deliver and u0:
@@ -2829,6 +2864,8 @@ class Sim:
                     cache.served_retention(qs, ns, key="truth") if self.a.label == "served"
                     else cache.retention_exact(qs))
                 parts.append((sc, sv, ys, ye, ns, Xs))
+                if deliver and lab is not None:
+                    self._note_waiting(qs[~sv])
                 if getattr(a, "pool_stats", False):
                     self._pool_acc(qs, sv, ns)
                 if upd:

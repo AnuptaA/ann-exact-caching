@@ -213,3 +213,21 @@ def test_row_distance_cache_cpu_is_reported_apart():
     osim.Sim._insert_into_rows(stub, np.array([310]))
     rec = osim.Sim._take_check(stub)
     assert rec["rowcache_cpu_s"] > 0 and rec["check_cpu_s"] >= 0 and rec["check_pairs"] == 1
+
+
+def test_waiting_candidates_count_inserts_in_their_range_and_are_not_patched():
+    D, cache, stub, db, q = _unit_world()
+    stub.cost, stub.a = {}, type("A", (), {"R": 20})()
+    stub._waiting = {}
+    osim.Sim._note_waiting(stub, np.array([3, 0]))     # 0 is an entry, 3 is a candidate
+    assert list(stub._waiting) == [3]
+    row = D["rank"][3].copy()
+    edge = float(((db[row[19]] - q[3]) ** 2).sum())
+    inside, outside = 310, 311
+    u = np.ones(db.shape[1], np.float32) / np.sqrt(db.shape[1])
+    db[inside] = q[3] + u * np.sqrt(edge) * 0.5
+    db[outside] = q[3] + u * np.sqrt(edge) * 2.0
+    D["present"][[inside, outside]] = True
+    osim.Sim._count_waiting(stub, np.array([inside, outside]))
+    assert stub.cost["waiting_pairs"] == 1 and stub.cost["waiting_inserts"] == 1
+    assert np.array_equal(D["rank"][3], row)
