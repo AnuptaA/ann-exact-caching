@@ -24,7 +24,7 @@ MAXQ = int(os.environ.get("RECAL_UPD_MAXQ", "0")) or None
 BURST_AT = 40000
 FREEZE_AT = {"burst": BURST_AT, "gradual": 20000}
 DEBT_OFF = ["debt_budget=0", "debt_auto=False"]
-MODES = tuple(os.environ.get("RECAL_UPD_MODES", "aker,prox").split(","))
+MODES = tuple(m for m in os.environ.get("RECAL_UPD_MODES", "aker,prox").split(",") if m)
 WARMUP = 19996
 STOP_ON_FAILURE = False
 

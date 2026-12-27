@@ -50,9 +50,9 @@ def build(tmp_path):
     return D, stream, qa, new_id, victim, ans
 
 
-def run(tmp_path, mode):
+def run(tmp_path, mode, extra=()):
     D, stream, qa, new_id, victim, ans = build(tmp_path)
-    cli = ["--preset", "v9"] + V9_CLI + CELL + ["--batch", str(BATCH), "--deliver-updates", mode]
+    cli = ["--preset", "v9"] + V9_CLI + CELL + ["--batch", str(BATCH), "--deliver-updates", mode, *extra]
     args = osim.make_parser().parse_args(cli)
     args.warmup, args.response = WARM, "recal"
     args.data_change, args.schedule = "churn", "gradual"
@@ -278,3 +278,14 @@ def test_update_parts_are_recorded_and_leave_the_run_unchanged(tmp_path, monkeyp
     assert [b["served"] for b in sim2.log] == served
     assert [b["served_retention_sum"] for b in sim2.log] == [
         b["served_retention_sum"] for b in sim.log]
+
+
+def test_update_parts_in_lists_mode(tmp_path):
+    extra = ["--delete-rule", "refill", "--insert-check", "center-hnsw", "--core-ball-mode", "fit-m"]
+    sim, *_ = run(tmp_path, "request", extra)
+    parts = {}
+    for r in sim.cost["updates"]:
+        for k, v in r["parts"].items():
+            parts[k] = parts.get(k, 0) + v
+    assert parts["n_ins"] == 1 and parts["n_del"] == 1
+    assert "insert_handling" in parts and "data_changed_own" in parts
