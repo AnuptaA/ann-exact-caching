@@ -140,3 +140,24 @@ def test_per_request_mode_sees_the_change_at_its_request():
     static, dyn = fb.BruteIndex(table, np.flatnonzero(initial)), fb.BruteIndex(table, [])
     ans, _, _ = fb.label_stream(np.array([0] * 100), q, ev, static, dyn, (10, 30), 16, sim_batch=1)
     assert np.array_equal(ans[:50], np.tile(ans[0], (50, 1))) and not np.array_equal(ans[49], ans[50])
+
+
+def test_recheck_matches_the_series_and_sees_a_wrong_answer():
+    from simulations.approximate_hits.recall_recheck import recheck
+    table, initial, dele, ev = make()
+    q = np.random.default_rng(1).normal(size=(60, 8)).astype(np.float32)
+    stream = np.arange(60)
+    rank = np.argsort(((q[:, None] - table[None]) ** 2).sum(-1), axis=1).astype(np.int32)
+    static = fb.BruteIndex(table, np.flatnonzero(initial))
+    dyn = fb.BruteIndex(table, [])
+    ans, _, stats = fb.label_stream(stream, q, ev, static, dyn, (10, 30), 16, rank=rank, recall_every=10)
+    ev.next = 0
+    res = recheck(stream, rank, ev, ans, block=20, every=10)
+    assert res["mean"] == 1.0 and all(v == 1.0 for v in res["points"].values())
+    assert res["points"].keys() == stats["recall_series"].keys()
+    bad = ans.copy()
+    bad[30, :3] = -1
+    ev.next = 0
+    res = recheck(stream, rank, ev, bad, block=20, every=10)
+    assert res["blocks"][1]["min"] == 0.7 and res["blocks"][0]["min"] == 1.0
+    assert res["points"][30] == 0.7
