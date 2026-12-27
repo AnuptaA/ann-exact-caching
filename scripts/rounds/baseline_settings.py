@@ -130,7 +130,9 @@ DRIFT = {"spacev-aker-0.6": "multishift", "triviaqa-ip-0.6": "shift", "rc-diffus
 def labels_of(cell):
     """Label source of a cell: the scaling prefixes have no DiskANN index and use the exact top-500 lists (the reference
     design's Fig. 23). Their results sit under the same folders as the others, which are told apart by cell name."""
-    return "exact" if re.search(r"-n\d+$", cell) else LABELS
+    if re.search(r"-n\d+$", cell) and not common.SCALE_DISKANN:
+        return "exact"
+    return LABELS
 
 
 def dry_tag():
@@ -286,6 +288,8 @@ def aker_tune_cmd(cell, budget, T=T0, k=10):
            f"AKER_PREFIX_REQ={AKER_PREFIX_DRY if dry else AKER_PREFIX} ")
     if dry:
         env += f"AKER_MAX_REQUESTS={common.DRY_QUERIES} "
+    elif common.SCALE_DISKANN and re.search(r"-n\d+$", cell):
+        env += f"AKER_MAX_REQUESTS={common.SCALE_MAXQ} "
     pool = f"{aker_tune_dir(k)}/{cell}/trace_b{budget:g}/POOL_FRAC"
     cmd = (f"{common.PY} scripts/rounds/baseline_settings.py stamp-aker {cell} {budget:g} {k} && "
            f"export AKER_POOL_FRAC=$({common.PY} scripts/rounds/baseline_settings.py pool-frac {cell} {budget:g} {k}) && "

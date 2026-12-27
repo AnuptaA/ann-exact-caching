@@ -90,6 +90,23 @@ def family(cell):
 
 PQ_DIR = {"spacev": "backends/spacev10m/diskann", "triviaqa": "backends/index_study/aker_tqa/index",
           "rc-diffusiondb": "backends/rc-diffusiondb/diskann", "medrag-ip-100k": "backends/medrag-ip/diskann"}
+SCALE_DISKANN = os.environ.get("RECAL_SCALE_DISKANN") == "1"     # scaling cells with DiskANN labels and their own index
+SCALE_MAXQ = 40000      # requests of every scaling run (prefix of the stream)
+
+
+def scale_size(cell):
+    m = re.search(r"-n(\d+)$", cell)
+    return int(m.group(1)) if m else None
+
+
+def pq_dir(cell):
+    """Folder of the PQ files a cell's runs read: the index of its own size for scaling cells with DiskANN labels."""
+    n = scale_size(cell)
+    if SCALE_DISKANN and n is not None and n != 10_000_000:
+        return f"backends/spacev-n{n}/diskann"
+    return PQ_DIR[family(cell)]
+
+
 DEEP_R = 100     # deep list asked on every miss (r07/r07b: the best value that meets the recall constraint)
 
 
@@ -116,7 +133,7 @@ def base_sets(cell, budget, out, max_queries=None, threads=1, seed=0, labels=Tru
     else:
         raise SystemExit(f"no tuned ef1 for {cell} b{budget:g}{' ' + variant if variant else ''}: {tuning}")
     sets.append(f"core_ef1={ef1}")
-    sets.append(f"core_pq_dir={RES}/{PQ_DIR[fam]}")
+    sets.append(f"core_pq_dir={RES}/{pq_dir(cell)}")
     if max_queries or DRY:
         sets.append(f"max_queries={max_queries or DRY_QUERIES}")
     return sets
