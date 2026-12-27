@@ -86,14 +86,37 @@ def recall_at(truth, ans, k):
     return float(np.mean([np.intersect1d(t[:k][t[:k] >= 0], a[:k]).size / k for t, a in zip(truth, ans)]))
 
 
+def exact_dist(table, ids, query):
+    """Squared L2 distance of query to the stored vectors of ids (inf for -1)."""
+    ids = np.asarray(ids)
+    ok = ids >= 0
+    x = np.asarray(table[np.where(ok, ids, 0)], dtype=np.float32)
+    d = ((x - np.asarray(query, dtype=np.float32)) ** 2).sum(1)
+    return np.where(ok, d, INF).astype(np.float32)
+
+
+def check_distances(name, ids, dist, table, query, tol=1e-3):
+    """The merge compares distances of two indexes: stop if one of them is not the exact distance."""
+    ok = (np.asarray(ids) >= 0) & np.isfinite(dist)
+    if not ok.any():
+        return 0.0
+    ref = exact_dist(table, np.asarray(ids)[ok], query)
+    err = float(np.max(np.abs(ref - np.asarray(dist)[ok]) / np.maximum(ref, 1e-9)))
+    if err > tol:
+        raise SystemExit(f"{name}: returned distances differ from the exact ones (relative error {err:.2g}); use --recompute")
+    return err
+
+
 def label_stream(stream, q, events, static, dyn, widths, search_list, rank=None, recall_every=5000,
-                 recall_k=10, on_recall=None):
+                 recall_k=10, on_recall=None, table=None, recompute=False):
     """Answer and deep list of the combined backend at every request, in stream order.
 
     static(queries, k, L) / dyn.search(queries, k, L) -> (global ids, distances); dyn.insert(ids), dyn.delete(ids);
     dyn.size counts live inserted vectors. static results are bulk-computed once per unique query and re-filtered
     against the delete set at each request; a request left with fewer candidates than asked is searched again with
-    a doubled list. rank: union ranking for the recall series against the exact top-10 of the current database."""
+    a doubled list. rank: union ranking for the recall series against the exact top-10 of the current database.
+    table (vectors): with recompute, merge on exact distances from it; else the first request of each source is
+    checked to return exact distances."""
     k_ans, k_deep = widths
     stream = np.asarray(stream, dtype=np.int64)
     n = len(stream)
@@ -104,6 +127,7 @@ def label_stream(stream, q, events, static, dyn, widths, search_list, rank=None,
     big = {k: static(q[uq], margin[k], max(search_list, k_deep if k == k_deep else 0)) for k in (k_ans, k_deep)}
     answer = np.full((n, k_ans), -1, dtype=np.int32)
     deep = np.full((n, k_deep), -1, dtype=np.int32)
+    checked = set()
     series, stats = {}, {"static_researched": 0, "update_s": 0.0, "search_s": 0.0, "inserts": 0, "deletes": 0}
     i = 0
     while i < n:
@@ -133,7 +157,17 @@ def label_stream(stream, q, events, static, dyn, widths, search_list, rank=None,
         for r, pos in enumerate(batch):
             for k, out in ((k_ans, answer), (k_deep, deep)):
                 sid, sdist = big[k][0][inv[pos]], big[k][1][inv[pos]]
-                out[pos] = _row(sid, sdist, d[k][0][r], d[k][1][r], deleted, k, static, q[stream[pos]], L_of(k, search_list, k_deep),
+                did, ddist = d[k][0][r], d[k][1][r]
+                if table is not None:
+                    query = q[stream[pos]]
+                    if recompute:
+                        sdist, ddist = exact_dist(table, sid, query), exact_dist(table, did, query)
+                    else:
+                        for name, ids_, dist_ in (("static", sid, sdist), ("dynamic", did, ddist)):
+                            if name not in checked and (np.asarray(ids_) >= 0).any():
+                                stats[f"{name}_distance_error"] = check_distances(name, ids_, dist_, table, query)
+                                checked.add(name)
+                out[pos] = _row(sid, sdist, did, ddist, deleted, k, static, q[stream[pos]], L_of(k, search_list, k_deep),
                                 margin[k], stats)
         stats["search_s"] += time.perf_counter() - t0
         for pos in batch:
@@ -230,15 +264,19 @@ class DiskDynamic:
                                                max_vectors=max_vectors + 16, complexity=L, graph_degree=R,
                                                num_threads=threads)
         self.table, self.threads, self.size, self.members = table, threads, 0, set()
+        self.single_s = []
 
     def insert(self, ids):
         x = np.ascontiguousarray(np.asarray(self.table[np.asarray(ids)], dtype=np.float32))
         tags = (np.asarray(ids) + 1).astype(np.uint32)
-        if len(ids) >= 64:
-            self.ix.insert_batch(x, tags, num_threads=self.threads)
-        else:
-            for v, t in zip(x, tags):
-                self.ix.insert(v, t)
+        timed = min(len(ids), 200)
+        if len(ids) - timed >= 64:
+            self.ix.insert_batch(x[:-timed], tags[:-timed], num_threads=self.threads)
+            x, tags = x[-timed:], tags[-timed:]
+        for v, t in zip(x, tags):
+            t0 = time.perf_counter()
+            self.ix.insert(v, t)
+            self.single_s.append(time.perf_counter() - t0)
         self.members.update(int(i) for i in ids)
         self.size += len(ids)
 
@@ -330,7 +368,8 @@ def labels(a):
         print(f"recall@10 at request {pos}: {r:.4f}", flush=True)
 
     ans, deep, stats = label_stream(stream, q, events, static, dyn, (a.answer_width, a.deep_width), sl, rank=rank,
-                                    recall_every=a.recall_every, on_recall=show)
+                                    recall_every=a.recall_every, on_recall=show, table=db,
+                                    recompute=a.recompute)
     series = stats.pop("recall_series")
     rec = {"series": {str(k): v for k, v in series.items()}, "mean": float(np.mean(list(series.values()))),
            "min": float(min(series.values())), "every": a.recall_every, "floor": RECALL_FLOOR}
@@ -342,6 +381,8 @@ def labels(a):
             "dynamic_index": {"vectors": int(dyn.size), "inserted": int(n_ins), "R": R, "L": L,
                               "rss_mb_after": rss_mb(), "rss_mb_before": rss0,
                               "bytes_estimate": int(n_ins * (db.shape[1] * 4 + R * 4))},
+            "insert_single_us": {"n": len(dyn.single_s), "mean": 1e6 * float(np.mean(dyn.single_s)),
+                                 "p50": 1e6 * float(np.median(dyn.single_s))},
             "stats": stats, "base": json.loads((work / "build.json").read_text())}
     (out / "labels.json").write_text(json.dumps(meta, indent=1))
     logger.info(f"labels written to {out}: recall mean {rec['mean']:.4f} min {rec['min']:.4f}")
@@ -378,7 +419,7 @@ def selftest(a):
         dyn = DiskDynamic(table, d, ni, 32, 64, 2)
         q = rng.normal(size=(200, d)).astype(np.float32)
         stream = np.arange(200)
-        ans, deep, stats = label_stream(stream, q, ev, static, dyn, (20, 60), 64)
+        ans, deep, stats = label_stream(stream, q, ev, static, dyn, (20, 60), 64, table=table)
     live = initial.copy()
     live[dele] = False
     live[n:] = True
@@ -407,6 +448,7 @@ def main():
     ap.add_argument("--answer-width", type=int, default=20)
     ap.add_argument("--deep-width", type=int, default=120)
     ap.add_argument("--recall-every", type=int, default=5000)
+    ap.add_argument("--recompute", action="store_true", help="merge on exact distances from the stored vectors")
     ap.add_argument("--max-requests", type=int, default=None)
     a = ap.parse_args()
     {"build": build, "labels": labels, "selftest": selftest}[a.phase](a)

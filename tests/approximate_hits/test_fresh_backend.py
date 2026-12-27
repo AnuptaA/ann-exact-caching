@@ -101,3 +101,19 @@ def test_request_labels_rows(tmp_path):
     assert ans[5].tolist() == [4, 5] and deep[5].tolist() == [6, 7, 8]
     lab.refresh(ans, None, 3, 99)
     assert ans[9].tolist() == [6, 7]
+
+
+def test_distance_check_catches_an_approximate_source():
+    table, initial, dele, ev = make()
+    q = np.random.default_rng(4).normal(size=(5, 8)).astype(np.float32)
+
+    class Rough(fb.BruteIndex):
+        def search(self, queries, k, L=None):
+            i, d = super().search(queries, k, L)
+            return i, d * 1.5
+
+    static, dyn = Rough(table, np.flatnonzero(initial)), fb.BruteIndex(table, [])
+    with pytest.raises(SystemExit):
+        fb.label_stream(np.arange(5), q, ev, static, dyn, (10, 30), 16, table=table)
+    ans, deep, _ = fb.label_stream(np.arange(5), q, make()[3], static, dyn, (10, 30), 16, table=table, recompute=True)
+    assert (ans >= 0).all()
