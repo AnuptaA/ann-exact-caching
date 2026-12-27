@@ -2410,6 +2410,7 @@ class Sim:
         for any other shell vector. Rows are patched in place; the CPU time is counted in the update cost (check_cpu_s)."""
         import time as _t
         c0 = _t.process_time()
+        rc = 0.0
         cache, D = self.cache, self.D
         if len(ins) and cache.entries and hasattr(cache, "geo"):
             cs = np.fromiter(cache.entries.keys(), dtype=np.int64, count=len(cache.entries))
@@ -2417,13 +2418,17 @@ class Sim:
             c_sq = (C * C).sum(axis=1)
             rows = self.__dict__.setdefault("_row_sq", {})
             edge = np.empty(len(cs), dtype=np.float32)
+            rc0 = _t.process_time()
+            rc = 0.0
             for i, c in enumerate(cs.tolist()):
                 row = D["rank"][c]
                 dr = rows.get(c)
                 if dr is None:
+                    r0 = _t.process_time()
                     ok = row >= 0
                     d = ((np.asarray(D["db"][np.where(ok, row, 0)], np.float32) - D["q"][c]) ** 2).sum(axis=1)
                     dr = rows[c] = np.where(ok, d, np.inf).astype(np.float32)
+                    rc += _t.process_time() - r0
                 edge[i] = dr[min(cache.geo[c][1], len(row)) - 1]
             hits = {}
             chunk = max(256, min(8192, int(3e7 // len(cs))))
@@ -2439,22 +2444,47 @@ class Sim:
                 if not new:
                     continue
                 pos = np.searchsorted(dr, [dx for dx, _ in new], side="left")
-                D["rank"][c] = np.insert(row, pos, [x for _, x in new])[:len(row)]
-                rows[c] = np.insert(dr, pos, [dx for dx, _ in new])[:len(dr)]
+                row2 = np.insert(row, pos, [x for _, x in new])
+                dr2 = np.insert(dr, pos, [dx for dx, _ in new])
+                # the list keeps its length: deleted ids and padding leave first (farthest first), then the farthest vectors
+                gone = (row2 < 0) | ~D["present"][np.maximum(row2, 0)]
+                drop = np.flatnonzero(gone)[::-1][:len(row2) - len(row)].tolist()
+                if len(drop) < len(row2) - len(row):
+                    left = np.setdiff1d(np.arange(len(row2)), drop)
+                    drop += left[::-1][:len(row2) - len(row) - len(drop)].tolist()
+                keep = np.ones(len(row2), bool)
+                keep[drop] = False
+                D["rank"][c] = row2[keep]
+                rows[c] = dr2[keep]
             self._check_pairs = getattr(self, "_check_pairs", 0) + sum(len(v) for v in hits.values())
-        self._check_cpu = getattr(self, "_check_cpu", 0.0) + _t.process_time() - c0
+            self._rowcache_cpu = getattr(self, "_rowcache_cpu", 0.0) + rc
+        else:
+            rc = 0.0
+        self._check_cpu = getattr(self, "_check_cpu", 0.0) + _t.process_time() - c0 - rc
 
     def _refresh_labels(self, lab, start, stop):
-        """Backend labels of requests [start, stop) replace their queries' rows; the cached row distances of those rows go."""
-        lab.refresh(self.D["answer"], self.D["rank"], start, stop)
+        """Backend labels of requests [start, stop): every request's answer row is its own label. The deep row (the stored list
+        a cache entry is built from) is written only for queries that are not entries: a cached center's list is what its
+        admission fetched, changed by inserts and deletes only (the tag grows or shrinks an entry from that same list, and never
+        re-admits a query that is already an entry, _ogreedy_step)."""
+        ids = lab.ids[start:stop]
+        if not len(ids):
+            return
+        lab.refresh(self.D["answer"], None, start, stop)
+        entries = self.cache.entries
+        free = np.fromiter((int(i) not in entries for i in ids), dtype=bool, count=len(ids))
+        self.cost["label_rows_protected"] = self.cost.get("label_rows_protected", 0) + int((~free).sum())
+        self.D["rank"][ids[free]] = lab.deep[start:stop][free]
         rows = self.__dict__.setdefault("_row_sq", {})
-        for i in np.unique(self.stream[start:stop]).tolist():
+        for i in np.unique(ids[free]).tolist():
             rows.pop(int(i), None)
 
     def _take_check(self):
-        """Check CPU seconds and (insert, entry) pairs since the last record, for the update-cost record."""
-        out = {"check_cpu_s": getattr(self, "_check_cpu", 0.0), "check_pairs": getattr(self, "_check_pairs", 0)}
-        self._check_cpu, self._check_pairs = 0.0, 0
+        """Check CPU seconds, (insert, entry) pairs and the CPU of first computing each center's row distances (simulator bookkeeping:
+        a real cache stores the radius), since the last record, for the update-cost record."""
+        out = {"check_cpu_s": getattr(self, "_check_cpu", 0.0), "check_pairs": getattr(self, "_check_pairs", 0),
+               "rowcache_cpu_s": getattr(self, "_rowcache_cpu", 0.0)}
+        self._check_cpu, self._check_pairs, self._rowcache_cpu = 0.0, 0, 0.0
         return out
 
     def _deliver_updates(self, pos):

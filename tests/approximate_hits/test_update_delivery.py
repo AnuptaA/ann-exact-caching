@@ -163,3 +163,53 @@ def test_insert_joins_the_stored_list_by_distance():
         pe, ps, _ = cache.geo[0]
         assert new not in D["rank"][0][:ps][D["present"][D["rank"][0][:ps]]]
         assert D["rank"][0][:pe][D["present"][D["rank"][0][:pe]]].tolist() == before[:pe0].tolist()
+
+
+def test_labels_never_rewrite_a_cached_centers_stored_list(tmp_path):
+    D, cache, stub, db, q = _unit_world()
+    stub.cost = {}
+    stored = D["rank"][0].copy()
+    fresh = np.arange(100, 100 + stored.size, dtype=np.int32)         # a different list: ids the entry never fetched
+    other = D["rank"][3].copy()
+    np.save(tmp_path / "ids.npy", np.array([0, 3]))
+    np.save(tmp_path / "answer.npy", np.stack([fresh, fresh]))
+    np.save(tmp_path / "deep.npy", np.stack([fresh, fresh]))
+    (tmp_path / "labels.json").write_text('{"n": 2}')
+    lab = RequestLabels(tmp_path)
+    osim.Sim._refresh_labels(stub, lab, 0, 2)
+    assert np.array_equal(D["rank"][0], stored)                       # entry 0: list untouched
+    assert np.array_equal(D["rank"][3], fresh)                        # not an entry: its row is the fresh label
+    assert np.array_equal(D["answer"][0], fresh)                       # the answer row is always the request's label
+    assert stub.cost["label_rows_protected"] == 1
+    # delete a ball member, then another update: the ball refills from the stored list only
+    pe, ps, _ = cache.geo[0]
+    D["present"][stored[0]] = False
+    cache.data_changed([int(stored[0])])
+    cache.regeo(0)
+    pe, ps, _ = cache.geo[0]
+    assert set(D["rank"][0][:ps].tolist()) <= set(stored.tolist())
+
+
+def test_insert_keeps_present_vectors_and_drops_deleted_ids_first():
+    D, cache, stub, db, q = _unit_world()
+    row = D["rank"][0].copy()
+    dist = lambda i: float(np.sqrt(((db[i] - q[0]) ** 2).sum()))
+    D["present"][row[30:40]] = False                                   # ten deleted ids inside the list
+    cache.regeo(0)
+    _insert_at(db, q, cache, 0, -1, 310, dist)
+    D["present"][310] = True
+    osim.Sim._insert_into_rows(stub, np.array([310]))
+    new = D["rank"][0]
+    assert len(new) == len(row) and 310 in new
+    assert set(row[D["present"][row]].tolist()) <= set(new.tolist())   # every present vector of the old list is still there
+    assert (~D["present"][new]).sum() == 9                             # one deleted id left instead
+
+
+def test_row_distance_cache_cpu_is_reported_apart():
+    D, cache, stub, db, q = _unit_world()
+    dist = lambda i: float(np.sqrt(((db[i] - q[0]) ** 2).sum()))
+    _insert_at(db, q, cache, 0, -1, 310, dist)
+    D["present"][310] = True
+    osim.Sim._insert_into_rows(stub, np.array([310]))
+    rec = osim.Sim._take_check(stub)
+    assert rec["rowcache_cpu_s"] > 0 and rec["check_cpu_s"] >= 0 and rec["check_pairs"] == 1
