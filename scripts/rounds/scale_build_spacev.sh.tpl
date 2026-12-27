@@ -2,7 +2,7 @@
 # @ROUND@: DiskANN indexes of the SPACEV1B prefixes (1M as a first check, then 100M, 30M, 3M), then the search list and
 # answers per Zipf stream (scale_backend.py build, answers). Nothing else runs beside it. Untimed.
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
-export RECAL_BUCKET="${RECAL_BUCKET:-recal-eval-aa}"
+export RECAL_BUCKET="${RECAL_BUCKET:?set RECAL_BUCKET}"
 PY="${RECAL_ANN_PY:-.venv-ann/bin/python}"
 RES=simulations/approximate_hits/results
 OUT=/data/runs/final/@ROUND@/spacev

@@ -7,7 +7,7 @@ SYNC=$3
 SIZES=$4
 DRY=$5
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
-export RECAL_BUCKET="${RECAL_BUCKET:-recal-eval-aa}"
+export RECAL_BUCKET="${RECAL_BUCKET:?set RECAL_BUCKET}"
 PY="${RECAL_PY:-.venv-core/bin/python}"
 RES=simulations/approximate_hits/results
 export RECAL_SCALE_DISKANN=1 RECAL_SCALE_SIZES="$SIZES" RECAL_S3_LABEL="$LABEL"

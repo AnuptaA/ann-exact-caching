@@ -8,7 +8,7 @@ LABEL=$3
 ROUND=$4
 SCHEDULES=${5:-"burst gradual"}
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
-export RECAL_BUCKET="${RECAL_BUCKET:-recal-eval-aa}"
+export RECAL_BUCKET="${RECAL_BUCKET:?set RECAL_BUCKET}"
 PY="${RECAL_ANN_PY:-.venv-ann/bin/python}"
 RES=simulations/approximate_hits/results
 PREP="$RES/online/$PREP_NAME"
