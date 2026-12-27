@@ -87,3 +87,4 @@ def test_round_has_one_step_and_a_confirm_command_for_aker_only():
     assert "--confirm-until-floor" in cmd and "--target 0.89" in cmd and "AKER_POOL_FRAC=0.0012302" in cmd
     assert cmd.endswith("--max-new 2") and "--max-new" not in rc.confirm_command("c", 0.003, "0.1", "")
     assert ":0.003 " in cmd
+    assert "--target 0.87 " in rc.confirm_command("c", 0.003, "0.1", "", "0.87")

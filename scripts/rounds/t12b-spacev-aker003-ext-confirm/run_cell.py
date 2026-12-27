@@ -17,6 +17,7 @@ import common
 CHARGE_LIMIT = 1.01
 WORKERS = 8
 DRY_MAX_NEW = "RECAL_T12_MAX_NEW"
+DRY_TARGET = "RECAL_T12_TARGET"      # dry runs: a lower floor, so the timed step runs
 
 
 def seed(cell: str, budget: float) -> Path:
@@ -28,11 +29,11 @@ def seed(cell: str, budget: float) -> Path:
     return dst / f"trace_b{budget:g}"
 
 
-def confirm_command(cell: str, budget: float, pool_frac: str, max_new: str) -> str:
+def confirm_command(cell: str, budget: float, pool_frac: str, max_new: str, target: str = "") -> str:
     env = (f"RECAL_REPO={common.REPO} RECAL_PY={common.PY} AKER_TUNE_OUT={bs.aker_tune_dir(10)} AKER_POOL_FRAC={pool_frac} "
            f"AKER_PREFIX_REQ={bs.AKER_PREFIX} ")
     cmd = (f"{env}{common.PY} simulations/approximate_hits/aker_real/aker_tune.py {cell}:{budget:g} --workers {WORKERS} --no-pin "
-           f"--target {bs.T0 - bs.AKER_TOL:g} --k 10 --confirm-until-floor --backend-file {bs.backend_file(cell, 10)} "
+           f"--target {target or format(bs.T0 - bs.AKER_TOL, 'g')} --k 10 --confirm-until-floor --backend-file {bs.backend_file(cell, 10)} "
            f"--backend-target 0.95")
     return cmd + (f" --max-new {max_new}" if max_new else "")
 
@@ -47,7 +48,8 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     folder = seed(a.cell, a.budget)
     pool_frac = (folder / "POOL_FRAC").read_text().strip()
-    rc = subprocess.run(confirm_command(a.cell, a.budget, pool_frac, os.environ.get(DRY_MAX_NEW, "")), shell=True, cwd=common.REPO).returncode
+    rc = subprocess.run(confirm_command(a.cell, a.budget, pool_frac, os.environ.get(DRY_MAX_NEW, ""),
+                                         os.environ.get(DRY_TARGET, "")), shell=True, cwd=common.REPO).returncode
     if rc != 0:
         raise SystemExit(f"confirm failed with rc {rc}")
     confirm = json.loads((folder / "CONFIRM.json").read_text())
