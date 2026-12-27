@@ -463,7 +463,7 @@ def main():
     ap.add_argument("--answer-width", type=int, default=20)
     ap.add_argument("--deep-width", type=int, default=120)
     ap.add_argument("--recall-every", type=int, default=5000)
-    ap.add_argument("--sim-batch", type=int, default=1000, help="simulator --batch: events apply at batch starts (1: per request)")
+    ap.add_argument("--sim-batch", type=int, default=1, help="1: state at every request (--deliver-updates request); n > 1: state at the start of each simulator batch of n")
     ap.add_argument("--sim-warmup", type=int, default=None, help="simulator --warmup (default min(20000, stream / 5))")
     ap.add_argument("--recompute", action="store_true", help="merge on exact distances from the stored vectors")
     ap.add_argument("--max-requests", type=int, default=None)

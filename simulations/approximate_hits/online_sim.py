@@ -2400,6 +2400,19 @@ class Sim:
         self.cal_stale = True
         return j - sl.start
 
+    def _deliver_updates(self, pos):
+        """--deliver-updates request: apply the updates scheduled up to request pos, in the middle of a batch, and record their
+        cost like the batch-start call does."""
+        import time as _t
+        u0, c0 = _t.perf_counter(), _t.process_time()
+        n = self.apply_events(pos)
+        if n:
+            rec = {"t": int(pos), "events": int(n), "s": _t.perf_counter() - u0, "cpu_s": _t.process_time() - c0}
+            if getattr(self.a, "update_probe", True):
+                rec.update(self._update_probe())
+            self.cost.setdefault("updates", []).append(rec)
+        return n
+
     def _ball_units(self):
         """Pool vectors charged to the balls: cached vectors plus, under bytes accounting, every structure but the shell samples."""
         cache = self.cache
@@ -2606,7 +2619,8 @@ class Sim:
                     self.events.append({"t": int(s), "event": "ef2_set", "ef2": int(nxt), "previous": int(self.cache.ef2)})
                     self.cache.ef2 = int(nxt)
             lab = self.D.get("labels")
-            if lab is not None:     # backend labels of this batch's requests; outside the timed update cost
+            deliver = self.ev is not None and getattr(a, "deliver_updates", "batch") == "request"
+            if lab is not None and not deliver:     # backend labels of this batch's requests; outside the timed update cost
                 lab.refresh(self.D["answer"], self.D["rank"], s, s + a.batch)
             import time as _t
             _u0, _uc0 = _t.perf_counter(), _t.process_time()
@@ -2648,8 +2662,21 @@ class Sim:
             self._pool = {"hits": 0, "holders": 0, "cover": 0, "best_cov": 0.0, "single_ret": 0.0}
             step = UL if (upd or timed) else len(qb)
             Xs = None
-            for u0 in range(0, len(qb), step):
-                qs = qb[u0:u0 + step]
+            if deliver and (upd or timed):
+                raise SystemExit("--deliver-updates request needs the default policy step (no --update-every, untimed)")
+            if deliver:     # serve up to each update, apply it, then the rest: an update is in place before the next request
+                due = self.ev["t"][np.searchsorted(self.ev["t"], s, side="right"):np.searchsorted(self.ev["t"], s + len(qb) - 1, side="right")]
+                starts = [0] + (np.unique(due) - s).tolist()
+                chunks = list(zip(starts, starts[1:] + [len(qb)]))
+            else:
+                chunks = [(u0, u0 + step) for u0 in range(0, len(qb), step)]
+            mid_events = 0
+            for u0, u1 in chunks:
+                qs = qb[u0:u1]
+                if deliver and u0:
+                    mid_events += self._deliver_updates(s + u0)
+                if deliver and lab is not None:
+                    lab.refresh(self.D["answer"], self.D["rank"], s + u0, s + u1)
                 if timed:
                     q0 = int(qs[0])
                     if self.mini is not None and q0 in self.mini and not (s < getattr(self, "hold_until", 0)):
@@ -2724,6 +2751,7 @@ class Sim:
                             self.ogreedy_update(q_, s_, n_, tt)
                         self.cal_stale = True
                         pend = []
+            n_ev += mid_events
             score, serve, y, y_exact = (np.concatenate([p_[i] for p_ in parts]) for i in range(4))
             # mini-cache hits (doc 9as) do not credit the main cache's entries
             self._tmask = (np.concatenate(self._tparts) if self.mini is not None and len(self._tparts) == len(parts)
@@ -3175,6 +3203,9 @@ def make_parser():
     ap.add_argument("--backend-seed", type=int, default=123)
     ap.add_argument("--backend-file", type=str, default=None,
                     help="real-index answers (results/backends/<prep>/<index>.npz)")
+    ap.add_argument("--deliver-updates", choices=["batch", "request"], default="batch",
+                    help="batch: updates reach the cache at each batch start; request: also before the first request after "
+                         "an update scheduled inside the batch (a batch is served in pieces)")
     ap.add_argument("--backend-stream-labels", type=str, default=None,
                     help="with --data-change: folder of per-request labels of the combined static + dynamic DiskANN backend "
                          "(backend_states.py)")
