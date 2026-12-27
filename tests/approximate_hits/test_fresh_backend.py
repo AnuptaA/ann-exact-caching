@@ -117,3 +117,25 @@ def test_distance_check_catches_an_approximate_source():
         fb.label_stream(np.arange(5), q, ev, static, dyn, (10, 30), 16, table=table)
     ans, deep, _ = fb.label_stream(np.arange(5), q, make()[3], static, dyn, (10, 30), 16, table=table, recompute=True)
     assert (ans >= 0).all()
+
+
+def test_labels_follow_the_batch_start_state():
+    table, initial, dele, ev = make(at=55)
+    q = np.random.default_rng(5).normal(size=(10, 8)).astype(np.float32)
+    stream = np.array([0] * 100 + [1] * 100)
+    kw = dict(sim_batch=20, warmup=10)
+    static, dyn = fb.BruteIndex(table, np.flatnonzero(initial)), fb.BruteIndex(table, [])
+    ans, _, _ = fb.label_stream(stream, q, ev, static, dyn, (10, 30), 16, **kw)
+    # events at 55 apply at the batch start 70: requests 50..69 still see the initial database
+    assert (ans[:70] < 400).all() and np.array_equal(ans[:70], np.tile(ans[0], (70, 1)))
+    assert np.array_equal(ans[70:100], np.tile(ans[70], (30, 1)))
+    assert not np.array_equal(ans[0], ans[70])
+    assert not np.isin(ans[70:], dele).any()
+
+
+def test_per_request_mode_sees_the_change_at_its_request():
+    table, initial, dele, ev = make(at=50)
+    q = np.random.default_rng(5).normal(size=(10, 8)).astype(np.float32)
+    static, dyn = fb.BruteIndex(table, np.flatnonzero(initial)), fb.BruteIndex(table, [])
+    ans, _, _ = fb.label_stream(np.array([0] * 100), q, ev, static, dyn, (10, 30), 16, sim_batch=1)
+    assert np.array_equal(ans[:50], np.tile(ans[0], (50, 1))) and not np.array_equal(ans[49], ans[50])

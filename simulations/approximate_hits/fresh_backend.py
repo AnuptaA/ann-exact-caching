@@ -108,7 +108,7 @@ def check_distances(name, ids, dist, table, query, tol=1e-3):
 
 
 def label_stream(stream, q, events, static, dyn, widths, search_list, rank=None, recall_every=5000,
-                 recall_k=10, on_recall=None, table=None, recompute=False):
+                 recall_k=10, on_recall=None, table=None, recompute=False, sim_batch=1, warmup=0):
     """Answer and deep list of the combined backend at every request, in stream order.
 
     static(queries, k, L) / dyn.search(queries, k, L) -> (global ids, distances); dyn.insert(ids), dyn.delete(ids);
@@ -116,7 +116,10 @@ def label_stream(stream, q, events, static, dyn, widths, search_list, rank=None,
     against the delete set at each request; a request left with fewer candidates than asked is searched again with
     a doubled list. rank: union ranking for the recall series against the exact top-10 of the current database.
     table (vectors): with recompute, merge on exact distances from it; else the first request of each source is
-    checked to return exact distances."""
+    checked to return exact distances.
+    sim_batch, warmup: the simulator applies database changes once per batch start (events scheduled up to that request) and
+    serves the whole batch from that state; with sim_batch > 1 the labels use the same state, so a request never sees a change
+    its cache has not yet applied, and repeated queries in a batch get the same label. sim_batch = 1: state at every request."""
     k_ans, k_deep = widths
     stream = np.asarray(stream, dtype=np.int64)
     n = len(stream)
@@ -132,7 +135,14 @@ def label_stream(stream, q, events, static, dyn, widths, search_list, rank=None,
     i = 0
     while i < n:
         t0 = time.perf_counter()
-        ids, ins = events.upto(i)
+        if sim_batch == 1:
+            at, end = i, None
+        elif i < warmup:
+            at, end = -1, warmup
+        else:
+            at = warmup + (i - warmup) // sim_batch * sim_batch
+            end = at + sim_batch
+        ids, ins = events.upto(at)
         if len(ids):
             add, rem = ids[ins], ids[~ins]
             if len(add):
@@ -146,8 +156,11 @@ def label_stream(stream, q, events, static, dyn, widths, search_list, rank=None,
             stats["inserts"] += int(len(add))
             stats["deletes"] += int(len(rem))
         stats["update_s"] += time.perf_counter() - t0
-        nxt = events.next_time()
-        j = n if nxt is None else min(n, max(i + 1, nxt))
+        if end is None:
+            nxt = events.next_time()
+            j = n if nxt is None else min(n, max(i + 1, nxt))
+        else:
+            j = min(n, end)
         t0 = time.perf_counter()
         batch = np.arange(i, j)
         qs = q[stream[batch]]
@@ -357,7 +370,9 @@ def labels(a):
     base_ids = np.load(work / "static" / "base_ids.npy")
     dtype = db.dtype if db.dtype in (np.int8, np.uint8) else np.float32
     static = DiskStatic(work / "static", base_ids, dtype, a.threads)
-    stream = np.asarray(np.load(Path(a.prep) / "streams.npz")[a.stream], dtype=np.int64)[:a.max_requests]
+    full = np.asarray(np.load(Path(a.prep) / "streams.npz")[a.stream], dtype=np.int64)
+    a.sim_warmup = a.sim_warmup if a.sim_warmup is not None else min(20000, len(full) // 5)
+    stream = full[:a.max_requests]
     sl, curve = tune_list(static, q, rank, events.initial, a.target)
     n_ins = int(events.insert.sum())
     rss0 = rss_mb()
@@ -369,7 +384,7 @@ def labels(a):
 
     ans, deep, stats = label_stream(stream, q, events, static, dyn, (a.answer_width, a.deep_width), sl, rank=rank,
                                     recall_every=a.recall_every, on_recall=show, table=db,
-                                    recompute=a.recompute)
+                                    recompute=a.recompute, sim_batch=a.sim_batch, warmup=a.sim_warmup)
     series = stats.pop("recall_series")
     rec = {"series": {str(k): v for k, v in series.items()}, "mean": float(np.mean(list(series.values()))),
            "min": float(min(series.values())), "every": a.recall_every, "floor": RECALL_FLOOR}
@@ -377,7 +392,7 @@ def labels(a):
     np.save(out / "answer.npy", ans)
     np.save(out / "deep.npy", deep)
     meta = {"n": int(len(stream)), "answer_width": a.answer_width, "deep_width": a.deep_width, "search_list": sl,
-            "tune_curve": {str(k): v for k, v in curve.items()}, "schedule": a.schedule, "recall": rec,
+            "tune_curve": {str(k): v for k, v in curve.items()}, "schedule": a.schedule, "sim_batch": a.sim_batch, "sim_warmup": a.sim_warmup, "recall": rec,
             "dynamic_index": {"vectors": int(dyn.size), "inserted": int(n_ins), "R": R, "L": L,
                               "rss_mb_after": rss_mb(), "rss_mb_before": rss0,
                               "bytes_estimate": int(n_ins * (db.shape[1] * 4 + R * 4))},
@@ -448,6 +463,8 @@ def main():
     ap.add_argument("--answer-width", type=int, default=20)
     ap.add_argument("--deep-width", type=int, default=120)
     ap.add_argument("--recall-every", type=int, default=5000)
+    ap.add_argument("--sim-batch", type=int, default=1000, help="simulator --batch: events apply at batch starts (1: per request)")
+    ap.add_argument("--sim-warmup", type=int, default=None, help="simulator --warmup (default min(20000, stream / 5))")
     ap.add_argument("--recompute", action="store_true", help="merge on exact distances from the stored vectors")
     ap.add_argument("--max-requests", type=int, default=None)
     a = ap.parse_args()
