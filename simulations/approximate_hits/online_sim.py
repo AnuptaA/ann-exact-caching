@@ -2374,6 +2374,9 @@ class Sim:
         upkeep cost: one distance per (insert, entry center); maintained
         labels: one per (insert, stored calibration query)."""
         ev = self.ev
+        lab = self.D.get("labels")
+        if lab is not None:
+            lab.refresh(self.D["answer"], self.D["rank"], s, s + self.a.batch)
         if ev is None:
             return 0
         j = int(np.searchsorted(ev["t"], s, side="right"))
@@ -2996,7 +2999,19 @@ def load(prep, args):
         D["backend_recall_measured"] = {
             f"at_{k}": measured_recall(D["truth"], D["rank"], k) for k in (args.k, args.R)}
     bfile = getattr(args, "backend_file", None)
-    if bfile:
+    blabels = getattr(args, "backend_stream_labels", None)
+    if blabels:
+        if kind == "none":
+            raise SystemExit("--backend-stream-labels needs a changing database (--data-change)")
+        from simulations.approximate_hits.backend_states import RequestLabels
+        lab = RequestLabels(blabels)
+        lab.check_stream(streams[args.stream])
+        D["truth"] = D["rank"]          # the exact union ranking, for evaluation only
+        D["labels"] = lab
+        D["answer"], D["rank"] = lab.initial_rows(len(D["q"]))
+        D["top"] = D["rank"]
+        D["backend_recall_measured"] = dict(lab.meta.get("recall", {}), requests=int(lab.meta["n"]))
+    elif bfile:
         # a real index (eval_real_backend.py): its deep lists and top-k
         # answers at the tuned search effort for --backend-target
         if kind != "none":
@@ -3172,6 +3187,9 @@ def make_parser():
     ap.add_argument("--backend-seed", type=int, default=123)
     ap.add_argument("--backend-file", type=str, default=None,
                     help="real-index answers (results/backends/<prep>/<index>.npz)")
+    ap.add_argument("--backend-stream-labels", type=str, default=None,
+                    help="with --data-change: folder of per-request labels of the combined static + dynamic DiskANN backend "
+                         "(backend_states.py)")
     ap.add_argument("--backend-target", type=str, default="0.95",
                     help="which tuned recall target of --backend-file to use")
     ap.add_argument("--no-maintain", action="store_true",
@@ -3472,8 +3490,8 @@ def main():
     res["native_bytes"] = int(D.get("native_bytes", 4))
     if "backend_recall_measured" in D:
         res["backend"] = dict(D["backend_recall_measured"],
-                              target=args.backend_target if args.backend_file
-                              else args.backend_recall, file=args.backend_file)
+                              target=args.backend_target if (args.backend_file or args.backend_stream_labels)
+                              else args.backend_recall, file=args.backend_file or args.backend_stream_labels)
         logger.info(f"backend recall measured {D['backend_recall_measured']}")
     key = f"phase_{args.stream}"
     if key in streams.files or (args.stream == "shift" and "phase" in streams.files):
