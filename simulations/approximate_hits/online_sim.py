@@ -2531,11 +2531,13 @@ class Sim:
         """Counter only, at the batch end: count the pairs of candidates that were
         admitted as entries in this batch, and the distinct inserts among them."""
         cost = self.cost
-        ids = [x for c, f in self._waiting.items() if c in self.cache.entries for x in f]
+        ids = [x for c, f in self._waiting.items() if c in self.cache.entries
+               for x in f]
         if ids:
             ids = np.concatenate(ids)
             cost["waiting_pairs"] = cost.get("waiting_pairs", 0) + len(ids)
-            cost["waiting_inserts"] = cost.get("waiting_inserts", 0) + len(np.unique(ids))
+            cost["waiting_inserts"] = (cost.get("waiting_inserts", 0)
+                                       + len(np.unique(ids)))
         self._waiting = {}
 
     def _ball_units(self):
