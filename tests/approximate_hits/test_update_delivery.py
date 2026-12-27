@@ -65,7 +65,8 @@ def run(tmp_path, mode):
     def spy_scores(qs, model):
         out = scores(qs, model)
         seen.append((len(seen), np.asarray(qs).copy(), sim.D["present"][[new_id, victim]].copy(),
-                     sim.cache.cached[[new_id, victim]].copy(), qa in sim.cache.entries))
+                     (new_id in sim.cache._parts[qa][0], victim in sim.cache._parts[qa][0]) if qa in sim.cache._parts else None,
+                     qa in sim.cache.entries))
         return out
 
     calls = []
@@ -86,6 +87,8 @@ def test_request_mode_applies_updates_before_the_next_request(tmp_path):
     sizes = [len(qs) for _, qs, _, _, _ in seen]
     assert 150 in sizes and sizes.count(150) == 2 and 200 in sizes
     pres = [p.tolist() for _, qs, p, _, _ in seen if len(qs) in (150, 200)]
+    balls = [b for _, qs, _, b, _ in seen if len(qs) in (150, 200)]
+    assert balls[0] == (False, True) and balls[1] == (True, True) and balls[2] == (True, False)    # the balls follow too
     assert pres == [[False, True], [True, True], [True, False]]      # present mask in each piece
     # data_changed ran for the insert and for the delete, before the piece that follows
     assert {tuple(i.tolist()) for _, i in calls} >= {(new_id,), (victim,)}
@@ -100,3 +103,63 @@ def test_batch_mode_is_unchanged_by_the_flag_default(tmp_path):
     sim, seen, calls, stream, qa, new_id, victim, ans = run(tmp_path, "batch")
     pres = [p.tolist() for _, qs, p, _, _ in seen if len(qs) == BATCH]
     assert all(p == [False, True] for p in pres[:2])
+
+
+def _unit_world(seed=0, n=300, dim=6, k=5, R=20, width=60):
+    rng = np.random.default_rng(seed)
+    db = rng.normal(size=(n + 40, dim)).astype(np.float32)
+    q = rng.normal(size=(8, dim)).astype(np.float32)
+    present = np.zeros(len(db), bool)
+    present[:n] = True
+    rank = np.argsort(((q[:, None] - db[None, :n]) ** 2).sum(-1), axis=1)[:, :width].astype(np.int32)
+    D = {"db": db, "q": q, "rank": rank, "answer": rank.copy(), "present": present, "draw": np.random.default_rng(1).random(len(db)),
+         "labels": object()}
+    cache = osim.Cache(D, k, R, 4, 1e9)
+    cache.add(0, k)
+    cache.p = 1.0
+    stub = type("S", (), {})()
+    stub.cache, stub.D = cache, cache.D
+    return D, cache, stub, db, q
+
+
+def _insert_at(db, q, cache, c, frac, new_id, rank_dist_of):
+    """Put vector new_id at distance dK + frac * (dEdge - dK) from center c (frac < 0: inside the ball)."""
+    pe, ps, _ = cache.geo[c]
+    row = cache.D["rank"][c]
+    dK, dE = rank_dist_of(row[pe - 1]), rank_dist_of(row[ps - 1])
+    r = dK * 0.5 if frac < 0 else (dE * 1.5 if frac > 1 else dK + frac * (dE - dK))
+    u = np.ones(db.shape[1], np.float32) / np.sqrt(db.shape[1])
+    db[new_id] = q[c] + u * r
+
+
+def test_insert_joins_the_stored_list_by_distance():
+    for case in ("ball", "shell", "outside"):
+        D, cache, stub, db, q = _unit_world()
+        dist = lambda i: float(np.sqrt(((db[i] - q[0]) ** 2).sum()))
+        new = 310
+        _insert_at(db, q, cache, 0, {"ball": -1, "shell": 0.5, "outside": 2}[case], new, dist)
+        before = D["rank"][0].copy()
+        pe0, ps0, _ = cache.geo[0]
+        kth = before[pe0 - 1]
+        D["present"][new] = True
+        osim.Sim._insert_into_rows(stub, np.array([new]))
+        cache.data_changed([new])
+        cache.regeo(0)
+        pe, ps, _ = cache.geo[0]
+        ball, shell = D["rank"][0][:pe], D["rank"][0][pe:ps]
+        if case == "ball":
+            assert new in ball and kth in shell and len(ball) == len(before[:pe0])
+        elif case == "shell":
+            assert new in shell and new not in ball and np.array_equal(ball, before[:pe0])
+        else:
+            assert np.array_equal(D["rank"][0], before)
+        sh = set(cache.shell_ids().tolist())
+        if case == "shell":      # the shell sample is the per-vector draw below p, the same rule as for every shell vector
+            assert (new in sh) == bool(D["draw"][new] < cache.p)
+        # an insert later deleted leaves the ball and the shell again
+        D["present"][new] = False
+        cache.data_changed([new])
+        cache.regeo(0)
+        pe, ps, _ = cache.geo[0]
+        assert new not in D["rank"][0][:ps][D["present"][D["rank"][0][:ps]]]
+        assert D["rank"][0][:pe][D["present"][D["rank"][0][:pe]]].tolist() == before[:pe0].tolist()

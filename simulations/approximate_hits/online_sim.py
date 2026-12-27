@@ -2381,6 +2381,8 @@ class Sim:
             self.cost["center_checks"] += n_ins * len(self.cache.entries)
         if self.maintained:
             self.cost["label_updates"] += n_ins * sum(len(c[4]) for c in self.cal)
+        if self.D.get("labels") is not None and n_ins:
+            self._insert_into_rows(self._last_ins)
         if not (getattr(self.a, "no_maintain", False) and getattr(self.a, "cache_impl", "python") == "core"):
             self.cache.data_changed(ids)
             if lists_mode:
@@ -2400,6 +2402,60 @@ class Sim:
         self.cal_stale = True
         return j - sl.start
 
+    def _insert_into_rows(self, ins, chunk=8192):
+        """Backend labels only. An entry's stored list is the backend's answer at the time of its request, so it cannot hold a
+        vector inserted later. As in a real cache, each insert is compared with every entry center and joins the lists of
+        the entries whose outer radius (the R-th present vector, the edge of the shell) it falls inside, at its distance rank.
+        data_changed then moves the ball's farthest vector out to the shell and draws the new shell vectors' samples as
+        for any other shell vector. Rows are patched in place; the CPU time is counted in the update cost (check_cpu_s)."""
+        import time as _t
+        c0 = _t.process_time()
+        cache, D = self.cache, self.D
+        if len(ins) and cache.entries and hasattr(cache, "geo"):
+            cs = np.fromiter(cache.entries.keys(), dtype=np.int64, count=len(cache.entries))
+            C = np.ascontiguousarray(np.asarray(D["q"][cs], np.float32))
+            c_sq = (C * C).sum(axis=1)
+            rows = self.__dict__.setdefault("_row_sq", {})
+            edge = np.empty(len(cs), dtype=np.float32)
+            for i, c in enumerate(cs.tolist()):
+                row = D["rank"][c]
+                dr = rows.get(c)
+                if dr is None:
+                    ok = row >= 0
+                    d = ((np.asarray(D["db"][np.where(ok, row, 0)], np.float32) - D["q"][c]) ** 2).sum(axis=1)
+                    dr = rows[c] = np.where(ok, d, np.inf).astype(np.float32)
+                edge[i] = dr[min(cache.geo[c][1], len(row)) - 1]
+            hits = {}
+            for lo in range(0, len(ins), chunk):
+                X = np.ascontiguousarray(np.asarray(D["db"][ins[lo:lo + chunk]], np.float32))
+                d = sq_dist(X, C, c_sq)
+                ii, jj = np.nonzero(d <= edge[None, :])
+                for i, j in zip(ii.tolist(), jj.tolist()):
+                    hits.setdefault(int(cs[j]), []).append((float(d[i, j]), int(ins[lo + i])))
+            for c, found in hits.items():
+                row, dr = D["rank"][c], rows[c]
+                new = [(dx, x) for dx, x in sorted(found) if x not in row]
+                if not new:
+                    continue
+                pos = np.searchsorted(dr, [dx for dx, _ in new], side="left")
+                D["rank"][c] = np.insert(row, pos, [x for _, x in new])[:len(row)]
+                rows[c] = np.insert(dr, pos, [dx for dx, _ in new])[:len(dr)]
+            self._check_pairs = getattr(self, "_check_pairs", 0) + sum(len(v) for v in hits.values())
+        self._check_cpu = getattr(self, "_check_cpu", 0.0) + _t.process_time() - c0
+
+    def _refresh_labels(self, lab, start, stop):
+        """Backend labels of requests [start, stop) replace their queries' rows; the cached row distances of those rows go."""
+        lab.refresh(self.D["answer"], self.D["rank"], start, stop)
+        rows = self.__dict__.setdefault("_row_sq", {})
+        for i in np.unique(self.stream[start:stop]).tolist():
+            rows.pop(int(i), None)
+
+    def _take_check(self):
+        """Check CPU seconds and (insert, entry) pairs since the last record, for the update-cost record."""
+        out = {"check_cpu_s": getattr(self, "_check_cpu", 0.0), "check_pairs": getattr(self, "_check_pairs", 0)}
+        self._check_cpu, self._check_pairs = 0.0, 0
+        return out
+
     def _deliver_updates(self, pos):
         """--deliver-updates request: apply the updates scheduled up to request pos, in the middle of a batch, and record their
         cost like the batch-start call does."""
@@ -2408,6 +2464,7 @@ class Sim:
         n = self.apply_events(pos)
         if n:
             rec = {"t": int(pos), "events": int(n), "s": _t.perf_counter() - u0, "cpu_s": _t.process_time() - c0}
+            rec.update(self._take_check())
             if getattr(self.a, "update_probe", True):
                 rec.update(self._update_probe())
             self.cost.setdefault("updates", []).append(rec)
@@ -2445,6 +2502,8 @@ class Sim:
         not probed. Returns wall and CPU seconds and the (insert, entry) pairs found inside an outer radius."""
         ins = getattr(self, "_last_ins", None)
         cache = self.cache
+        if self.D.get("labels") is not None:        # the check of _insert_into_rows is this brute force, counted in check_cpu_s
+            return {}
         if ins is None or not len(ins) or not cache.entries or not hasattr(cache, "geo"):
             return {}
         if getattr(cache, "delete_rule", "oracle") != "oracle":
@@ -2621,12 +2680,13 @@ class Sim:
             lab = self.D.get("labels")
             deliver = self.ev is not None and getattr(a, "deliver_updates", "batch") == "request"
             if lab is not None and not deliver:     # backend labels of this batch's requests; outside the timed update cost
-                lab.refresh(self.D["answer"], self.D["rank"], s, s + a.batch)
+                self._refresh_labels(lab, s, s + a.batch)
             import time as _t
             _u0, _uc0 = _t.perf_counter(), _t.process_time()
             n_ev = self.apply_events(s)
             if n_ev:            # 11-26: cost of applying database updates (presence, cache upkeep), per batch with events
                 rec = {"t": int(t), "events": int(n_ev), "s": _t.perf_counter() - _u0, "cpu_s": _t.process_time() - _uc0}
+                rec.update(self._take_check())
                 if getattr(a, "update_probe", True):
                     rec.update(self._update_probe())
                 self.cost.setdefault("updates", []).append(rec)
@@ -2676,7 +2736,7 @@ class Sim:
                 if deliver and u0:
                     mid_events += self._deliver_updates(s + u0)
                 if deliver and lab is not None:
-                    lab.refresh(self.D["answer"], self.D["rank"], s + u0, s + u1)
+                    self._refresh_labels(lab, s + u0, s + u1)
                 if timed:
                     q0 = int(qs[0])
                     if self.mini is not None and q0 in self.mini and not (s < getattr(self, "hold_until", 0)):
