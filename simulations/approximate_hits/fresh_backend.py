@@ -13,6 +13,7 @@ ids, merges by distance and returns the top answer_width ids and the top deep_wi
   PYTHONPATH=. .venv-ann/bin/python simulations/approximate_hits/fresh_backend.py build --prep <prep> --work <dir>
 """
 import sys
+import hashlib
 import json
 import time
 import argparse
@@ -107,8 +108,36 @@ def check_distances(name, ids, dist, table, query, tol=1e-3):
     return err
 
 
+def cached_search(static, queries, k, L, cache):
+    """static(queries, k, L); with a cache folder the result is kept on disk and reused by later calls."""
+    if cache is None:
+        return static(queries, k, L)
+    digest = hashlib.sha1(np.ascontiguousarray(queries).tobytes()).hexdigest()[:12]
+    path = Path(cache) / f"static_k{k}_L{L}_n{len(queries)}_{digest}.npz"
+    if path.exists():
+        with np.load(path) as z:
+            return z["ids"], z["dist"]
+    ids, dist = static(queries, k, L)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp.npz")
+    np.savez(tmp, ids=ids, dist=dist)
+    tmp.replace(path)
+    return ids, dist
+
+
+def static_lists(static, queries, margin, widths, search_list, cache=None):
+    """Static answer and deep lists per unique query. When search_list covers the deep margin both passes use the same
+    list size, so the answer list is the prefix of the deep one and a single search serves both."""
+    k_ans, k_deep = widths
+    if search_list >= margin[k_deep]:
+        ids, dist = cached_search(static, queries, margin[k_deep], search_list, cache)
+        return {k_deep: (ids, dist), k_ans: (ids[:, :margin[k_ans]], dist[:, :margin[k_ans]])}
+    return {k: cached_search(static, queries, margin[k], max(search_list, k_deep if k == k_deep else 0), cache)
+            for k in (k_ans, k_deep)}
+
+
 def label_stream(stream, q, events, static, dyn, widths, search_list, rank=None, recall_every=5000,
-                 recall_k=10, on_recall=None, table=None, recompute=False, sim_batch=1, warmup=0):
+                 recall_k=10, on_recall=None, table=None, recompute=False, sim_batch=1, warmup=0, static_cache=None):
     """Answer and deep list of the combined backend at every request, in stream order.
 
     static(queries, k, L) / dyn.search(queries, k, L) -> (global ids, distances); dyn.insert(ids), dyn.delete(ids);
@@ -127,7 +156,7 @@ def label_stream(stream, q, events, static, dyn, widths, search_list, rank=None,
     deleted = ~present
     uq, inv = np.unique(stream, return_inverse=True)
     margin = {k: k + max(8, k // 2) for k in (k_ans, k_deep)}
-    big = {k: static(q[uq], margin[k], max(search_list, k_deep if k == k_deep else 0)) for k in (k_ans, k_deep)}
+    big = static_lists(static, q[uq], margin, widths, search_list, static_cache)
     answer = np.full((n, k_ans), -1, dtype=np.int32)
     deep = np.full((n, k_deep), -1, dtype=np.int32)
     checked = set()
@@ -384,7 +413,8 @@ def labels(a):
 
     ans, deep, stats = label_stream(stream, q, events, static, dyn, (a.answer_width, a.deep_width), sl, rank=rank,
                                     recall_every=a.recall_every, on_recall=show, table=db,
-                                    recompute=a.recompute, sim_batch=a.sim_batch, warmup=a.sim_warmup)
+                                    recompute=a.recompute, sim_batch=a.sim_batch, warmup=a.sim_warmup,
+                                    static_cache=work / "static_cache")
     series = stats.pop("recall_series")
     rec = {"series": {str(k): v for k, v in series.items()}, "mean": float(np.mean(list(series.values()))),
            "min": float(min(series.values())), "every": a.recall_every, "floor": RECALL_FLOOR}

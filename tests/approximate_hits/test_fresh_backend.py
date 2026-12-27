@@ -180,3 +180,40 @@ def test_recheck_cli_exits_3_when_a_block_mean_is_below_the_floor(tmp_path, monk
     with pytest.raises(SystemExit) as e:
         rr.main()
     assert e.value.code == 3
+
+
+class CountingStatic:
+    def __init__(self, inner):
+        self.inner, self.calls = inner, []
+
+    def __call__(self, queries, k, L):
+        self.calls.append((k, L))
+        return self.inner(queries, k, L)
+
+
+def label_with(table, initial, q, search_list, cache=None):
+    ev = make()[3]
+    static = CountingStatic(fb.BruteIndex(table, np.flatnonzero(initial)))
+    dyn = fb.BruteIndex(table, [])
+    out = fb.label_stream(np.arange(60), q, ev, static, dyn, (10, 30), search_list, static_cache=cache)
+    return static, out
+
+
+def test_one_static_pass_when_list_covers_deep_margin():
+    table, initial, _, _ = make()
+    q = np.random.default_rng(1).normal(size=(60, 8)).astype(np.float32)
+    s_one, (ans1, deep1, _) = label_with(table, initial, q, 64)
+    assert s_one.calls[0] == (45, 64) and (18, 64) not in s_one.calls
+    s_two, _ = label_with(table, initial, q, 16)
+    assert s_two.calls[:2] == [(18, 16), (45, 30)]
+    s_edge, _ = label_with(table, initial, q, 45)
+    assert s_edge.calls[0] == (45, 45) and (18, 45) not in s_edge.calls
+
+
+def test_static_cache_is_reused(tmp_path):
+    table, initial, _, _ = make()
+    q = np.random.default_rng(1).normal(size=(60, 8)).astype(np.float32)
+    first, (ans1, deep1, _) = label_with(table, initial, q, 64, tmp_path)
+    second, (ans2, deep2, _) = label_with(table, initial, q, 64, tmp_path)
+    assert first.calls[0] == (45, 64) and (45, 64) not in second.calls
+    assert (ans1 == ans2).all() and (deep1 == deep2).all()
