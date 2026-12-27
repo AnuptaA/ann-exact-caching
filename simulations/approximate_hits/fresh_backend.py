@@ -24,7 +24,7 @@ import numpy as np
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%H:%M:%S")
 logger = logging.getLogger(__name__)
-GRID = [10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 160, 200, 256, 320, 400, 512, 640, 800, 1000]
+GRID = [10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 160, 200, 256, 320, 400, 512, 640, 800, 1000, 1250, 1600, 2000]
 GRAPH = {"spacev": (64, 100, 32), "triviaqa": (96, 100, 512)}
 RECALL_FLOOR = 0.93
 INF = np.float32(np.inf)
@@ -348,12 +348,12 @@ def build(a):
     logger.info(f"built {len(base_ids)} vectors in {time.time() - t0:.0f} s")
 
 
-def tune_list(static, q, rank, present, target, rng_seed=1, n=5000):
+def tune_list(static, q, rank, present, target, rng_seed=1, n=5000, start=0):
     rng = np.random.default_rng(rng_seed)
     pick = rng.choice(len(q), min(n, len(q)), replace=False)
     truth = exact_top(rank[pick], present, 10)
     curve = {}
-    for L in GRID:
+    for L in [g for g in GRID if g >= start]:
         ids, _ = static(q[pick], 10, L)
         curve[L] = recall_at(truth, ids, 10)
         logger.info(f"L {L}: recall@10 {curve[L]:.4f}")
@@ -373,7 +373,7 @@ def labels(a):
     full = np.asarray(np.load(Path(a.prep) / "streams.npz")[a.stream], dtype=np.int64)
     a.sim_warmup = a.sim_warmup if a.sim_warmup is not None else min(20000, len(full) // 5)
     stream = full[:a.max_requests]
-    sl, curve = tune_list(static, q, rank, events.initial, a.target)
+    sl, curve = tune_list(static, q, rank, events.initial, a.target, start=a.tune_from)
     n_ins = int(events.insert.sum())
     rss0 = rss_mb()
     dyn = DiskDynamic(db, db.shape[1], n_ins, R, L, a.threads)
@@ -459,6 +459,7 @@ def main():
     ap.add_argument("--build-gb", type=int, default=90)
     ap.add_argument("--pq-bytes", type=int, default=0)
     ap.add_argument("--target", type=float, default=0.95)
+    ap.add_argument("--tune-from", type=int, default=0, help="skip grid values below this search list")
     ap.add_argument("--answer-width", type=int, default=20)
     ap.add_argument("--deep-width", type=int, default=120)
     ap.add_argument("--recall-every", type=int, default=5000)

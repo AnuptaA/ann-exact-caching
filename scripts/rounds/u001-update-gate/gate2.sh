@@ -42,7 +42,7 @@ status=0
 for sch in $SCHEDULES; do
     lab="$RES/backends/$FAMILY-upd-$sch"
     if [ ! -e "$lab/answer.npy" ]; then
-        phase labels_$sch "$PY" $FB labels --prep "$PREP" --work "$WORK" --out "$lab" --schedule $sch || { status=$?; break; }
+        phase labels_$sch "$PY" $FB labels --prep "$PREP" --work "$WORK" --out "$lab" --schedule $sch ${RECAL_TUNE_FROM:+--tune-from $RECAL_TUNE_FROM} || { status=$?; break; }
     fi
     phase recheck_$sch "$PY" simulations/approximate_hits/recall_recheck.py --prep "$PREP" --labels "$lab" --schedule $sch --out "$OUT"
     rc=$?
