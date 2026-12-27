@@ -92,18 +92,20 @@ def load(path) -> dict:
 
 
 def copy_pool(res_dir: Path, source: str, rel: str) -> int:
-    """Copies the other instance's small full_*.json files of this cell from the S3 copies. A file with a result stays; an args-only
-    file is moved aside (.argsonly) when the copy has the result."""
+    """Copies the other instance's small run files of this cell (prefix runs, first_full_*, full_*) from the S3 copies. A file
+    with a result stays; an args-only file is moved aside (.argsonly) when the copy has the result."""
     bucket = os.environ["RECAL_BUCKET"]
     src = f"s3://{bucket}/runs/final/t02-copy-baseline-runs/{source}/baseline_runs_copy/files/{rel}/runs/"
     tmp = res_dir.parent / f"{res_dir.name}_pool_tmp"
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
-    subprocess.run(["aws", "s3", "cp", "--recursive", src, str(tmp), "--exclude", "*", "--include", "full_*.json",
+    subprocess.run(["aws", "s3", "cp", "--recursive", src, str(tmp), "--exclude", "*",
+                    "--include", "full_*.json", "--include", "first_full_*.json", "--include", f"*_q{PREFIX}.json",
                     "--only-show-errors"], check=True)
     runs = res_dir / "runs"
+    runs.mkdir(exist_ok=True)
     copied = 0
-    for f in sorted(tmp.glob("full_*.json")):
+    for f in sorted(tmp.glob("*.json")):
         mine = runs / f.name
         if mine.exists():
             if "retention" in load(mine) or "retention" not in load(f):
