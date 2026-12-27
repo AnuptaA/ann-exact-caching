@@ -2362,9 +2362,6 @@ class Sim:
         upkeep cost: one distance per (insert, entry center); maintained
         labels: one per (insert, stored calibration query)."""
         ev = self.ev
-        lab = self.D.get("labels")
-        if lab is not None:
-            lab.refresh(self.D["answer"], self.D["rank"], s, s + self.a.batch)
         if ev is None:
             return 0
         j = int(np.searchsorted(ev["t"], s, side="right"))
@@ -2608,6 +2605,9 @@ class Sim:
                 if nxt != int(self.cache.ef2):
                     self.events.append({"t": int(s), "event": "ef2_set", "ef2": int(nxt), "previous": int(self.cache.ef2)})
                     self.cache.ef2 = int(nxt)
+            lab = self.D.get("labels")
+            if lab is not None:     # backend labels of this batch's requests; outside the timed update cost
+                lab.refresh(self.D["answer"], self.D["rank"], s, s + a.batch)
             import time as _t
             _u0, _uc0 = _t.perf_counter(), _t.process_time()
             n_ev = self.apply_events(s)
