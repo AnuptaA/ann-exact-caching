@@ -215,6 +215,13 @@ def aker_geometry(cell: str, budget: float) -> tuple:
     return d, coord, int(budget * n_db * d * coord)
 
 
+def aker_options(cell: str, budget: float, mode: str, floor: float, batches: int, geometry: tuple, backend_file: str) -> str:
+    """Arguments of aker_tune.py for one confirm step."""
+    return (f"{cell}:{budget:g} --workers {WORKERS} --no-pin --target {floor:g} --k 10 --confirm-until-floor "
+            f"--confirm-mode {mode} --max-batches {batches} --charge-limit {CHARGE_LIMIT:g} "
+            f"--geometry {','.join(str(x) for x in geometry)} --backend-file {backend_file} --backend-target 0.95")
+
+
 def run_aker(a) -> dict:
     import baseline_settings as bs
     sys.path.insert(0, str(common.REPO / SIM))
@@ -238,9 +245,8 @@ def run_aker(a) -> dict:
     pool_frac = (folder / "POOL_FRAC").read_text().strip()
     env = (f"RECAL_REPO={common.REPO} RECAL_PY={common.PY} AKER_TUNE_OUT={tune_dir} AKER_POOL_FRAC={pool_frac} "
            f"AKER_PREFIX_REQ={bs.AKER_PREFIX} ")
-    cmd = (f"{env}{common.PY} {SIM}/aker_real/aker_tune.py {a.cell}:{a.budget:g} --workers {WORKERS} --no-pin --target {floor:g} "
-           f"--k 10 --confirm-until-floor --mode {a.mode} --max-batches {a.batches} --charge-limit {CHARGE_LIMIT:g} "
-           f"--geometry {d},{coord},{budget_bytes} --backend-file {bs.backend_file(a.cell, 10)} --backend-target 0.95")
+    cmd = (f"{env}{common.PY} {SIM}/aker_real/aker_tune.py "
+           + aker_options(a.cell, a.budget, a.mode, floor, a.batches, (d, coord, budget_bytes), bs.backend_file(a.cell, 10)))
 
     def mode_runs(path: Path) -> dict:
         found = {}

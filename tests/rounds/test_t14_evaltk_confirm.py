@@ -137,3 +137,16 @@ def test_charge_limit_needs_geometry(monkeypatch):
     with pytest.raises(SystemExit) as stop:
         at.main()
     assert stop.value.code == 2
+
+
+def test_tk_ext_aker_options_are_accepted_by_aker_tune():
+    import subprocess
+
+    sys.path.insert(0, str(ROOT / "scripts/rounds"))
+    import tk_ext
+
+    options = tk_ext.aker_options("c", 0.01, "prox", 0.94, 3, (768, 4, 1000), "backend.npz")
+    flags = {token for token in options.split() if token.startswith("--")}
+    help_text = subprocess.run([sys.executable, str(ROOT / "simulations/approximate_hits/aker_real/aker_tune.py"), "--help"],
+                               capture_output=True, text=True, check=True).stdout
+    assert flags and all(flag in help_text for flag in flags)
