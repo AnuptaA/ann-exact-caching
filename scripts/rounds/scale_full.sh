@@ -43,6 +43,11 @@ phase fetch_inputs bash -c "
     aws s3 sync \$R/diskann/results/backends $RES/backends --only-show-errors &&
     aws s3 sync \$R/results/online $RES/online --only-show-errors &&
     for S in $SYNC; do aws s3 sync s3://${RECAL_BUCKET}/runs/final/\$S/spacev/results_copy $RES --only-show-errors || exit 1; done" || exit 1
+for n in $SIZES; do
+    for z in 0.6 0.99; do
+        grep -q '"tuning"' "$RES/backends/spacev-aker-$z-n$n/diskann.json" || { echo "$n $z: list not retuned" > "$OUT/STOP_list.txt"; sync_out; exit 1; }
+    done
+done
 PYTHONPATH=. "$PY" scripts/rounds/stash_scale_files.py "$RES/_stash_before_$ROUND" --aker-only > "$OUT/stash.log" 2>&1 || exit 1
 status=0
 for r in scale-cache-prep scale-cache-tune scale-full-runs scale-full-aker; do
