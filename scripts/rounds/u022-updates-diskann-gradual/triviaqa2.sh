@@ -1,7 +1,7 @@
 #!/bin/bash
 # u022-updates-diskann-gradual: triviaqa2 (spacev)
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
-export RECAL_BUCKET="${RECAL_BUCKET:-recal-eval-aa}"
+export RECAL_BUCKET="${RECAL_BUCKET:?set RECAL_BUCKET}"
 export RECAL_S3_LABEL=spacev-on-triviaqa2
 export RECAL_UPD_SCHEDULES=gradual
 T=simulations/approximate_hits/results/baselines/tuned

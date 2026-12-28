@@ -2,7 +2,7 @@
 # u024-scale-sync-answers: copy the scaling answers and PQ files of the built prefixes to S3 for cache runs on other machines.
 # No raw vectors and no disk index are copied.
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
-export RECAL_BUCKET="${RECAL_BUCKET:-recal-eval-aa}"
+export RECAL_BUCKET="${RECAL_BUCKET:?set RECAL_BUCKET}"
 RES=simulations/approximate_hits/results
 S3="s3://${RECAL_BUCKET}/runs/final/u024-scale-sync-answers/spacev/results_copy"
 status=0

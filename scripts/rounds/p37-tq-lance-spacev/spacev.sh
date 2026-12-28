@@ -13,7 +13,7 @@ if [ ! -x /dev/shm/venv-lance/bin/python ]; then
   echo "BLOCKED: /dev/shm/venv-lance is missing (tmpfs, recreate it from ops/setup/pip-freeze-venv-lance.txt)"
   exit 1
 fi
-if ! aws s3 ls "s3://${RECAL_BUCKET:-recal-eval-aa}/lance/triviaqa/triviaqa.lance/" > /dev/null; then
+if ! aws s3 ls "s3://${RECAL_BUCKET:?set RECAL_BUCKET}/lance/triviaqa/triviaqa.lance/" > /dev/null; then
   echo "BLOCKED: the instance role cannot list the TriviaQA LanceDB table"
   exit 1
 fi

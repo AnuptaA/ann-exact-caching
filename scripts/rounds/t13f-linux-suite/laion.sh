@@ -1,7 +1,7 @@
 #!/bin/bash
 # t13f-linux-suite: the full test suite on Linux at the pinned commit. Read-only; results to S3.
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
-export RECAL_BUCKET="${RECAL_BUCKET:-recal-eval-aa}"
+export RECAL_BUCKET="${RECAL_BUCKET:?set RECAL_BUCKET}"
 OUT=/data/runs/final/t13f-linux-suite/laion
 mkdir -p "$OUT"
 git rev-parse HEAD > "$OUT/commit.txt"

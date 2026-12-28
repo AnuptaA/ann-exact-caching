@@ -1,7 +1,7 @@
 #!/bin/bash
 # u005-repro-check: the three v9 reproducibility runs at the tag and at the branch tip, same machine. Read-only.
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
-export RECAL_BUCKET="${RECAL_BUCKET:-recal-eval-aa}"
+export RECAL_BUCKET="${RECAL_BUCKET:?set RECAL_BUCKET}"
 OUT=/data/runs/final/u005-repro-check/laion
 mkdir -p "$OUT"
 cp /dev/null "$OUT/commits.txt"
