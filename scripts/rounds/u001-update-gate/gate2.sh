@@ -20,8 +20,8 @@ mkdir -p "$OUT" "$WORK"
 : > "$OUT/phases.tsv"
 sync_out() {
     aws s3 sync "$OUT" "$S3" --only-show-errors
-    for sch in burst gradual; do
-        aws s3 sync "$RES/backends/$FAMILY-upd-$sch" "$S3/labels-$sch" --exclude "*" --include "labels.json" --only-show-errors 2>/dev/null
+    for s in burst gradual; do
+        aws s3 sync "$RES/backends/$FAMILY-upd-$s" "$S3/labels-$s" --exclude "*" --include "labels.json" --only-show-errors 2>/dev/null
     done
 }
 phase() {
