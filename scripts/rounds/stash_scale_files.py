@@ -20,6 +20,12 @@ def candidates(cell, budget):
     yield common.REPO / bs.tuned_path("aker", cell, budget, bs.T0, 10)
 
 
+def job_folders(cell, budget):
+    """Run folders of the tuning jobs of a cell; a DONE marker there makes the round skip the job."""
+    folder = common.RUNS / "scale-cache-tune" / "spacev"
+    return sorted(folder.glob(f"*_{cell}_b{budget:g}_*")) if folder.exists() else []
+
+
 def main(dest: Path) -> None:
     moved = 0
     for cell, budget in sc.cells("spacev"):
@@ -30,6 +36,12 @@ def main(dest: Path) -> None:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(path), str(target))
             print(f"moved {path.relative_to(common.REPO)}")
+            moved += 1
+        for folder in job_folders(cell, budget):
+            target = dest / "runs" / folder.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(folder), str(target))
+            print(f"moved {folder}")
             moved += 1
     print(f"{moved} files moved to {dest}")
 

@@ -100,15 +100,20 @@ def test_prep_round_covers_the_sizes():
 
 def test_stash_moves_old_tuning_state_and_aker_files(tmp_path, monkeypatch):
     monkeypatch.setattr(common, "REPO", tmp_path)
+    monkeypatch.setattr(common, "RUNS", tmp_path / "runs")
     import stash_scale_files as st
 
     cell, budget = next(iter(st.sc.cells("spacev")))
     made = list(st.candidates(cell, budget))
+    done = common.RUNS / "scale-cache-tune" / "spacev" / f"state_{cell}_b{budget:g}_native_m16"
+    done.mkdir(parents=True)
+    (done / "DONE").write_text("rc 0\n")
     for path in made:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("old")
     st.main(tmp_path / "stash")
     assert not any(p.exists() for p in made)
+    assert not done.exists()
     assert all((tmp_path / "stash" / p.relative_to(tmp_path)).read_text() == "old" for p in made)
 
 
