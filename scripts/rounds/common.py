@@ -91,7 +91,8 @@ def family(cell):
 PQ_DIR = {"spacev": "backends/spacev10m/diskann", "triviaqa": "backends/index_study/aker_tqa/index",
           "rc-diffusiondb": "backends/rc-diffusiondb/diskann", "medrag-ip-100k": "backends/medrag-ip/diskann"}
 SCALE_DISKANN = os.environ.get("RECAL_SCALE_DISKANN") == "1"     # scaling cells with DiskANN labels and their own index
-SCALE_MAXQ = 40000      # requests of every scaling run (prefix of the stream)
+SCALE_FULL = os.environ.get("RECAL_SCALE_FULL") == "1"          # full-stream scaling runs (no request cap)
+SCALE_MAXQ = None if SCALE_FULL else 40000      # requests of every scaling run (prefix of the stream)
 
 
 def scale_size(cell):

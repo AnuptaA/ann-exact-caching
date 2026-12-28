@@ -26,9 +26,24 @@ def job_folders(cell, budget):
     return sorted(folder.glob(f"*_{cell}_b{budget:g}_*")) if folder.exists() else []
 
 
-def main(dest: Path) -> None:
+def aker_paths(cell, budget):
+    """Tuned setting and tuning folder of Aker and Proximity+ (earlier runs there are capped at 40,000 requests)."""
+    yield common.REPO / bs.tuned_path("aker", cell, budget, bs.T0, 10)
+    yield common.REPO / bs.calib_dir(cell, budget, 10)
+
+
+def main(dest: Path, aker_only: bool = False) -> None:
     moved = 0
     for cell, budget in sc.cells("spacev"):
+        if aker_only:
+            for path in aker_paths(cell, budget):
+                if path.exists():
+                    target = dest / path.relative_to(common.REPO)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(path), str(target))
+                    print(f"moved {path.relative_to(common.REPO)}")
+                    moved += 1
+            continue
         for path in candidates(cell, budget):
             if not path.exists():
                 continue
@@ -47,4 +62,4 @@ def main(dest: Path) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), "--aker-only" in sys.argv)

@@ -123,3 +123,30 @@ def test_every_scale_cell_has_a_workload():
     for cell, _ in bs.scale_cells():
         assert workloads.get(cell).prep == cell
     assert workloads.get("spacev-aker-0.6-n10000000").group == "scale-cache"
+
+
+def test_full_stream_mode(tuned, monkeypatch):
+    monkeypatch.setattr(common, "SCALE_MAXQ", None)
+    runs = load("scale-full-runs")
+    sets = runs.jobs("spacev", "spacev-aker-0.6-n1000000", 0.01, 4)[0][1]
+    assert not any(s.startswith("max_queries=") for s in sets)
+    assert "scale-full-runs" in value(sets, "out")
+    cell = "spacev-aker-0.6-n1000000"
+    assert "AKER_MAX_REQUESTS" not in bs.aker_tune_cmd(cell, 0.01)
+    assert "AKER_PREFIX_REQ=40000" in bs.aker_tune_cmd(cell, 0.01)
+
+
+def test_stash_aker_only_keeps_recal_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    monkeypatch.setattr(common, "RUNS", tmp_path / "runs")
+    import stash_scale_files as st
+
+    cell, budget = next(iter(st.sc.cells("spacev")))
+    recal = list(st.candidates(cell, budget))[:2]
+    aker = list(st.aker_paths(cell, budget))
+    for path in recal + aker:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x")
+    st.main(tmp_path / "stash", aker_only=True)
+    assert all(p.exists() for p in recal)
+    assert not any(p.exists() for p in aker)

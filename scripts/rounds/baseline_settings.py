@@ -288,7 +288,7 @@ def aker_tune_cmd(cell, budget, T=T0, k=10):
            f"AKER_PREFIX_REQ={AKER_PREFIX_DRY if dry else AKER_PREFIX} ")
     if dry:
         env += f"AKER_MAX_REQUESTS={common.DRY_QUERIES} "
-    elif common.SCALE_DISKANN and re.search(r"-n\d+$", cell):
+    elif common.SCALE_DISKANN and common.SCALE_MAXQ and re.search(r"-n\d+$", cell):
         env += f"AKER_MAX_REQUESTS={common.SCALE_MAXQ} "
     pool = f"{aker_tune_dir(k)}/{cell}/trace_b{budget:g}/POOL_FRAC"
     cmd = (f"{common.PY} scripts/rounds/baseline_settings.py stamp-aker {cell} {budget:g} {k} && "
