@@ -34,8 +34,7 @@ DRY_RES = "dry_tkext"
 QV = "qv"
 AKER = "aker"
 CELLS = {
-    "triviaqa": [dict(kind=QV, cell="triviaqa-ip-0.6", budget=0.01, k=5, T=0.9, ranked_only=True, pool_from="triviaqa2",
-                      stage_k=10)],
+    "triviaqa": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=10, T=0.95, pool_from="medrag", stage_medrag=True, batches=8)],
     "triviaqa2": [dict(kind=QV, cell="triviaqa-ip-0.6", budget=0.01, k=5, T=0.9, ranked_only=True)],
     "laion": [dict(kind=AKER, cell="rc-diffusiondb", budget=0.01, T=0.95, mode="aker"),
               dict(kind=AKER, cell="rc-diffusiondb", budget=0.01, T=0.95, mode="prox")],
@@ -61,6 +60,7 @@ def step_command(dataset: str, c: dict, out: Path, batches: int, dry: bool) -> s
         base += f" --k {c['k']}" + (f" --pool-from {c['pool_from']}" if c.get("pool_from") else "")
         base += " --ranked-only" if c.get("ranked_only") else ""
         base += f" --stage-k {c['stage_k']}" if c.get("stage_k") else ""
+        base += " --stage-medrag" if c.get("stage_medrag") else ""
     else:
         base += f" --mode {c['mode']}"
     return base
@@ -84,7 +84,7 @@ def hooks(run: str, dry: bool = False):
             if dry:
                 batches = DRY_REAL_QV.get(key(dataset), 0) if c["kind"] == QV and i == 0 else DRY_BATCHES[c["kind"]]
             else:
-                batches = BATCHES[key(dataset)]
+                batches = c.get("batches", BATCHES[key(dataset)])
             steps.append((label(c), step_command(dataset, c, out, batches, dry), str(out / "report.json"), []))
         return steps
 
@@ -159,6 +159,84 @@ def stage_store(store: Path, source: Path, label: str, rel: str, k: int) -> None
             shutil.copy(source / name, store / name)
 
 
+MEDRAG_DB_BYTES = 73482047360
+MEDRAG_MIN_FREE = 90e9
+MEDRAG_INPUTS = {
+    "datasets/aker/medrag-ip-docs.npy": "inputs/medrag/medrag-ip-docs.npy",
+    "{res}/online/medrag-ip-100k/meta.json": "inputs/micro/medrag/medrag/meta.json",
+    "{res}/online/medrag-ip-100k/q.npy": "inputs/micro/medrag/medrag/q.npy",
+    "{res}/online/medrag-ip-100k/streams.npz": "inputs/micro/medrag/medrag/streams.npz",
+    "{res}/backends/medrag-ip-100k/diskann.npz": "inputs/final/medrag/diskann/backends/medrag-ip-100k/diskann.npz",
+    "{res}/backends/medrag-ip-100k/diskann.json": "inputs/final/medrag/diskann/backends/medrag-ip-100k/diskann.json",
+    "{res}/backends/medrag-ip-100k-k100/diskann.npz": "inputs/final/medrag/diskann/backends/medrag-ip-100k-k100/diskann.npz",
+    "{res}/backends/medrag-ip-100k-k100/diskann.json": "inputs/final/medrag/diskann/backends/medrag-ip-100k-k100/diskann.json",
+}
+
+
+def s3_fetch(key: str, dest: Path) -> None:
+    """Downloads s3://bucket/key to dest unless dest exists."""
+    if dest.exists():
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(dest.name + ".part")
+    subprocess.run(["aws", "s3", "cp", f"s3://{os.environ['RECAL_BUCKET']}/{key}", str(part), "--only-show-errors"], check=True)
+    part.rename(dest)
+
+
+def stage_medrag(res_dir: Path, cell: str, budget: float, k: int, label: str, rel: str) -> None:
+    """Builds the MedRAG cell store of k on an instance that has no MedRAG data: base vectors, prep and DiskANN labels from the
+    S3 inputs, cell.json by baseline_settings qv-cell, then checked against the cell.json of the S3 copy of the MedRAG instance."""
+    if (res_dir / "cell.json").exists():
+        return
+    repo = common.REPO
+    if shutil.disk_usage(repo).free < MEDRAG_MIN_FREE and not (repo / "datasets/aker/medrag-ip-docs.npy").exists():
+        raise SystemExit(f"less than {MEDRAG_MIN_FREE / 1e9:.0f} GB free for the MedRAG base vectors")
+    for dest, key in MEDRAG_INPUTS.items():
+        if k != 100 and "k100" in dest:
+            continue
+        s3_fetch(key, repo / dest.format(res=common.RES))
+    db = repo / "datasets/aker/medrag-ip-docs.npy"
+    if db.stat().st_size != MEDRAG_DB_BYTES:
+        raise SystemExit(f"{db} has {db.stat().st_size} bytes, expected {MEDRAG_DB_BYTES}")
+    link = db.with_name("medrag-ip-docs-f32.npy")
+    if not link.exists():
+        link.symlink_to(db.name)
+    subprocess.run([common.PY, "scripts/rounds/baseline_settings.py", "qv-cell", cell, f"{budget:g}", str(k)], cwd=repo, check=True,
+                   env=dict(os.environ, PYTHONPATH=str(repo)))
+    copy = res_dir / "cell_medrag_copy.json"
+    subprocess.run(["aws", "s3", "cp", f"s3://{os.environ['RECAL_BUCKET']}/runs/final/t02-copy-baseline-runs/{label}/baseline_runs_copy/"
+                    f"files/{rel}/cell.json", str(copy), "--only-show-errors"], check=True)
+    built, theirs = load(res_dir / "cell.json"), load(copy)
+    differ = sorted(key for key in set(built) | set(theirs) if built.get(key) != theirs.get(key))
+    if differ:
+        (res_dir / "cell.json").rename(res_dir / "cell.json.rejected")
+        raise SystemExit(f"built cell.json differs from the MedRAG instance's in {differ}")
+
+
+def run_verify(a) -> int:
+    """Re-runs one stored full run of the store and compares hit rate and retention (runs are deterministic)."""
+    sys.path.insert(0, str(common.REPO / SIM))
+    import qv_det_final as qf
+    b = f"{a.budget:g}"
+    runs = qf.runs_dir(a.cell, b)
+    marker = runs.parent / "tk_ext_verified.json"
+    if marker.exists():
+        return 0
+    stored = finished_runs(runs)
+    if not stored:
+        raise SystemExit("no stored full run to verify against")
+    tag = sorted(stored)[0]
+    qf._run(a.cell, b, f"verify_{tag}", qf.extra_of(stored[tag]["args"]))
+    got = load(runs / f"verify_{tag}.json")
+    same = {key: got[key] == stored[tag][key] for key in ("hit_rate", "retention")}
+    result = dict(setting=tag, stored={key: stored[tag][key] for key in same}, rerun={key: got[key] for key in same}, same=same)
+    print(json.dumps(result), flush=True)
+    if not all(same.values()):
+        return 1
+    marker.write_text(json.dumps(result, indent=1))
+    return 0
+
+
 def seed_dry_store(src: Path, dst: Path) -> None:
     shutil.rmtree(dst, ignore_errors=True)
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns("timed_*", "*.log", "*.perq*"))
@@ -169,6 +247,16 @@ def run_qv(a) -> dict:
     res = bs.qv_res(a.k)
     cell_rel = f"{a.cell}/b{a.budget:g}"
     store = common.REPO / common.RES / res / cell_rel
+    if a.stage_medrag:
+        rel_src = f"{bs.qv_res(a.k)}/{cell_rel}"
+        stage_medrag(store, a.cell, a.budget, a.k, a.pool_from, rel_src)
+        copy_pool(store, a.pool_from, rel_src)
+        env_real = bs.qv_env(a.k, bs.QV_TUNE_CPUSET)
+        verified = subprocess.run(f"{env_real} {common.PY} scripts/rounds/tk_ext.py verify --cell {a.cell} --budget {a.budget:g} "
+                                  f"--target {a.target:g} --batches 0 --out {a.out}", shell=True, cwd=common.REPO,
+                                  env=dict(os.environ, PYTHONPATH=str(common.REPO))).returncode
+        if verified != 0:
+            raise SystemExit("the staged store does not reproduce a stored full run")
     if a.stage_k:
         stage_store(store, common.REPO / common.RES / bs.qv_res(a.stage_k) / cell_rel, a.pool_from, f"{res}/{cell_rel}", a.k)
     if a.dry:
@@ -306,7 +394,7 @@ def run_aker(a) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("kind", choices=(QV, AKER))
+    ap.add_argument("kind", choices=(QV, AKER, "verify"))
     ap.add_argument("--cell", required=True)
     ap.add_argument("--budget", type=float, required=True)
     ap.add_argument("--target", type=float, required=True)
@@ -316,9 +404,12 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--pool-from")
     ap.add_argument("--ranked-only", action="store_true")
+    ap.add_argument("--stage-medrag", action="store_true", help="fetch the MedRAG inputs from S3 and build the cell store here")
     ap.add_argument("--stage-k", type=int, help="create this cell's store from the one of this k when it has none")
     ap.add_argument("--dry", action="store_true")
     a = ap.parse_args()
+    if a.kind == "verify":
+        return run_verify(a)
     report = run_qv(a) if a.kind == QV else run_aker(a)
     (Path(a.out) / "report.json").write_text(json.dumps(report, indent=1))
     print(json.dumps(report), flush=True)

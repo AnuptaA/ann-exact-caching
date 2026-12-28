@@ -183,3 +183,42 @@ def test_stage_store_rejects_a_different_cell(tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         tk_ext.stage_store(store, source, "label", "rel", 5)
     assert not (store / "cell.json").exists() and not (store / "top.npy").exists()
+
+
+def medrag_fixture(tmp_path, monkeypatch, theirs):
+    sys.path.insert(0, str(ROOT / "scripts/rounds"))
+    import tk_ext
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.setattr(tk_ext.common, "REPO", repo)
+    monkeypatch.setattr(tk_ext, "MEDRAG_DB_BYTES", 4)
+    monkeypatch.setattr(tk_ext, "MEDRAG_MIN_FREE", 0)
+    monkeypatch.setenv("RECAL_BUCKET", "bucket")
+    store = tmp_path / "store"
+    store.mkdir()
+
+    def fake_run(cmd, check=False, cwd=None, env=None):
+        if cmd[0] == "aws":
+            dest = Path(cmd[4])
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(json.dumps(theirs) if dest.name == "cell_medrag_copy.json" else "data")
+        else:
+            (store / "cell.json").write_text(json.dumps(dict(n_db=5, k=10)))
+
+    monkeypatch.setattr(tk_ext.subprocess, "run", fake_run)
+    return tk_ext, store
+
+
+def test_stage_medrag_accepts_an_identical_cell(tmp_path, monkeypatch):
+    tk_ext, store = medrag_fixture(tmp_path, monkeypatch, dict(n_db=5, k=10))
+    tk_ext.stage_medrag(store, "medrag-ip-100k", 0.001, 10, "medrag", "rel")
+    assert (store / "cell.json").exists()
+    assert (tmp_path / "repo/datasets/aker/medrag-ip-docs-f32.npy").is_symlink()
+
+
+def test_stage_medrag_rejects_a_different_cell(tmp_path, monkeypatch):
+    tk_ext, store = medrag_fixture(tmp_path, monkeypatch, dict(n_db=6, k=10))
+    with pytest.raises(SystemExit):
+        tk_ext.stage_medrag(store, "medrag-ip-100k", 0.001, 10, "medrag", "rel")
+    assert not (store / "cell.json").exists()
