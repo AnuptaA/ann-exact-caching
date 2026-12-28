@@ -36,8 +36,7 @@ AKER = "aker"
 CELLS = {
     "triviaqa": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=10, T=0.95, pool_from="medrag", stage_medrag=True, batches=8)],
     "triviaqa2": [dict(kind=QV, cell="triviaqa-ip-0.6", budget=0.01, k=5, T=0.9, ranked_only=True)],
-    "laion": [dict(kind=AKER, cell="rc-diffusiondb", budget=0.01, T=0.95, mode="aker"),
-              dict(kind=AKER, cell="rc-diffusiondb", budget=0.01, T=0.95, mode="prox")],
+    "laion": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9, pool_from="medrag", stage_medrag=True, batches=8)],
     "medrag": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=10, T=0.95),
                dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=5, T=0.9, ranked_only=True),
                dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9)],
