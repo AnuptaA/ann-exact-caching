@@ -94,6 +94,22 @@ def test_skip_batches_leaves_out_the_first_untried_batches(tmp_path, monkeypatch
     assert calls == ["c7", "c8", "c9"]
 
 
+def test_first_setting_starts_the_batches_at_that_candidate(tmp_path, monkeypatch):
+    calls = qv_setup(tmp_path, monkeypatch, stored=["c0", "c9"], passing=set())
+    qd.confirm_until_floor({("w", "b"): cands(12)}, 3, 1, new_only=True, max_batches=2, first_setting="c8")
+    assert calls == ["c8", "c10", "c11"]
+
+
+def test_wait_for_driver_polls_until_the_process_is_gone(monkeypatch):
+    import subprocess
+    import tk_ext
+    codes = iter([0, 0, 1])
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, next(codes)))
+    monkeypatch.setattr(tk_ext.time, "sleep", lambda s: None)
+    tk_ext.wait_for_driver("w:b")
+    assert next(codes, None) is None
+
+
 def charge_store(tmp_path, monkeypatch, runs):
     monkeypatch.setattr(qd, "RES", tmp_path)
     monkeypatch.setattr(qd, "TARGET", 0.89)

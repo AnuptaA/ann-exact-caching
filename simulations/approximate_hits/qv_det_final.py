@@ -160,7 +160,7 @@ def meets_floor(w, b, tag):
 
 
 def confirm_until_floor(plan, batch, workers, stop_at=None, batch_minutes=0.0, new_only=False, max_batches=None,
-                        skip_batches=0):
+                        skip_batches=0, first_setting=None):
     """Full-stream runs of each cell's ordered candidates, `batch` at a time, until a batch holds a setting that meets the floor
     (or the candidates run out). A cell that already has a passing full run among its candidates is not run again. With stop_at
     (epoch seconds) no batch starts that would not end by then (batch_minutes). plan is cut to the candidates that were run
@@ -168,9 +168,12 @@ def confirm_until_floor(plan, batch, workers, stop_at=None, batch_minutes=0.0, n
     new_only: candidates that already have a full run count as tried and are skipped, and a stored passing run does not end the
     cell: the next batches of untried candidates run until one batch holds a pass (the selection then pools every full run).
     max_batches caps the batches started in this call. skip_batches drops the first skip_batches * batch of the untried candidates
-    (with new_only), so another run can take them."""
+    (with new_only), so another run can take them. first_setting drops the candidates before that setting in the candidate
+    order, whatever has run."""
     rest = {k: list(cs) for k, cs in plan.items()}
     plan.clear()
+    if first_setting is not None:
+        rest = {k: cs[[tag for tag, _ in cs].index(first_setting):] for k, cs in rest.items()}
     if new_only:
         rest = {k: [c for c in cs if not finished(runs_dir(*k) / f"full_{c[0]}.json")] for k, cs in rest.items()}
         rest = {k: cs[skip_batches * batch:] for k, cs in rest.items()}
@@ -301,6 +304,7 @@ def main():
     ap.add_argument("--ranked-only", action="store_true", help="with --until-floor: only the candidates whose prefix retention "
                     "meets the floor (the cell's ranked list)")
     ap.add_argument("--skip-batches", type=int, default=0, help="with --new-runs-only: leave out the first N batches of untried candidates")
+    ap.add_argument("--first-setting", help="with --until-floor: leave out the candidates before this setting in the candidate order")
     ap.add_argument("--max-batches", type=int, help="with --until-floor: start at most this many batches")
     ap.add_argument("--charge-limit", type=float, help="with --until-floor: a pass also needs a charge share of the budget at "
                     "most this (see charge_share)")
@@ -336,7 +340,7 @@ def main():
         if a.until_floor:
             stop_at = datetime.fromisoformat(a.stop_at.replace("Z", "+00:00")).timestamp() if a.stop_at else None
             stopped = confirm_until_floor(plan, a.top, a.workers, stop_at, a.batch_minutes, a.new_runs_only, a.max_batches,
-                                          a.skip_batches)
+                                          a.skip_batches, a.first_setting)
             write_tried(plan, a.out_suffix, stopped)
         else:
             confirm(plan, a.workers)

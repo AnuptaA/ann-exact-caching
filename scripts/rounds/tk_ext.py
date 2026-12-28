@@ -36,7 +36,7 @@ AKER = "aker"
 CELLS = {
     "triviaqa": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9, pool_from="medrag", stage_medrag=True, skip_batches=17, batches=1)],
     "triviaqa2": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9, pool_from="medrag", stage_medrag=True, skip_batches=19, batches=1)],
-    "laion": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9, pool_from="medrag", stage_medrag=True, batches=8)],
+    "laion": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9, pool_from="medrag", stage_medrag=True, first_setting="D0.3_m2_p0.5_r16x8", wait_driver=True, batches=3)],
     "medrag": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9, skip_batches=8, batches=8)],
 }
 BATCHES = {"triviaqa": 3, "triviaqa2": 3, "laion": 30, "medrag": 6}
@@ -57,6 +57,8 @@ def step_command(dataset: str, c: dict, out: Path, batches: int, dry: bool) -> s
         base += f" --k {c['k']}" + (f" --pool-from {c['pool_from']}" if c.get("pool_from") else "")
         base += " --ranked-only" if c.get("ranked_only") else ""
         base += f" --skip-batches {c['skip_batches']}" if c.get("skip_batches") else ""
+        base += f" --first-setting {c['first_setting']}" if c.get("first_setting") else ""
+        base += " --wait-driver" if c.get("wait_driver") else ""
         base += f" --stage-k {c['stage_k']}" if c.get("stage_k") else ""
         base += " --stage-medrag" if c.get("stage_medrag") else ""
     else:
@@ -240,8 +242,19 @@ def seed_dry_store(src: Path, dst: Path) -> None:
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns("timed_*", "*.log", "*.perq*"))
 
 
+def wait_for_driver(cell: str, poll_seconds: int = 60, max_hours: float = 8) -> None:
+    """Waits until no qv_det_final process of the cell is running (a driver started outside the rounds)."""
+    deadline = time.time() + max_hours * 3600
+    while subprocess.run(["pgrep", "-f", f"qv_det_final.py {cell}"], capture_output=True).returncode == 0:
+        if time.time() > deadline:
+            raise SystemExit(f"a qv_det_final run of {cell} is still running after {max_hours:g} h")
+        time.sleep(poll_seconds)
+
+
 def run_qv(a) -> dict:
     import baseline_settings as bs
+    if a.wait_driver:
+        wait_for_driver(a.cell)
     res = bs.qv_res(a.k)
     cell_rel = f"{a.cell}/b{a.budget:g}"
     store = common.REPO / common.RES / res / cell_rel
@@ -292,6 +305,7 @@ def run_qv(a) -> dict:
     started = time.time()
     rc = 0
     skip = f"--skip-batches {a.skip_batches} " if a.skip_batches else ""
+    skip += f"--first-setting {a.first_setting} " if a.first_setting else ""
     if not found_earlier:
         rc = subprocess.run(
             f"{env} {common.PY} {SIM}/qv_det_final.py {cell} --workers 8 --until-floor --max-confirm 1000 --new-runs-only "
@@ -404,6 +418,8 @@ def main() -> int:
     ap.add_argument("--pool-from")
     ap.add_argument("--ranked-only", action="store_true")
     ap.add_argument("--skip-batches", type=int, default=0)
+    ap.add_argument("--first-setting")
+    ap.add_argument("--wait-driver", action="store_true", help="wait until no other qv_det_final run of this cell is running")
     ap.add_argument("--stage-medrag", action="store_true", help="fetch the MedRAG inputs from S3 and build the cell store here")
     ap.add_argument("--stage-k", type=int, help="create this cell's store from the one of this k when it has none")
     ap.add_argument("--dry", action="store_true")
