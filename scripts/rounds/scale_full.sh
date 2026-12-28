@@ -21,6 +21,10 @@ if [ "$DRY" = dry ]; then
 fi
 OUT=/data/runs/final/$ROUND/$LABEL
 S3="s3://${RECAL_BUCKET}/runs/final/$ROUND/$LABEL"
+if [ -n "$(aws s3 ls "$S3/phases.tsv" 2>/dev/null)" ]; then
+    echo "own outputs exist; nothing to do"
+    exit 1
+fi
 mkdir -p "$OUT"
 : > "$OUT/phases.tsv"
 sync_out() {
