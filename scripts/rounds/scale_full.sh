@@ -62,7 +62,7 @@ for n in $SIZES; do
         grep -q '"tuning"' "$RES/backends/spacev-aker-$z-n$n/diskann.json" || { echo "$n $z: list not retuned" > "$OUT/STOP_list.txt"; sync_out; exit 1; }
     done
 done
-PYTHONPATH=. "$PY" scripts/rounds/stash_scale_files.py "$RES/_stash_before_$ROUND" --all > "$OUT/stash.log" 2>&1 || exit 1
+PYTHONPATH=. "$PY" scripts/rounds/stash_scale_files.py "$RES/_stash_before_$ROUND" ${RECAL_STASH_MODE:---all} > "$OUT/stash.log" 2>&1 || exit 1
 status=0
 for r in scale-cache-prep scale-cache-tune scale-full-runs scale-full-aker; do
     phase "$r" "$PY" scripts/rounds/run.py "$r" spacev || { status=$?; echo "$r failed" >> "$OUT/FAILED_PHASES"; }

@@ -26,13 +26,19 @@ def job_folders(cell, budget):
     return sorted(folder.glob(f"*_{cell}_b{budget:g}_*")) if folder.exists() else []
 
 
+def full_run_folders(cell, budget):
+    """Run folders of the ReCal final runs of a cell (their DONE markers would make a rerun skip them)."""
+    folder = common.RUNS / "scale-full-runs" / "spacev"
+    return sorted(folder.glob(f"{cell}_b{budget:g}_s*")) if folder.exists() else []
+
+
 def aker_paths(cell, budget):
     """Tuned setting and tuning folder of Aker and Proximity+ (earlier runs there are capped at 40,000 requests)."""
     yield common.REPO / bs.tuned_path("aker", cell, budget, bs.T0, 10)
     yield common.REPO / bs.calib_dir(cell, budget, 10)
 
 
-def main(dest: Path, aker_only: bool = False, with_aker_dirs: bool = False) -> None:
+def main(dest: Path, aker_only: bool = False, with_aker_dirs: bool = False, recal_only: bool = False) -> None:
     moved = 0
     for cell, budget in sc.cells("spacev"):
         if aker_only:
@@ -44,7 +50,8 @@ def main(dest: Path, aker_only: bool = False, with_aker_dirs: bool = False) -> N
                     print(f"moved {path.relative_to(common.REPO)}")
                     moved += 1
             continue
-        paths = list(candidates(cell, budget)) + (list(aker_paths(cell, budget)) if with_aker_dirs else [])
+        paths = list(candidates(cell, budget))[:2] if recal_only else list(candidates(cell, budget))
+        paths += list(aker_paths(cell, budget)) if with_aker_dirs else []
         for path in paths:
             if not path.exists():
                 continue
@@ -53,7 +60,7 @@ def main(dest: Path, aker_only: bool = False, with_aker_dirs: bool = False) -> N
             shutil.move(str(path), str(target))
             print(f"moved {path.relative_to(common.REPO)}")
             moved += 1
-        for folder in job_folders(cell, budget):
+        for folder in job_folders(cell, budget) + (full_run_folders(cell, budget) if recal_only else []):
             target = dest / "runs" / folder.name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(folder), str(target))
@@ -63,4 +70,4 @@ def main(dest: Path, aker_only: bool = False, with_aker_dirs: bool = False) -> N
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), "--aker-only" in sys.argv, "--all" in sys.argv)
+    main(Path(sys.argv[1]), "--aker-only" in sys.argv, "--all" in sys.argv, "--recal-only" in sys.argv)
