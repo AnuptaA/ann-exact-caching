@@ -62,3 +62,20 @@ def test_batches_stop_at_pass(tmp_path, monkeypatch):
     assert new == 5
     assert not any(r["passes"] for r in list(tried.values())[:3])
     assert any(r["passes"] for r in tried.values())
+
+
+def test_run_cell_writes_summary(tmp_path, monkeypatch):
+    pre, full = setup(tmp_path, monkeypatch)
+    d, coord = 10, 1
+    per_obj = aker_bytes.bytes_of(aker_bytes.parse_status(STATUS), d, coord, 10, False)
+    n_db = int(per_obj / (0.01 * d * coord))
+    monkeypatch.setattr(sb, "geometry", lambda prep: (n_db, d, coord))
+
+    def fake_run(todo, workers, core):
+        for prep, b, series, x in todo:
+            write(full, series, x, 0.4, 0.95)
+
+    monkeypatch.setattr(sb.aker_tune, "run_jobs", fake_run)
+    out = sb.run_cell("cell", 0.01, 2)
+    assert out["prox"]["passed"] and out["aker"]["ranked"] == 0
+    assert (full / "BASELINES.json").exists()

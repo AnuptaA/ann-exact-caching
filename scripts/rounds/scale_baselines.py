@@ -121,7 +121,7 @@ def run_cell(prep, budget, workers, k=10):
         best = best_passing(folder, budget, k, geom, mode)
         out[mode] = dict(ranked=len(ranked), tried=len(tried), new_runs=new, remaining=len(ranked) - len(tried),
                          passed=best is not None, best=best, runs=sorted(tried.values(), key=lambda r: r["rank"]))
-        print(json.dumps({m: {a: b for a, b in out[mode].items() if a != "runs"}}), flush=True)
+        print(json.dumps({mode: {a: b for a, b in out[mode].items() if a != "runs"}}), flush=True)
     (folder / "BASELINES.json").write_text(json.dumps(out, indent=1))
     return out
 
