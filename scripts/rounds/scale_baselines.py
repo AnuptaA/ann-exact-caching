@@ -73,9 +73,11 @@ def row(folder, series, x, rank, budget, k, geom):
                 charge=round(ratio, 5), passes=bool(s["retention_vs_backend"] >= FLOOR and ratio <= CHARGE_TOL))
 
 
-def confirm_mode(prep, budget, mode, workers, k, geom):
-    folder = aker_tune.cell_dir(prep, f"{budget:g}")
+def confirm_mode(prep, budget, mode, workers, k, geom, suffix=""):
+    """suffix: result folder tail (a resized-pool attempt); the ranking always comes from the prefix stage."""
     ranked = aker_tune.ranked_aker(prep, f"{budget:g}", mode)
+    aker_tune.DIRSUF = suffix
+    folder = aker_tune.cell_dir(prep, f"{budget:g}")
     tried = {}
     start, size = 0, FIRST_BATCH
     new = 0
