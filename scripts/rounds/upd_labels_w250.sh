@@ -52,7 +52,8 @@ d = np.load(sys.argv[1] + "/deep.npy")
 print("answers equal", bool(a.shape == b.shape and (a == b).all()), "deep shape", d.shape)
 PYEOF
     (cd "$lab" && sha256sum answer.npy deep.npy ids.npy labels.json > SHA256SUMS)
-    aws s3 sync "$lab" "$LAB/$sch" --only-show-errors
+    aws s3 sync "$lab" "$LAB/$sch" --exclude SHA256SUMS --only-show-errors &&
+        aws s3 cp "$lab/SHA256SUMS" "$LAB/$sch/SHA256SUMS" --only-show-errors
 done
 aws s3 sync "$OUT" "$S3" --only-show-errors
 exit $status
