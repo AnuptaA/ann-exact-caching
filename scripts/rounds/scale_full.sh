@@ -37,12 +37,25 @@ phase() {
     sync_out
     return $rc
 }
+if [ -n "$RECAL_WAIT_RETUNE" ]; then
+    W=s3://${RECAL_BUCKET}/runs/final/$RECAL_WAIT_RETUNE/results_copy/backends
+    t_end=$(($(date +%s) + 14400))
+    for n in $SIZES; do
+        for f in spacev-aker-0.6-n$n/diskann.npz spacev-aker-0.99-n$n/diskann.npz spacev-aker-0.99-n$n/diskann_pool_tuned.json; do
+            until aws s3 ls "$W/$f" > /dev/null 2>&1; do
+                [ "$(date +%s)" -gt "$t_end" ] && { echo "$n: retune output not found" > "$OUT/STOP_wait.txt"; sync_out; exit 1; }
+                sleep 60
+            done
+        done
+    done
+    sleep 120
+fi
 phase fetch_inputs bash -c "
     R=s3://${RECAL_BUCKET}/inputs/final/spacev
     aws s3 sync \$R/datasets/aker datasets/aker --exclude 'SHA256SUMS*' --only-show-errors &&
     aws s3 sync \$R/diskann/results/backends $RES/backends --only-show-errors &&
     aws s3 sync \$R/results/online $RES/online --only-show-errors &&
-    for S in $SYNC; do aws s3 sync s3://${RECAL_BUCKET}/runs/final/\$S/spacev/results_copy $RES --only-show-errors || exit 1; done" || exit 1
+    for S in $SYNC; do case \$S in */*) P=\$S;; *) P=\$S/spacev;; esac; aws s3 sync s3://${RECAL_BUCKET}/runs/final/\$P/results_copy $RES --only-show-errors || exit 1; done" || exit 1
 for n in $SIZES; do
     for z in 0.6 0.99; do
         grep -q '"tuning"' "$RES/backends/spacev-aker-$z-n$n/diskann.json" || { echo "$n $z: list not retuned" > "$OUT/STOP_list.txt"; sync_out; exit 1; }
