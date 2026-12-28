@@ -1,9 +1,9 @@
 #!/bin/bash
-# u089-vark-r250: laion. K reruns of spacev, triviaqa and medrag, one after the other.
+# u091-vark-r250: laion. K reruns of spacev, triviaqa and medrag, one after the other.
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
 export RECAL_BUCKET="${RECAL_BUCKET:?set RECAL_BUCKET}"
 PY="${RECAL_PY:-.venv-core/bin/python}"
-RND=u089-vark-r250
+RND=u091-vark-r250
 RES=simulations/approximate_hits/results
 O=s3://${RECAL_BUCKET}
 if [ -n "$(aws s3 ls $O/runs/final/$RND/ | head -1)" ] || [ -e /data/runs/final/$RND ]; then
