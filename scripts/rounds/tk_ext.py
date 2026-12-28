@@ -35,9 +35,8 @@ QV = "qv"
 AKER = "aker"
 CELLS = {
     "triviaqa": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9, pool_from="medrag", stage_medrag=True, skip_batches=17, batches=1)],
-    "triviaqa2": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9, pool_from="medrag", stage_medrag=True, skip_batches=19, batches=1)],
+    "triviaqa2": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9, pool_from="medrag", stage_medrag=True, first_setting="D0.3_m2_p0.9_r32x16_c5000", batches=1)],
     "laion": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9, pool_from="medrag", stage_medrag=True, first_setting="D0.3_m2_p0.5_r16x8", wait_driver=True, batches=3)],
-    "medrag": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9, first_setting="D0.3_m2_p0.9_r32x16_c5000", batches=1)],
 }
 BATCHES = {"triviaqa": 3, "triviaqa2": 3, "laion": 30, "medrag": 6}
 DRY_BATCHES = {QV: 0, AKER: 1}
