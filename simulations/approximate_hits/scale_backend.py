@@ -56,6 +56,7 @@ def main():
     ap.add_argument("--threads", type=int, default=32)
     ap.add_argument("--build-gb", type=int, default=90, help="build memory limit of the disk index (GB)")
     ap.add_argument("--beam", type=int, default=32)
+    ap.add_argument("--grid", type=int, nargs="+", default=None, help="retune: search lists to try, ascending")
     ap.add_argument("--target", type=float, default=0.95)
     ap.add_argument("--nodes", type=int, default=None, help="base node cache for the latency (default: SPACEV's, node_cache.json)")
     a = ap.parse_args()
@@ -140,7 +141,8 @@ def retune(a, p, ix):
         return ids.astype(np.int64)
 
     curve, L = {}, None
-    for L_ in HEADLINE_GRID:
+    grid = sorted(getattr(a, "grid", None) or HEADLINE_GRID)
+    for L_ in grid:
         r = recall(np.asarray(truth[req, :10]), search(req, 10, L_), 10)
         curve[L_] = r
         logger.info(f"{p.name} L {L_}: recall@10 on requests {r:.4f}")
@@ -166,7 +168,7 @@ def retune(a, p, ix):
     np.savez(out / "diskann.npz", **{"answer_0.95": ans.astype(np.int32), "deep_0.95": deep.astype(np.int32)})
     res = dict(old, curve={str(k): v for k, v in curve.items()}, targets={"0.95": stats},
                tuning={"rule": "headline", "sample": "5000 requests after warm-up, seed 3, with repeats",
-                       "warmup": warm, "grid": HEADLINE_GRID, "previous_list": old_stats["effort"]})
+                       "warmup": warm, "grid": grid, "previous_list": old_stats["effort"]})
     (out / "diskann.json").write_text(json.dumps(res, indent=1))
     logger.info(f"wrote {out}/diskann.npz, .json")
 

@@ -1,10 +1,11 @@
 #!/bin/bash
 # Search lists of the scaling sizes by the headline rule, answers searched again at the new list (deep lists kept).
 # Runs where the disk indexes are. Untimed.
-# Usage: scale_retune.sh <round name> <instance label> "<sizes>"
+# Usage: scale_retune.sh <round name> <instance label> "<sizes>" "<search list grid>"
 ROUND=$1
 LABEL=$2
 SIZES=$3
+GRID=$4
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
 export RECAL_BUCKET="${RECAL_BUCKET:?set RECAL_BUCKET}"
 PY="${RECAL_ANN_PY:-.venv-ann/bin/python}"
@@ -34,7 +35,7 @@ for n in $SIZES; do
     done
     t0=$(date +%s)
     PYTHONPATH=. "$PY" simulations/approximate_hits/scale_backend.py retune --n $n \
-        --index-dir "$RES/backends/spacev-n$n/diskann" > "$OUT/retune_$n.log" 2>&1
+        --grid $GRID --index-dir "$RES/backends/spacev-n$n/diskann" > "$OUT/retune_$n.log" 2>&1
     rc=$?
     printf "%s\tretune\t%s\t%s\n" "$n" "$rc" "$(($(date +%s) - t0))" >> "$OUT/phases.tsv"
     [ $rc -ne 0 ] && status=$rc
