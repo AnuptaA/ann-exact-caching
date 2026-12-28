@@ -34,7 +34,7 @@ DRY_RES = "dry_tkext"
 QV = "qv"
 AKER = "aker"
 CELLS = {
-    "triviaqa": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9, pool_from="medrag", stage_medrag=True, skip_batches=16, batches=8)],
+    "triviaqa": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9, pool_from="medrag", stage_medrag=True, skip_batches=16, batches=2)],
     "triviaqa2": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9, pool_from="medrag", stage_medrag=True, skip_batches=19, batches=1)],
     "laion": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9, pool_from="medrag", stage_medrag=True, batches=8)],
     "medrag": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9, skip_batches=8, batches=8)],
