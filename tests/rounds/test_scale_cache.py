@@ -150,3 +150,42 @@ def test_stash_aker_only_keeps_recal_files(tmp_path, monkeypatch):
     st.main(tmp_path / "stash", aker_only=True)
     assert all(p.exists() for p in recal)
     assert not any(p.exists() for p in aker)
+
+
+def test_retune_uses_request_sample_and_keeps_deep(tmp_path, monkeypatch):
+    import argparse
+    import numpy as np
+    from simulations.approximate_hits import scale_backend as sb
+
+    monkeypatch.setattr(sb, "RES", tmp_path / "res")
+    prep = tmp_path / "res" / "online" / "w-n1"
+    prep.mkdir(parents=True)
+    n_q = 50
+    np.save(prep / "q.npy", np.zeros((n_q, 2), dtype=np.float32))
+    truth = np.tile(np.arange(500), (n_q, 1))
+    np.save(prep / "top500.npy", truth)
+    np.savez(prep / "streams.npz", trace=np.arange(200) % n_q)
+    out = tmp_path / "res" / "backends" / prep.name
+    out.mkdir(parents=True)
+    deep = truth[:, :500].astype(np.int32)
+    np.savez(out / "diskann.npz", **{"answer_0.95": deep[:, :20], "deep_0.95": deep})
+    old = {"targets": {"0.95": {"effort": 64, "recall_deep_at_k": 1.0, "recall_deep_at_R": 1.0}}}
+    (out / "diskann.json").write_text(json.dumps(old))
+    seen = []
+
+    class Ix:
+        def batch_search(self, x, k_neighbors, complexity, beam_width, num_threads):
+            seen.append((k_neighbors, complexity))
+            ids = np.tile(np.arange(k_neighbors), (len(x), 1))
+            if complexity < 160:
+                ids[:, 0] = -1
+            return ids, None
+
+    args = argparse.Namespace(beam=32, threads=1, target=0.95)
+    sb.retune(args, prep, Ix())
+    res = json.loads((out / "diskann.json").read_text())
+    assert res["targets"]["0.95"]["effort"] == 160
+    assert res["tuning"]["previous_list"] == 64
+    assert (out / "diskann_pool_tuned.json").exists() and (out / "diskann_pool_tuned.npz").exists()
+    assert all(k != 500 for k, _ in seen)
+    assert np.array_equal(np.load(out / "diskann.npz")["deep_0.95"], deep)

@@ -26,6 +26,7 @@ import numpy as np
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%H:%M:%S")
 logger = logging.getLogger(__name__)
 RES = Path("simulations/approximate_hits/results")
+HEADLINE_GRID = [100, 128, 160, 200, 256, 320, 400, 512]
 GRID = [10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 160, 200, 256, 320, 400, 512, 640, 800, 1000]
 BIG = Path("datasets/aker/spacev1b/spacev-100m-f32.npy")
 
@@ -49,7 +50,7 @@ def recall(truth, ids, k):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("phase", choices=["build", "answers", "latency"])
+    ap.add_argument("phase", choices=["build", "answers", "retune", "latency"])
     ap.add_argument("--n", type=int, required=True)
     ap.add_argument("--index-dir", required=True)
     ap.add_argument("--threads", type=int, default=32)
@@ -76,6 +77,11 @@ def main():
         return
     from simulations.approximate_hits.diskann_aio import open_disk_index
     nc = int(json.loads((RES / "backends" / "spacev-aker-0.6" / "node_cache.json").read_text())["chosen"]["nodes"])
+    if a.phase == "retune":
+        ix = open_disk_index(max_wait=3600, index_directory=a.index_dir, num_threads=a.threads, num_nodes_to_cache=0, index_prefix="ann")
+        for p in preps:
+            retune(a, p, ix)
+        return
     if a.phase == "answers":
         ix = open_disk_index(max_wait=3600, index_directory=a.index_dir, num_threads=a.threads, num_nodes_to_cache=0, index_prefix="ann")
         for p in preps:                   # each Zipf stream has its own query pool (q.npy), as at 10M (backends/spacev-aker-<z>)
@@ -103,6 +109,60 @@ def main():
         res["latency"] = {"node_cache": int(nodes), "L": L, **summary(lat), "n": int(len(lat))}
         (bo / "diskann.json").write_text(json.dumps(res, indent=1))
         logger.info(f"{p.name}: {summary(lat)}")
+
+
+def retune(a, p, ix):
+    """Search list by the headline rule (select_backend.py, workload_recall.py): the smallest list of HEADLINE_GRID
+    whose recall@10 on 5,000 requests drawn from the stream after the warm-up (with repeats, seed 3) reaches the
+    target. Answers are searched again at that list; the deep lists (complexity 500 at any list <= 500) are kept.
+    The previous diskann.json/.npz are kept as diskann_pool_tuned.*"""
+    out = RES / "backends" / p.name
+    old_npz = out / "diskann.npz"
+    if (out / "diskann_pool_tuned.json").exists():
+        logger.info(f"{out}: already retuned")
+        return
+    q = np.load(p / "q.npy")
+    xs = q.astype(np.int8)
+    truth = np.load(p / "top500.npy", mmap_mode="r")
+    stream = np.asarray(np.load(p / "streams.npz")["trace"], dtype=np.int64)
+    warm = min(20000, len(stream) // 5)
+    req = np.random.default_rng(3).choice(stream[warm:], 5000, replace=True)
+
+    def search(idx, k, L):
+        ids, _ = ix.batch_search(np.ascontiguousarray(xs[idx]), k_neighbors=k, complexity=max(L, k), beam_width=a.beam,
+                                 num_threads=a.threads)
+        return ids.astype(np.int64)
+
+    curve, L = {}, None
+    for L_ in HEADLINE_GRID:
+        r = recall(np.asarray(truth[req, :10]), search(req, 10, L_), 10)
+        curve[L_] = r
+        logger.info(f"{p.name} L {L_}: recall@10 on requests {r:.4f}")
+        if r >= a.target:
+            L = L_
+            break
+    if L is None:
+        raise SystemExit("target not reached")
+    old = json.loads((out / "diskann.json").read_text())
+    deep = np.load(old_npz)["deep_0.95"]
+    if len(deep) != len(q):
+        raise SystemExit(f"{old_npz}: deep lists do not cover the query pool")
+    allq = np.arange(len(q))
+    t0 = time.time()
+    ans = np.concatenate([search(allq[c:c + 8192], 20, L) for c in range(0, len(q), 8192)])
+    old_stats = old["targets"]["0.95"]
+    stats = {"effort": L, "beam": a.beam, "recall_answer_at_k": recall(np.asarray(truth[:, :10]), ans, 10),
+             "recall_deep_at_k": old_stats["recall_deep_at_k"], "recall_deep_at_R": old_stats["recall_deep_at_R"],
+             "answer_s": time.time() - t0}
+    logger.info(f"{p.name} retuned: {stats}")
+    (out / "diskann.json").rename(out / "diskann_pool_tuned.json")
+    old_npz.rename(out / "diskann_pool_tuned.npz")
+    np.savez(out / "diskann.npz", **{"answer_0.95": ans.astype(np.int32), "deep_0.95": deep.astype(np.int32)})
+    res = dict(old, curve={str(k): v for k, v in curve.items()}, targets={"0.95": stats},
+               tuning={"rule": "headline", "sample": "5000 requests after warm-up, seed 3, with repeats",
+                       "warmup": warm, "grid": HEADLINE_GRID, "previous_list": old_stats["effort"]})
+    (out / "diskann.json").write_text(json.dumps(res, indent=1))
+    logger.info(f"wrote {out}/diskann.npz, .json")
 
 
 def answers(a, p, ix, nc):
