@@ -26,7 +26,7 @@ import numpy as np
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%H:%M:%S")
 logger = logging.getLogger(__name__)
 RES = Path("simulations/approximate_hits/results")
-HEADLINE_GRID = [100, 128, 160, 200, 256, 320, 400, 512]
+HEADLINE_GRID = [64, 80, 96, 100, 128, 160, 200, 256, 320, 400, 512]
 GRID = [10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 160, 200, 256, 320, 400, 512, 640, 800, 1000]
 BIG = Path("datasets/aker/spacev1b/spacev-100m-f32.npy")
 
@@ -111,8 +111,16 @@ def main():
         logger.info(f"{p.name}: {summary(lat)}")
 
 
+def request_sample(p):
+    """(warm-up, 5,000 requests drawn with repeats from the stream after it, seed 3): workload_recall.py's sample."""
+    stream = np.asarray(np.load(p / "streams.npz")["trace"], dtype=np.int64)
+    warm = min(20000, len(stream) // 5)
+    return warm, np.random.default_rng(3).choice(stream[warm:], 5000, replace=True)
+
+
 def retune(a, p, ix):
-    """Search list by the headline rule (select_backend.py, workload_recall.py): the smallest list of HEADLINE_GRID
+    """Search list by the headline rule (select_backend.py, workload_recall.py): the smallest list of HEADLINE_GRID (the
+    headline's 100.. plus the scaling grid's 64, 80, 96)
     whose recall@10 on 5,000 requests drawn from the stream after the warm-up (with repeats, seed 3) reaches the
     target. Answers are searched again at that list; the deep lists (complexity 500 at any list <= 500) are kept.
     The previous diskann.json/.npz are kept as diskann_pool_tuned.*"""
@@ -124,9 +132,7 @@ def retune(a, p, ix):
     q = np.load(p / "q.npy")
     xs = q.astype(np.int8)
     truth = np.load(p / "top500.npy", mmap_mode="r")
-    stream = np.asarray(np.load(p / "streams.npz")["trace"], dtype=np.int64)
-    warm = min(20000, len(stream) // 5)
-    req = np.random.default_rng(3).choice(stream[warm:], 5000, replace=True)
+    warm, req = request_sample(p)
 
     def search(idx, k, L):
         ids, _ = ix.batch_search(np.ascontiguousarray(xs[idx]), k_neighbors=k, complexity=max(L, k), beam_width=a.beam,
