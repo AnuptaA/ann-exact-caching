@@ -8,6 +8,7 @@ if [ -n "$(aws s3 ls $O/runs/final/u095-tq250-cost-gradual/ | head -1)" ] || [ -
     echo "own outputs exist; nothing to do"
     exit 1
 fi
+aws s3 ls "$O/ops/rounds/u085-tq250-cost-burst/medrag.DONE" > /dev/null || { echo "u085 (the same code on this machine) has not passed"; exit 1; }
 bash scripts/rounds/tq_update_inputs_w250.sh "gradual" || exit 1
 export RECAL_UPD_SCHEDULES=gradual
 export RECAL_UPD_VARIANTS=debt
