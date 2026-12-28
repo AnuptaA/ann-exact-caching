@@ -37,9 +37,7 @@ CELLS = {
     "triviaqa": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=5, T=0.9, ranked_only=True, pool_from="medrag", stage_medrag=True, batches=8)],
     "triviaqa2": [dict(kind=QV, cell="triviaqa-ip-0.6", budget=0.01, k=5, T=0.9, ranked_only=True)],
     "laion": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9, pool_from="medrag", stage_medrag=True, batches=8)],
-    "medrag": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=10, T=0.95),
-               dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=5, T=0.9, ranked_only=True),
-               dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9)],
+    "medrag": [dict(kind=QV, cell="medrag-ip-100k", budget=0.001, k=100, T=0.9, skip_batches=8, batches=8)],
 }
 BATCHES = {"triviaqa": 3, "triviaqa2": 3, "laion": 30, "medrag": 6}
 DRY_BATCHES = {QV: 0, AKER: 1}
@@ -58,6 +56,7 @@ def step_command(dataset: str, c: dict, out: Path, batches: int, dry: bool) -> s
     if c["kind"] == QV:
         base += f" --k {c['k']}" + (f" --pool-from {c['pool_from']}" if c.get("pool_from") else "")
         base += " --ranked-only" if c.get("ranked_only") else ""
+        base += f" --skip-batches {c['skip_batches']}" if c.get("skip_batches") else ""
         base += f" --stage-k {c['stage_k']}" if c.get("stage_k") else ""
         base += " --stage-medrag" if c.get("stage_medrag") else ""
     else:
@@ -292,10 +291,11 @@ def run_qv(a) -> dict:
     suffix = f"_{out.parent.parent.name[:4]}"
     started = time.time()
     rc = 0
+    skip = f"--skip-batches {a.skip_batches} " if a.skip_batches else ""
     if not found_earlier:
         rc = subprocess.run(
             f"{env} {common.PY} {SIM}/qv_det_final.py {cell} --workers 8 --until-floor --max-confirm 1000 --new-runs-only "
-            f"{'--ranked-only ' if a.ranked_only else ''}--pool-full --max-batches {a.batches} --charge-limit {CHARGE_LIMIT:g} --out-suffix {suffix} {flags}",
+            f"{'--ranked-only ' if a.ranked_only else ''}--pool-full --max-batches {a.batches} {skip}--charge-limit {CHARGE_LIMIT:g} --out-suffix {suffix} {flags}",
             shell=True, cwd=common.REPO).returncode
     seconds = time.time() - started
     tried_file = store / f"ext_tried{suffix}.json"
@@ -403,6 +403,7 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--pool-from")
     ap.add_argument("--ranked-only", action="store_true")
+    ap.add_argument("--skip-batches", type=int, default=0)
     ap.add_argument("--stage-medrag", action="store_true", help="fetch the MedRAG inputs from S3 and build the cell store here")
     ap.add_argument("--stage-k", type=int, help="create this cell's store from the one of this k when it has none")
     ap.add_argument("--dry", action="store_true")

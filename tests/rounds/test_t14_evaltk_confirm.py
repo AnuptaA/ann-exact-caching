@@ -88,6 +88,12 @@ def test_max_batches_caps_new_batches(tmp_path, monkeypatch):
     assert calls == ["c1", "c2", "c3", "c4", "c5", "c6"]
 
 
+def test_skip_batches_leaves_out_the_first_untried_batches(tmp_path, monkeypatch):
+    calls = qv_setup(tmp_path, monkeypatch, stored=["c0"], passing=set())
+    qd.confirm_until_floor({("w", "b"): cands(12)}, 3, 1, new_only=True, max_batches=1, skip_batches=2)
+    assert calls == ["c7", "c8", "c9"]
+
+
 def charge_store(tmp_path, monkeypatch, runs):
     monkeypatch.setattr(qd, "RES", tmp_path)
     monkeypatch.setattr(qd, "TARGET", 0.89)
