@@ -110,3 +110,11 @@ def test_stash_moves_old_tuning_state_and_aker_files(tmp_path, monkeypatch):
     st.main(tmp_path / "stash")
     assert not any(p.exists() for p in made)
     assert all((tmp_path / "stash" / p.relative_to(tmp_path)).read_text() == "old" for p in made)
+
+
+def test_every_scale_cell_has_a_workload():
+    from simulations.approximate_hits import workloads
+
+    for cell, _ in bs.scale_cells():
+        assert workloads.get(cell).prep == cell
+    assert workloads.get("spacev-aker-0.6-n10000000").group == "scale-cache"
