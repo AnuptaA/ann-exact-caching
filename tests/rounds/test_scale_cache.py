@@ -152,6 +152,20 @@ def test_stash_aker_only_keeps_recal_files(tmp_path, monkeypatch):
     assert not any(p.exists() for p in aker)
 
 
+def test_stash_all_moves_recal_and_aker_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(common, "REPO", tmp_path)
+    monkeypatch.setattr(common, "RUNS", tmp_path / "runs")
+    import stash_scale_files as st
+
+    cell, budget = next(iter(st.sc.cells("spacev")))
+    paths = list(st.candidates(cell, budget))[:2] + list(st.aker_paths(cell, budget))
+    for path in paths:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x")
+    st.main(tmp_path / "stash", with_aker_dirs=True)
+    assert not any(p.exists() for p in paths)
+
+
 def test_retune_uses_request_sample_and_keeps_deep(tmp_path, monkeypatch):
     import argparse
     import numpy as np

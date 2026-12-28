@@ -32,7 +32,7 @@ def aker_paths(cell, budget):
     yield common.REPO / bs.calib_dir(cell, budget, 10)
 
 
-def main(dest: Path, aker_only: bool = False) -> None:
+def main(dest: Path, aker_only: bool = False, with_aker_dirs: bool = False) -> None:
     moved = 0
     for cell, budget in sc.cells("spacev"):
         if aker_only:
@@ -44,7 +44,8 @@ def main(dest: Path, aker_only: bool = False) -> None:
                     print(f"moved {path.relative_to(common.REPO)}")
                     moved += 1
             continue
-        for path in candidates(cell, budget):
+        paths = list(candidates(cell, budget)) + (list(aker_paths(cell, budget)) if with_aker_dirs else [])
+        for path in paths:
             if not path.exists():
                 continue
             target = dest / path.relative_to(common.REPO)
@@ -62,4 +63,4 @@ def main(dest: Path, aker_only: bool = False) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), "--aker-only" in sys.argv)
+    main(Path(sys.argv[1]), "--aker-only" in sys.argv, "--all" in sys.argv)
