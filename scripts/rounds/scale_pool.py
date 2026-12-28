@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(os.environ.get("RECAL_REPO", Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(REPO / "simulations/approximate_hits/aker_real"))
 sys.path.insert(0, str(Path(__file__).parent))
 
 import aker_series  # noqa: E402
