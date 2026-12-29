@@ -1,6 +1,6 @@
 """Re-time a QVCache cell's final setting into a fresh results folder (the earlier timed file is kept).
 
-Copies final.json, cell.json and the full-stream run of the final setting from the folder that holds the cell's earlier timed
+Copies final.json, cell.json, stream.npy, top.npy and the full-stream run of the final setting from the folder that holds the cell's earlier timed
 result into a new QV_RES folder, runs qv_det_final.py --timed there, and copies the timed file to --out. A cell with no final
 setting (none meeting the floor, or infeasible) writes a no-setting note and succeeds."""
 import argparse
@@ -46,8 +46,9 @@ def main() -> int:
     res, folder, setting = src
     dest = RES / a.dest / a.cell / f"b{a.budget}"
     (dest / "runs").mkdir(parents=True, exist_ok=True)
-    for name in ("final.json", "cell.json"):
-        shutil.copy(folder / name, dest / name)
+    for name in ("final.json", "cell.json", "stream.npy", "top.npy"):
+        if (folder / name).exists():
+            shutil.copy(folder / name, dest / name)
     shutil.copy(folder / "runs" / f"full_{setting}.json", dest / "runs" / f"full_{setting}.json")
     env = dict(os.environ, QV_DIR=os.environ.get("QV_DIR", str(Path.home() / "third_party" / "qvcache-det")),
                QV_RES=a.dest, QV_PCA_SAMPLE_RATE="10", QV_PREFIX_Q="40000", QV_CPUSET=a.cpuset)
@@ -56,6 +57,9 @@ def main() -> int:
     print(f"source {res} setting {setting}: {' '.join(cmd)}", flush=True)
     rc = subprocess.run(cmd, env=env).returncode
     timed = dest / "runs" / f"timed_{setting}.json"
+    log = dest / "runs" / f"timed_{setting}.log"
+    if not timed.exists() and log.exists():
+        print("".join(log.read_text().splitlines(keepends=True)[-40:]), flush=True)
     if rc == 0 and timed.exists():
         shutil.copy(timed, out)
         shutil.copy(dest / "final.json", out.parent / "final.json")
