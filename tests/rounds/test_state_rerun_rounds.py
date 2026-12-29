@@ -124,7 +124,7 @@ def test_scaling_round_uses_prefix_size_and_lists_only_its_budgets(monkeypatch):
     src = FakeSource([f"{cell}_b0.01_s{s}" for s in (0, 1, 2)], 0.01, cell)
     monkeypatch.setattr(sr, "load_source", lambda name: src)
     monkeypatch.setattr(common, "DRY", False)
-    spec = importlib.util.spec_from_file_location("u109", ROUNDS / "u109-recal-state-laion-scale" / "jobs.py")
+    spec = importlib.util.spec_from_file_location("u109", ROUNDS / "u111-recal-state-laion-scale" / "jobs.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     assert mod.cells("spacev") == [(cell, 0.01)]
