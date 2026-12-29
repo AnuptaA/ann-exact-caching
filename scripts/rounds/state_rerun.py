@@ -132,14 +132,17 @@ def make_round(ns, run, sources, state, growth, seeds=(0, 1, 2), dataset_of=None
     def share(group):
         return growth[group] if isinstance(growth, dict) else growth
 
-    def mine(cell, group):
-        return group.startswith(cell + "_")
+    def mine(cell, budget, group):
+        if not group.startswith(cell + "_"):
+            return False
+        m = re.search(r"_b([0-9.]+)$", group)
+        return m is None or float(m.group(1)) == budget
 
     def cells(dataset):
         out = []
         for src in srcs:
             for key in src.cells(dataset):
-                if key not in out and any(mine(key[0], g) for g in state):
+                if key not in out and any(mine(key[0], key[1], g) for g in state):
                     out.append(key)
         return out
 
