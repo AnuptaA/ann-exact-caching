@@ -106,3 +106,90 @@ def rewrite_command(cmd, budget, out_dir):
 
 def command_budget(cmd):
     return float(re.search(r"--budget (\S+)", cmd).group(1))
+
+
+DATASET_OF = {"spacev-aker-0.6": "spacev", "spacev-aker-0.99": "spacev", "medrag-ip-100k": "medrag",
+              "triviaqa-ip-0.6": "triviaqa", "triviaqa-ip-0.99": "triviaqa", "rc-diffusiondb": "laion"}
+
+
+def make_round(ns, run, sources, state, growth, seeds=(0, 1, 2), dataset_of=None):
+    """Fill the namespace of a round's jobs.py.
+
+    sources: source rounds whose ReCal jobs and post steps are rerun; state: job group (name without the seed suffix) ->
+    complete state in bytes of the source runs; growth: margin share of the state (one number or a group -> share dict).
+    Only the groups in state are rerun; prep steps of the sources stay. Seeds the source did not run use its job as template."""
+    here = f"scripts/rounds/{run}"
+    srcs = [load_source(r) for r in sources]
+    dataset_of = dataset_of or DATASET_OF
+
+    def share(group):
+        return growth[group] if isinstance(growth, dict) else growth
+
+    def mine(cell, group):
+        return group.startswith(cell + "_")
+
+    def cells(dataset):
+        out = []
+        for src in srcs:
+            for key in src.cells(dataset):
+                if key not in out and any(mine(key[0], g) for g in state):
+                    out.append(key)
+        return out
+
+    def reduced(group, budget, dataset):
+        return reduced_budget(budget, state[group], share(group), dataset)
+
+    def jobs(dataset, cell, budget, threads):
+        out = []
+        for src in srcs:
+            if (cell, budget) not in src.cells(dataset):
+                continue
+            for name, sets in src.jobs(dataset, cell, budget, threads):
+                group = group_of(name)
+                if group not in state:
+                    continue
+                value = reduced(group, float(get_set(sets, "budget")), dataset)
+                for new_name, new_sets in with_seeds(name, sets, seeds):
+                    if new_name not in {n for n, _ in out}:
+                        out.append((new_name, rewrite(new_sets, value, run, dataset, new_name)))
+        return out
+
+    def steps(dataset, cell, budget, threads):
+        out = []
+        for src in srcs:
+            if (cell, budget) not in src.cells(dataset):
+                continue
+            for name, cmd, expect, rest in src.post(dataset, cell, budget, threads):
+                group = group_of(name)
+                if name.endswith("_prep"):
+                    out.append((name, cmd, expect, rest))
+                elif group in state:
+                    value = reduced(group, command_budget(cmd), dataset)
+                    for new_name, new_cmd in with_seeds_step(name, cmd, seeds):
+                        run_dir = common.RUNS / run / dataset / new_name
+                        if new_name in {s[0] for s in out}:
+                            continue
+                        out.append((new_name, rewrite_command(new_cmd, value, run_dir), str(run_dir / "ogreedy.json"), rest))
+        return out
+
+    def run_names(dataset, cell, budget):
+        return [n for n, _ in jobs(dataset, cell, budget, 1)] + [
+            n for n, _, e, _ in steps(dataset, cell, budget, 1) if e.endswith("ogreedy.json")]
+
+    def meta(dataset, cell, budget):
+        return [(n, budget, state[group_of(n)] * (1 + share(group_of(n)))) for n in run_names(dataset, cell, budget)]
+
+    def report_step(dataset, cell, budget):
+        out = common.RUNS / run / dataset / f"{cell}_b{budget:g}_report" / "report.json"
+        cmd = (f"{common.PY} scripts/rounds/state_rerun_report.py {run} --dataset {dataset} --cell {cell} "
+               f"--budget {budget:g} --out {out}")
+        return (f"{cell}_b{budget:g}_report", cmd, str(out), [])
+
+    def post(dataset, cell, budget, threads):
+        return steps(dataset, cell, budget, threads) + [report_step(dataset, cell, budget)]
+
+    def expected(dataset, cell, budget):
+        return [f"{n}/ogreedy.json" for n in run_names(dataset, cell, budget)] + [f"{cell}_b{budget:g}_report/report.json"]
+
+    ns.update(RUN=run, STOP_ON_FAILURE=False, SEEDS=tuple(seeds), STATE=state, GROWTH=growth, SOURCES=tuple(sources),
+              cells=cells, jobs=jobs, post=post, expected=expected, meta=meta)
