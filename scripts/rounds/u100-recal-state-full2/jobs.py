@@ -1,4 +1,4 @@
-"""u099-recal-state-full2: second shrink of the u098-recal-state-full cells that ended over M.
+"""u100-recal-state-full2: second shrink of the u098-recal-state-full cells that ended over M.
 
 A cell whose seeds' charged bytes plus complete state exceeded M in u098 is rerun for all its seeds with one budget: its u098
 budget minus the largest excess over the seeds, minus MARGIN x M. Cells within M are not rerun. Only the budget and out
@@ -13,13 +13,13 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import common
 
-RUN = "u099-recal-state-full2"
+RUN = "u100-recal-state-full2"
 FIRST_ROUND = "u098-recal-state-full"
 STOP_ON_FAILURE = False
 HERE = f"scripts/rounds/{RUN}"
 MARGIN = 0.005
 
-spec = importlib.util.spec_from_file_location("u099_base", Path(__file__).parent.parent / FIRST_ROUND / "jobs.py")
+spec = importlib.util.spec_from_file_location("u100_base", Path(__file__).parent.parent / FIRST_ROUND / "jobs.py")
 B = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(B)
 

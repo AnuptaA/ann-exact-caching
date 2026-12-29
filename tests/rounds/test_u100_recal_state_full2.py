@@ -12,7 +12,7 @@ common = lib.common
 @pytest.fixture
 def jobs(monkeypatch, tmp_path):
     monkeypatch.setattr(common, "DRY", False)
-    mod = lib.load_jobs("u099-recal-state-full2")
+    mod = lib.load_jobs("u100-recal-state-full2")
     monkeypatch.setattr(mod, "FIRST_RUNS", tmp_path)
     return mod
 
