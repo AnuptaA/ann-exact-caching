@@ -14,11 +14,11 @@ ROUNDS = Path(__file__).parent.parent.parent / "scripts" / "rounds"
 
 
 class FakeSource:
-    def __init__(self, names, budget):
-        self.names, self.budget = names, budget
+    def __init__(self, names, budget, cell="cell"):
+        self.names, self.budget, self.cell = names, budget, cell
 
     def cells(self, dataset):
-        return [("cell", self.budget)]
+        return [(self.cell, self.budget)]
 
     def jobs(self, dataset, cell, budget, threads):
         return [(n, [f"prep=x", f"budget={budget}", f"out={common.RUNS / 'src' / dataset / n}", "seed=0", "core_ef1=32"])
@@ -87,3 +87,17 @@ def test_medrag_drift_round_rewrites_jobs_and_post_steps(monkeypatch):
     assert f"--budget {reduced:.9f}" in hold[1] and "--seed 2" in hold[1]
     assert hold[2].endswith("u103-recal-state-medrag-drift/medrag/medrag-ip-100k_multishift_hold_s2/ogreedy.json")
     assert "u103-recal-state-medrag-drift/medrag/medrag-ip-100k_multishift_hold_s2 " in hold[1] + " "
+
+
+def test_spacev_tk_round_groups_and_budgets(monkeypatch):
+    names = [f"spacev-aker-0.99_{a}_s0" for a in ("T0.8", "T0.85", "T0.95", "k1", "k5", "k100")]
+    src = FakeSource(names, 0.01, "spacev-aker-0.99")
+    monkeypatch.setattr(sr, "load_source", lambda name: src)
+    monkeypatch.setattr(common, "DRY", False)
+    spec = importlib.util.spec_from_file_location("u107", ROUNDS / "u107-recal-state-spacev-tk" / "jobs.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    jobs = mod.jobs("spacev", "spacev-aker-0.99", 0.01, 4)
+    assert len(jobs) == 15 and not any("k100" in n for n, _ in jobs)
+    k1 = dict(s.split("=", 1) for s in dict(jobs)["spacev-aker-0.99_k1_s1"])
+    assert float(k1["budget"]) == pytest.approx(0.01 - 685_652 * 1.05 / 1e9)
