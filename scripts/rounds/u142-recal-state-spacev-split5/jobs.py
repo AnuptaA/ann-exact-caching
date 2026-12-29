@@ -1,0 +1,60 @@
+"""u142-recal-state-spacev-split5: second pass of the SPACEV Zipf 0.99 memory split phi 0.25 (3 seeds).
+
+u140 ended over ReCal's part for all seeds (largest excess 43,419 B). Budget = phi * 1% minus the state plus margin as in u140,
+lowered by that excess and 0.5% of M (50,000 B)."""
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+import common
+import v6rounds
+
+RUN = "u142-recal-state-spacev-split5"
+STOP_ON_FAILURE = False
+DECISION = 0.01
+MARGIN = 0.05
+SEEDS = (0, 1, 2)
+UNIT_BYTES = 10_000_000 * 100
+# (round, cell) -> {phi: complete state in bytes of the source run}
+SOURCES = {
+    ("p99zzs9-v6-spacev099-latency", "spacev-aker-0.99"): {0.25: 1_606_132},
+}
+EXTRA_BYTES = 43_419 + 50_000
+TIMING = re.compile(r" --timing[-_](?:compose[-_]every|compose|every) \S+")
+
+
+def cells(dataset):
+    return [(cell, DECISION) for _, cell in SOURCES] if dataset == "spacev" else []
+
+
+def jobs(dataset, cell, budget, threads):
+    return []
+
+
+def reduced_budget(phi, state):
+    return round(phi * DECISION - (state * (1 + MARGIN) + EXTRA_BYTES) / UNIT_BYTES, 9)
+
+
+def post(dataset, cell, budget, threads):
+    steps = []
+    for (rnd, src_cell), states in SOURCES.items():
+        if src_cell != cell:
+            continue
+        src = v6rounds.load(rnd)
+        src.RUN = RUN
+        for phi, state in states.items():
+            for seed in SEEDS:
+                name = f"{cell}_b{budget:g}_phi{phi:g}_ours_s{seed}"
+                step = src.ours_step(dataset, name, cell, reduced_budget(phi, state), "unused.npy", budget)
+                cmd = TIMING.sub("", step[1]).replace("--seed 0", f"--seed {seed}")
+                assert f"--seed {seed}" in cmd
+                steps.append((step[0], cmd, step[2], step[3]))
+    return steps
+
+
+def expected(dataset, cell, budget):
+    names = [f"{cell}_b{budget:g}_phi{phi:g}_ours_s{seed}" for (_, c), s in SOURCES.items() if c == cell
+             for phi in s for seed in SEEDS]
+    return [f"{n}/{f}" for n in names for f in ("ogreedy.json", "DONE")]
