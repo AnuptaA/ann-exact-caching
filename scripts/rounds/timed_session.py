@@ -26,9 +26,11 @@ def qv_out(root: Path, cell: str, budget: float) -> Path:
     return root / f"{cell}_b{budget:g}_qvcache_timed" / "timed.json"
 
 
-def qv_step(py: str, root: Path, cell: str, budget: float, tag: str) -> tuple:
+def qv_step(py: str, root: Path, cell: str, budget: float, tag: str, source_res: str | None = None) -> tuple:
     out = qv_out(root, cell, budget)
     cmd = f"{py} {QV_RUNNER} --cell {cell} --budget {budget:g} --dest qvcache_det_diskann_{tag} --out {out}"
+    if source_res:
+        cmd += f" --source-res {source_res}"
     return (f"{cell}_b{budget:g}_qvcache_timed", cmd, str(out), [])
 
 

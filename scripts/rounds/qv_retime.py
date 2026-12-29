@@ -35,10 +35,11 @@ def main() -> int:
     ap.add_argument("--dest", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--cpuset", default="2,3,18,19")
+    ap.add_argument("--source-res", default=None, help="take the setting only from this results folder")
     a = ap.parse_args()
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    src = source_dir(a.cell, a.budget, SOURCES)
+    src = source_dir(a.cell, a.budget, (a.source_res,) if a.source_res else SOURCES)
     if src is None:
         out.write_text(json.dumps({"no_setting": True}))
         print(f"{a.cell} b{a.budget}: no QVCache setting; nothing timed")
