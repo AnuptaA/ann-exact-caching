@@ -131,3 +131,20 @@ def test_scaling_round_uses_prefix_size_and_lists_only_its_budgets(monkeypatch):
     jobs = mod.jobs("spacev", cell, 0.01, 4)
     d = dict(s.split("=", 1) for s in jobs[0][1])
     assert float(d["budget"]) == pytest.approx(0.01 - 1_528_156 * 1.05 / (3_000_000 * 100))
+
+
+def test_scale30_and_medrag_k_rounds_load(monkeypatch):
+    for rnd, cell, budget, group, state, growth, n_db, vb in (
+            ("u113-recal-state-spacev-scale", "spacev-aker-0.6-n30000000", 0.01, "spacev-aker-0.6-n30000000_b0.01", 2_398_972, 0.05, 30_000_000, 100),
+            ("u115-recal-state-medrag-k", "medrag-ip-100k", 0.001, "medrag-ip-100k_k100", 10_924_472, 0.10, 23_888_832, 3076)):
+        src = FakeSource([f"{group}_s0"], budget, cell)
+        monkeypatch.setattr(sr, "load_source", lambda name, src=src: src)
+        monkeypatch.setattr(common, "DRY", False)
+        spec = importlib.util.spec_from_file_location(rnd, ROUNDS / rnd / "jobs.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        dataset = "spacev" if "spacev" in rnd else "medrag"
+        jobs = mod.jobs(dataset, cell, budget, 4)
+        assert len(jobs) == 3
+        d = dict(s.split("=", 1) for s in jobs[0][1])
+        assert float(d["budget"]) == pytest.approx(budget - state * (1 + growth) / (n_db * vb))
