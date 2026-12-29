@@ -154,7 +154,7 @@ def make_round(ns, run, sources, state, growth, seeds=(0, 1, 2), dataset_of=None
         for src in srcs:
             if (cell, budget) not in src.cells(dataset):
                 continue
-            for name, sets in src.jobs(dataset, cell, budget, threads):
+            for name, sets in (src.jobs(dataset, cell, budget, threads) if hasattr(src, "jobs") else []):
                 group = group_of(name)
                 if group not in state:
                     continue
@@ -169,7 +169,7 @@ def make_round(ns, run, sources, state, growth, seeds=(0, 1, 2), dataset_of=None
         for src in srcs:
             if (cell, budget) not in src.cells(dataset):
                 continue
-            for name, cmd, expect, rest in src.post(dataset, cell, budget, threads):
+            for name, cmd, expect, rest in (src.post(dataset, cell, budget, threads) if hasattr(src, "post") else []):
                 group = group_of(name)
                 if name.endswith("_prep"):
                     out.append((name, cmd, expect, rest))
