@@ -108,7 +108,7 @@ def test_spacev_updates_round_has_six_groups_three_seeds(monkeypatch):
     src = FakeSource(names, 0.01, "spacev-aker-0.6")
     monkeypatch.setattr(sr, "load_source", lambda name: src)
     monkeypatch.setattr(common, "DRY", False)
-    spec = importlib.util.spec_from_file_location("u118", ROUNDS / "u118-recal-state-spacev-updates" / "jobs.py")
+    spec = importlib.util.spec_from_file_location("u120", ROUNDS / "u120-recal-state-spacev-updates" / "jobs.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     assert len(mod.jobs("spacev", "spacev-aker-0.6", 0.01, 2)) == 18
