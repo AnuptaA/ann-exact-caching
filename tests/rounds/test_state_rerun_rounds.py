@@ -112,3 +112,18 @@ def test_spacev_updates_round_has_six_groups_three_seeds(monkeypatch):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     assert len(mod.jobs("spacev", "spacev-aker-0.6", 0.01, 2)) == 18
+
+
+def test_medrag_drift2_round_has_oracle_groups_only(monkeypatch):
+    names = [f"medrag-ip-100k_{a}_s0" for a in ("oracleA", "oracleB", "drift_debt")]
+    src = FakeSource(names, 0.001, "medrag-ip-100k")
+    src.post = lambda *a: []
+    monkeypatch.setattr(sr, "load_source", lambda name: src)
+    monkeypatch.setattr(common, "DRY", False)
+    spec = importlib.util.spec_from_file_location("u123", ROUNDS / "u123-recal-state-medrag-drift2" / "jobs.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    jobs = mod.jobs("medrag", "medrag-ip-100k", 0.001, 2)
+    assert len(jobs) == 6 and all("drift" not in n for n, _ in jobs)
+    d = dict(s.split("=", 1) for s in dict(jobs)["medrag-ip-100k_oracleA_s0"])
+    assert float(d["budget"]) == pytest.approx(71_481_236 / (23_888_832 * 3076), rel=1e-6)
