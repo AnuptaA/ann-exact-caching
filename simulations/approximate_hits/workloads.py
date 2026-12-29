@@ -110,6 +110,10 @@ for _z in ("0.6", "0.99"):
     for _N in (1000000, 3000000, 30000000, 100000000):
         _nm = f"spacev-aker-{_z}-n{_N}"
         WORKLOADS[_nm] = Workload(_nm, f"SPACEV, Zipf {_z}, {_N / 1e6:g}M vectors", _nm, budgets=(0.01, 0.1), group="scale")
+    # the 10M point under the scaling protocol (scale-cache rounds); its own group keeps the latency job lists unchanged
+    _nm = f"spacev-aker-{_z}-n10000000"
+    WORKLOADS[_nm] = Workload(_nm, f"SPACEV, Zipf {_z}, 10M vectors (scaling protocol)", _nm, budgets=(0.01, 0.1),
+                              group="scale-cache")
 
 
 def get(name):

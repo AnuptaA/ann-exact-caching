@@ -125,3 +125,14 @@ def test_figures_write_files(tmp_path):
 def test_series_without_windows_is_an_error(tmp_path):
     with pytest.raises(SystemExit):
         F.fig_series([], tmp_path, "drift")
+
+
+def test_windows_keep_short_last_window():
+    def block(t, n):
+        return dict(t=t, n=n, served=n // 2, served_retention_sum=n // 2 * 0.9, served_retention_exact_sum=n // 2 * 0.8)
+
+    log = [block(1000 * (i + 1), 1000) for i in range(6)] + [block(6500, 500)]
+    wins = D.windows(log, dict(warmup=0), size=2000)
+    assert [w[0] for w in wins] == [2000, 4000, 6000, 6500]
+    assert wins[-1][1] == 0.5 and wins[-1][2] == pytest.approx(0.9)
+    assert len(D.windows(log[:6], dict(warmup=0), size=2000)) == 3

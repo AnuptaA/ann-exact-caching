@@ -151,7 +151,7 @@ class World:
     events(i) returns the inserts / deletes scheduled at or before request i
     (applied before it, one request at a time)."""
 
-    def __init__(self, args, prep, top):
+    def __init__(self, args, prep, top, stream=None):
         from simulations.approximate_hits.online_sim import approximate_rows, measured_recall
         self.present, self.ev = None, None
         kind = args.data_change
@@ -180,7 +180,16 @@ class World:
             self.truth_rows = np.load(prep / "topU1000.npy")
         else:
             self.truth_rows = top
-        if args.backend_file:
+        self.labels = None
+        if args.backend_stream_labels:
+            if kind == "none":
+                raise SystemExit("--backend-stream-labels needs a changing database (--data-change)")
+            from simulations.approximate_hits.backend_states import RequestLabels
+            self.labels = RequestLabels(args.backend_stream_labels)
+            self.labels.check_stream(stream)
+            self.answer_rows = self.labels.initial_rows(len(self.truth_rows))[0]
+            self.recall_measured = float(self.labels.meta.get("recall", {}).get("mean", 0.0))
+        elif args.backend_file:
             # a real index (eval_real_backend.py): its top-20 answers at the
             # search effort tuned to --backend-target recall@10
             if kind != "none":
@@ -218,6 +227,8 @@ class World:
 
     def events(self, i):
         """(inserted ids, deleted ids) scheduled at or before request i, not yet applied."""
+        if self.labels is not None:
+            self.labels.refresh(self.answer_rows, None, i, i + 1)
         if self.ev is None:
             return None, None
         j = int(np.searchsorted(self.ev["t"], i, side="right"))
@@ -447,6 +458,8 @@ def main():
     ap.add_argument("--prox-frac", type=float, default=None,
                     help="Proximity mode (one fixed global threshold): threshold = this fraction of the "
                          "median squared distance from a trace query to its nearest neighbor")
+    ap.add_argument("--backend-stream-labels", type=str, default=None,
+                    help="with --data-change: folder of per-request backend answers (backend_states.py)")
     ap.add_argument("--backend-file", type=str, default=None,
                     help="real-index answers (results/backends/<prep>/<index>.npz)")
     ap.add_argument("--backend-target", type=str, default="0.95")
@@ -480,7 +493,7 @@ def main():
             Path(args.out).parent.mkdir(parents=True, exist_ok=True)
             Path(args.out).write_text(json.dumps(res, indent=1))
         return
-    res = run_quality(args, db, q, World(args, prep, top), stream)
+    res = run_quality(args, db, q, World(args, prep, top, stream), stream)
     phase_key = f"phase_{args.stream}" if args.stream != "trace" else None
     streams = np.load(prep / "streams.npz")
     if phase_key in streams.files or (args.stream == "shift" and "phase" in streams.files):

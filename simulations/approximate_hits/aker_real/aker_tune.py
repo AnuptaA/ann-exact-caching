@@ -208,6 +208,62 @@ def tune(cells, workers, first_core):
         list(ex.map(do, full))
 
 
+def run_jobs(jobs, workers, first_core):
+    slots = list(range(first_core, first_core + workers))
+    lock = threading.Lock()
+
+    def do(job):
+        with lock:
+            c = slots.pop(0)
+        try:
+            run_one(*job, c)
+        finally:
+            with lock:
+                slots.append(c)
+                slots.sort()
+    with ThreadPoolExecutor(workers) as ex:
+        list(ex.map(do, jobs))
+
+
+def ranked_aker(prep, b, mode="aker"):
+    """Settings of one mode (aker or prox) of the prefix stage that meet the target, best prefix hit rate first (the order
+    best_per_mode takes its top 3)."""
+    global DIRSUF
+    DIRSUF = "_pre"
+    runs = [r for r in stage_runs(prep, b) if aker_series.parse(r[0])["mode"] == mode and r[3] >= TARGET]
+    DIRSUF = ""
+    return [(r[0], r[1]) for r in sorted(runs, key=lambda r: -r[2])]
+
+
+def confirm_until_floor(cells, workers, first_core, max_new=None, mode="aker"):
+    """Full-stream runs of the ranked Aker settings in rank order, a batch of `workers` at a time, until a batch holds a run with
+    retention >= TARGET or the list ends. Runs that already exist count as tried. max_new caps the new runs (dry runs)."""
+    global DIRSUF
+    DIRSUF = ""
+    for cell in cells:
+        prep, b = cell.split(":")
+        ranked = ranked_aker(prep, b, mode)
+        tried, new = [], 0
+        for i in range(0, len(ranked), workers):
+            batch = ranked[i:i + workers]
+            todo = [(prep, b, s, x) for s, x in batch if result(prep, b, s, x) is None]
+            if max_new is not None:
+                todo = todo[:max(0, max_new - new)]
+            print(f"confirm batch {i // workers}: {len(todo)} new runs", flush=True)
+            run_jobs(todo, workers, first_core)
+            new += len(todo)
+            for rank, (s, x) in enumerate(batch, start=i):
+                r = result(prep, b, s, x)
+                if r:
+                    tried.append(dict(rank=rank, series=s, x=x, hit=r[0], ret=r[1], meets=r[1] >= TARGET))
+            if any(t["meets"] for t in tried) or (max_new is not None and new >= max_new):
+                break
+        out = dict(target=TARGET, ranked=len(ranked), tried=len(tried), new_runs=new, passed=any(t["meets"] for t in tried),
+                   remaining=len(ranked) - len(tried), runs=tried)
+        (cell_dir(prep, b) / ("CONFIRM.json" if mode == "aker" else f"CONFIRM_{mode}.json")).write_text(json.dumps(out, indent=1))
+        print(json.dumps({k: v for k, v in out.items() if k != "runs"}), flush=True)
+
+
 def summary(cells):
     for cell in cells:
         prep, b = cell.split(":")
@@ -238,6 +294,10 @@ def main():
     ap.add_argument("--prox-grid", type=float, nargs="+", default=None, help="Proximity+ grid (default PROX_GRID)")
     ap.add_argument("--init-grid", type=float, nargs="+", default=None, help="Aker initial-threshold grid (default INIT_GRID)")
     ap.add_argument("--alpha-t", type=float, nargs="+", default=None, help="Aker alpha_T values (default ALPHA_T)")
+    ap.add_argument("--confirm-until-floor", action="store_true", help="only the full-stream confirmation of Aker's ranked prefix "
+                    "settings, in rank order, until one meets --target or the list ends (CONFIRM.json in the cell folder)")
+    ap.add_argument("--confirm-mode", choices=["aker", "prox"], default="aker", help="with --confirm-until-floor: which mode's ranked list")
+    ap.add_argument("--max-new", type=int, default=None, help="with --confirm-until-floor: at most this many new runs (dry runs)")
     ap.add_argument("--backend-file", default=None, help="labels = this backend's answers (needs --backend-target)")
     ap.add_argument("--backend-target", default="0.95")
     a = ap.parse_args()
@@ -252,6 +312,9 @@ def main():
     TARGET, ROUNDS = a.target, a.rounds
     NO_PIN = a.no_pin
     if a.summary:
+        return summary(a.cells)
+    if a.confirm_until_floor:
+        confirm_until_floor(a.cells, a.workers, a.first_core, a.max_new, a.confirm_mode)
         return summary(a.cells)
     tune(a.cells, a.workers, a.first_core)
     summary(a.cells)

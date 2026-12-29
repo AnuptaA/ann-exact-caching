@@ -622,6 +622,53 @@ def parse_refit(spec):
     raise SystemExit(f"--refit: none | after-stop | every:N, not {spec!r}")
 
 
+class UpdateTimers:
+    """CPU seconds per update step, exclusive of nested timed steps. Logging only."""
+
+    def __init__(self):
+        self.t = {}
+        self.n_ins = 0
+        self.n_del = 0
+        self._kids = []
+        self.in_insert = False
+
+    def step(self, name):
+        return _TimedStep(self, name)
+
+    def wrap(self, obj, method, name):
+        fn = getattr(obj, method)
+
+        def timed(*args, **kwargs):
+            with self.step(name() if callable(name) else name):
+                return fn(*args, **kwargs)
+
+        setattr(obj, method, timed)
+
+    def take(self):
+        out = {k: round(v, 6) for k, v in self.t.items()}
+        out.update(n_ins=self.n_ins, n_del=self.n_del)
+        self.t, self.n_ins, self.n_del = {}, 0, 0
+        return out
+
+
+class _TimedStep:
+    def __init__(self, timers, name):
+        self.timers, self.name = timers, name
+
+    def __enter__(self):
+        import time as _t
+        self.c0 = _t.process_time()
+        self.timers._kids.append(0.0)
+
+    def __exit__(self, *exc):
+        import time as _t
+        total = _t.process_time() - self.c0
+        kids = self.timers._kids.pop()
+        self.timers.t[self.name] = self.timers.t.get(self.name, 0.0) + total - kids
+        if self.timers._kids:
+            self.timers._kids[-1] += total
+
+
 class Sim:
     def __init__(self, D, stream, args):
         self.D, self.stream, self.a = D, stream, args
@@ -2367,22 +2414,29 @@ class Sim:
         j = int(np.searchsorted(ev["t"], s, side="right"))
         if j <= self.ev_i:
             return 0
+        tm = self._install_update_timers()
         sl = slice(self.ev_i, j)
         ins = ev["insert"][sl]
         ids = ev["id"][sl]
         pres = self.D["present"]
-        pres[ids[ins]] = True
-        pres[ids[~ins]] = False
-        self._last_ins = np.asarray(ids[ins], dtype=np.int64)      # 11-27: for the update-cost probe (_update_probe)
+        with tm.step("sim_presence"):
+            pres[ids[ins]] = True
+            pres[ids[~ins]] = False
+            self._last_ins = np.asarray(ids[ins], dtype=np.int64)      # 11-27: for the update-cost probe (_update_probe)
         self.ev_i = j
         n_ins = int(ins.sum())
+        tm.n_ins += n_ins
+        tm.n_del += int(len(ins) - n_ins)
         lists_mode = getattr(self.a, "delete_rule", "oracle") != "oracle" or getattr(self.a, "insert_check", "linear") != "linear"
         if not lists_mode or getattr(self.a, "insert_check", "linear") == "linear":
             self.cost["center_checks"] += n_ins * len(self.cache.entries)
         if self.maintained:
             self.cost["label_updates"] += n_ins * sum(len(c[4]) for c in self.cal)
+        if self.D.get("labels") is not None and n_ins:
+            self._insert_into_rows(self._last_ins)
         if not (getattr(self.a, "no_maintain", False) and getattr(self.a, "cache_impl", "python") == "core"):
-            self.cache.data_changed(ids)
+            with tm.step("data_changed_own"):
+                self.cache.data_changed(ids)
             if lists_mode:
                 st = self.cache.update_stats
                 if getattr(self.a, "insert_check", "linear") != "linear":
@@ -2396,9 +2450,192 @@ class Sim:
         if __import__("os").environ.get("CORE_CHECK") and hasattr(self.cache, "check"):
             logger.info(f"CORE_CHECK after updates: {self.cache.check()} cached vectors, {len(self.cache.entries)} entries, p {self.cache.p:.3f}")
         if self.a.method == "ogreedy" and n_ins:
-            self._trim_after_updates()
+            with tm.step("trim_after_updates"):
+                self._trim_after_updates()
         self.cal_stale = True
         return j - sl.start
+
+    def _install_update_timers(self):
+        """Time the cache update methods from here; the cache files stay as they are."""
+        tm = self.__dict__.setdefault("_update_timers", UpdateTimers())
+        cache = self.cache
+        if getattr(cache, "_update_timers_on", False):
+            return tm
+        for name in ("_apply_inserts", "_core_update", "_set_list_geo", "_refill"):
+            if not hasattr(cache, name):
+                continue
+            if name == "_apply_inserts":
+                inner = getattr(cache, name)
+
+                def run_inserts(*args, _inner=inner, **kwargs):
+                    tm.in_insert = True
+                    try:
+                        return _inner(*args, **kwargs)
+                    finally:
+                        tm.in_insert = False
+
+                setattr(cache, name, run_inserts)
+                tm.wrap(cache, name, "insert_handling")
+            elif name == "_refill":
+                tm.wrap(cache, name,
+                        lambda: "refill_insert" if tm.in_insert else "refill_delete")
+            else:
+                label = "core_update" if name == "_core_update" else "list_geo"
+                tm.wrap(cache, name, label)
+        cache._update_timers_on = True
+        return tm
+
+    def _insert_into_rows(self, ins):
+        """Backend labels only. An entry's stored list is the backend's answer at the time of its request, so it cannot hold a
+        vector inserted later. As in a real cache, each insert is compared with every entry center and joins the lists of
+        the entries whose outer radius (the R-th present vector, the edge of the shell) it falls inside, at its distance rank.
+        data_changed then moves the ball's farthest vector out to the shell and draws the new shell vectors' samples as
+        for any other shell vector. Rows are patched in place; the CPU time is counted in the update cost (check_cpu_s)."""
+        import time as _t
+        tm = Sim._install_update_timers(self)
+        c0 = _t.process_time()
+        rc = 0.0
+        cache, D = self.cache, self.D
+        if len(ins) and cache.entries and hasattr(cache, "geo"):
+            setup = tm.step("sim_row_setup")
+            setup.__enter__()
+            cs = np.fromiter(cache.entries.keys(), dtype=np.int64, count=len(cache.entries))
+            C = np.ascontiguousarray(np.asarray(D["q"][cs], np.float32))
+            c_sq = (C * C).sum(axis=1)
+            rows = self.__dict__.setdefault("_row_sq", {})
+            edge = np.empty(len(cs), dtype=np.float32)
+            rc0 = _t.process_time()
+            rc = 0.0
+            for i, c in enumerate(cs.tolist()):
+                row = D["rank"][c]
+                dr = rows.get(c)
+                if dr is None:
+                    r0 = _t.process_time()
+                    ok = row >= 0
+                    d = ((np.asarray(D["db"][np.where(ok, row, 0)], np.float32) - D["q"][c]) ** 2).sum(axis=1)
+                    dr = rows[c] = np.where(ok, d, np.inf).astype(np.float32)
+                    rc += _t.process_time() - r0
+                edge[i] = dr[min(cache.geo[c][1], len(row)) - 1]
+            setup.__exit__(None, None, None)
+            hits = {}
+            chunk = max(256, min(8192, int(3e7 // len(cs))))
+            for lo in range(0, len(ins), chunk):
+                with tm.step("sim_fetch_inserts"):
+                    X = np.asarray(D["db"][ins[lo:lo + chunk]], np.float32)
+                    X = np.ascontiguousarray(X)
+                with tm.step("check_distances"):
+                    d = sq_dist(X, C, c_sq)
+                    ii, jj = np.nonzero(d <= edge[None, :])
+                    for i, j in zip(ii.tolist(), jj.tolist()):
+                        found = (float(d[i, j]), int(ins[lo + i]))
+                        hits.setdefault(int(cs[j]), []).append(found)
+            patch = tm.step("list_patch")
+            patch.__enter__()
+            for c, found in hits.items():
+                row, dr = D["rank"][c], rows[c]
+                new = [(dx, x) for dx, x in sorted(found) if x not in row]
+                if not new:
+                    continue
+                pos = np.searchsorted(dr, [dx for dx, _ in new], side="left")
+                row2 = np.insert(row, pos, [x for _, x in new])
+                dr2 = np.insert(dr, pos, [dx for dx, _ in new])
+                # the list keeps its length: deleted ids and padding leave first (farthest first), then the farthest vectors
+                gone = (row2 < 0) | ~D["present"][np.maximum(row2, 0)]
+                drop = np.flatnonzero(gone)[::-1][:len(row2) - len(row)].tolist()
+                if len(drop) < len(row2) - len(row):
+                    left = np.setdiff1d(np.arange(len(row2)), drop)
+                    drop += left[::-1][:len(row2) - len(row) - len(drop)].tolist()
+                keep = np.ones(len(row2), bool)
+                keep[drop] = False
+                D["rank"][c] = row2[keep]
+                rows[c] = dr2[keep]
+            patch.__exit__(None, None, None)
+            self._check_pairs = getattr(self, "_check_pairs", 0) + sum(len(v) for v in hits.values())
+            self._rowcache_cpu = getattr(self, "_rowcache_cpu", 0.0) + rc
+        else:
+            rc = 0.0
+        self._check_cpu = getattr(self, "_check_cpu", 0.0) + _t.process_time() - c0 - rc
+
+    def _refresh_labels(self, lab, start, stop):
+        """Backend labels of requests [start, stop): every request's answer row is its own label. The deep row (the stored list
+        a cache entry is built from) is written only for queries that are not entries: a cached center's list is what its
+        admission fetched, changed by inserts and deletes only (the tag grows or shrinks an entry from that same list, and never
+        re-admits a query that is already an entry, _ogreedy_step)."""
+        ids = lab.ids[start:stop]
+        if not len(ids):
+            return
+        lab.refresh(self.D["answer"], None, start, stop)
+        entries = self.cache.entries
+        free = np.fromiter((int(i) not in entries for i in ids), dtype=bool, count=len(ids))
+        self.cost["label_rows_protected"] = self.cost.get("label_rows_protected", 0) + int((~free).sum())
+        self.D["rank"][ids[free]] = lab.deep[start:stop][free]
+        rows = self.__dict__.setdefault("_row_sq", {})
+        for i in np.unique(ids[free]).tolist():
+            rows.pop(int(i), None)
+
+    def _take_check(self):
+        """Check CPU seconds, (insert, entry) pairs and the CPU of first computing each center's row distances (simulator bookkeeping:
+        a real cache stores the radius), since the last record, for the update-cost record."""
+        out = {"check_cpu_s": getattr(self, "_check_cpu", 0.0), "check_pairs": getattr(self, "_check_pairs", 0),
+               "rowcache_cpu_s": getattr(self, "_rowcache_cpu", 0.0)}
+        self._check_cpu, self._check_pairs, self._rowcache_cpu = 0.0, 0, 0.0
+        tm = self.__dict__.get("_update_timers")
+        if tm is not None:
+            out["parts"] = tm.take()
+        return out
+
+    def _deliver_updates(self, pos):
+        """--deliver-updates request: apply the updates scheduled up to request pos, in the middle of a batch, and record their
+        cost like the batch-start call does."""
+        import time as _t
+        u0, c0 = _t.perf_counter(), _t.process_time()
+        n = self.apply_events(pos)
+        if n:
+            rec = {"t": int(pos), "events": int(n), "s": _t.perf_counter() - u0, "cpu_s": _t.process_time() - c0}
+            rec.update(self._take_check())
+            if getattr(self.a, "update_probe", True):
+                rec.update(self._update_probe())
+            self.cost.setdefault("updates", []).append(rec)
+            self._count_waiting(self._last_ins)
+        return n
+
+    def _note_waiting(self, missed):
+        """Counter only: misses of this batch that are not entries yet."""
+        for q in np.asarray(missed).tolist():
+            if q not in self.cache.entries:
+                self._waiting.setdefault(q, [])
+
+    def _count_waiting(self, ins):
+        """Counter only, outside the update cost. Per waiting miss, keep the inserts
+        that land within the last present vector of its stored list."""
+        if not self._waiting or not len(ins):
+            return
+        D = self.D
+        X = np.ascontiguousarray(np.asarray(D["db"][ins], np.float32))
+        for c, found in self._waiting.items():
+            row = D["rank"][c]
+            row = row[row >= 0]
+            row = row[D["present"][row]]
+            if not len(row):
+                continue
+            q = np.asarray(D["q"][c], np.float32)
+            edge = ((np.asarray(D["db"][row[-1]], np.float32) - q) ** 2).sum()
+            inside = ((X - q) ** 2).sum(axis=1) <= edge
+            if inside.any():
+                found.append(np.asarray(ins)[inside])
+
+    def _close_waiting(self):
+        """Counter only, at the batch end: count the pairs of candidates that were
+        admitted as entries in this batch, and the distinct inserts among them."""
+        cost = self.cost
+        ids = [x for c, f in self._waiting.items() if c in self.cache.entries
+               for x in f]
+        if ids:
+            ids = np.concatenate(ids)
+            cost["waiting_pairs"] = cost.get("waiting_pairs", 0) + len(ids)
+            cost["waiting_inserts"] = (cost.get("waiting_inserts", 0)
+                                       + len(np.unique(ids)))
+        self._waiting = {}
 
     def _ball_units(self):
         """Pool vectors charged to the balls: cached vectors plus, under bytes accounting, every structure but the shell samples."""
@@ -2432,6 +2669,8 @@ class Sim:
         not probed. Returns wall and CPU seconds and the (insert, entry) pairs found inside an outer radius."""
         ins = getattr(self, "_last_ins", None)
         cache = self.cache
+        if self.D.get("labels") is not None:        # the check of _insert_into_rows is this brute force, counted in check_cpu_s
+            return {}
         if ins is None or not len(ins) or not cache.entries or not hasattr(cache, "geo"):
             return {}
         if getattr(cache, "delete_rule", "oracle") != "oracle":
@@ -2605,11 +2844,16 @@ class Sim:
                 if nxt != int(self.cache.ef2):
                     self.events.append({"t": int(s), "event": "ef2_set", "ef2": int(nxt), "previous": int(self.cache.ef2)})
                     self.cache.ef2 = int(nxt)
+            lab = self.D.get("labels")
+            deliver = self.ev is not None and getattr(a, "deliver_updates", "batch") == "request"
+            if lab is not None and not deliver:     # backend labels of this batch's requests; outside the timed update cost
+                self._refresh_labels(lab, s, s + a.batch)
             import time as _t
             _u0, _uc0 = _t.perf_counter(), _t.process_time()
             n_ev = self.apply_events(s)
             if n_ev:            # 11-26: cost of applying database updates (presence, cache upkeep), per batch with events
                 rec = {"t": int(t), "events": int(n_ev), "s": _t.perf_counter() - _u0, "cpu_s": _t.process_time() - _uc0}
+                rec.update(self._take_check())
                 if getattr(a, "update_probe", True):
                     rec.update(self._update_probe())
                 self.cost.setdefault("updates", []).append(rec)
@@ -2645,8 +2889,22 @@ class Sim:
             self._pool = {"hits": 0, "holders": 0, "cover": 0, "best_cov": 0.0, "single_ret": 0.0}
             step = UL if (upd or timed) else len(qb)
             Xs = None
-            for u0 in range(0, len(qb), step):
-                qs = qb[u0:u0 + step]
+            if deliver and (upd or timed):
+                raise SystemExit("--deliver-updates request needs the default policy step (no --update-every, untimed)")
+            if deliver:     # serve up to each update, apply it, then the rest: an update is in place before the next request
+                due = self.ev["t"][np.searchsorted(self.ev["t"], s, side="right"):np.searchsorted(self.ev["t"], s + len(qb) - 1, side="right")]
+                starts = [0] + (np.unique(due) - s).tolist()
+                chunks = list(zip(starts, starts[1:] + [len(qb)]))
+            else:
+                chunks = [(u0, u0 + step) for u0 in range(0, len(qb), step)]
+            mid_events = 0
+            self._waiting = {}
+            for u0, u1 in chunks:
+                qs = qb[u0:u1]
+                if deliver and u0:
+                    mid_events += self._deliver_updates(s + u0)
+                if deliver and lab is not None:
+                    self._refresh_labels(lab, s + u0, s + u1)
                 if timed:
                     q0 = int(qs[0])
                     if self.mini is not None and q0 in self.mini and not (s < getattr(self, "hold_until", 0)):
@@ -2708,6 +2966,8 @@ class Sim:
                     cache.served_retention(qs, ns, key="truth") if self.a.label == "served"
                     else cache.retention_exact(qs))
                 parts.append((sc, sv, ys, ye, ns, Xs))
+                if deliver and lab is not None:
+                    self._note_waiting(qs[~sv])
                 if getattr(a, "pool_stats", False):
                     self._pool_acc(qs, sv, ns)
                 if upd:
@@ -2721,6 +2981,7 @@ class Sim:
                             self.ogreedy_update(q_, s_, n_, tt)
                         self.cal_stale = True
                         pend = []
+            n_ev += mid_events
             score, serve, y, y_exact = (np.concatenate([p_[i] for p_ in parts]) for i in range(4))
             # mini-cache hits (doc 9as) do not credit the main cache's entries
             self._tmask = (np.concatenate(self._tparts) if self.mini is not None and len(self._tparts) == len(parts)
@@ -2840,6 +3101,8 @@ class Sim:
                 elif method == "ogreedy":
                     self._bt = (np.asarray(qb), np.asarray(serve, bool), np.asarray(audit, bool), np.asarray(score))
                     self.ogreedy_update(qb, serve, near, t)
+                    if deliver and lab is not None:
+                        self._close_waiting()
                     self.cal_stale = True
                     if self._ex is not None:
                         self.log[-1].update(self._ex)
@@ -2984,7 +3247,19 @@ def load(prep, args):
         D["backend_recall_measured"] = {
             f"at_{k}": measured_recall(D["truth"], D["rank"], k) for k in (args.k, args.R)}
     bfile = getattr(args, "backend_file", None)
-    if bfile:
+    blabels = getattr(args, "backend_stream_labels", None)
+    if blabels:
+        if kind == "none":
+            raise SystemExit("--backend-stream-labels needs a changing database (--data-change)")
+        from simulations.approximate_hits.backend_states import RequestLabels
+        lab = RequestLabels(blabels)
+        lab.check_stream(streams[args.stream])
+        D["truth"] = D["rank"]          # the exact union ranking, for evaluation only
+        D["labels"] = lab
+        D["answer"], D["rank"] = lab.initial_rows(len(D["q"]))
+        D["top"] = D["rank"]
+        D["backend_recall_measured"] = dict(lab.meta.get("recall", {}), requests=int(lab.meta["n"]))
+    elif bfile:
         # a real index (eval_real_backend.py): its deep lists and top-k
         # answers at the tuned search effort for --backend-target
         if kind != "none":
@@ -3160,6 +3435,12 @@ def make_parser():
     ap.add_argument("--backend-seed", type=int, default=123)
     ap.add_argument("--backend-file", type=str, default=None,
                     help="real-index answers (results/backends/<prep>/<index>.npz)")
+    ap.add_argument("--deliver-updates", choices=["batch", "request"], default="batch",
+                    help="batch: updates reach the cache at each batch start; request: also before the first request after "
+                         "an update scheduled inside the batch (a batch is served in pieces)")
+    ap.add_argument("--backend-stream-labels", type=str, default=None,
+                    help="with --data-change: folder of per-request labels of the combined static + dynamic DiskANN backend "
+                         "(backend_states.py)")
     ap.add_argument("--backend-target", type=str, default="0.95",
                     help="which tuned recall target of --backend-file to use")
     ap.add_argument("--no-maintain", action="store_true",
@@ -3457,8 +3738,8 @@ def main():
     res["native_bytes"] = int(D.get("native_bytes", 4))
     if "backend_recall_measured" in D:
         res["backend"] = dict(D["backend_recall_measured"],
-                              target=args.backend_target if args.backend_file
-                              else args.backend_recall, file=args.backend_file)
+                              target=args.backend_target if (args.backend_file or args.backend_stream_labels)
+                              else args.backend_recall, file=args.backend_file or args.backend_stream_labels)
         logger.info(f"backend recall measured {D['backend_recall_measured']}")
     key = f"phase_{args.stream}"
     if key in streams.files or (args.stream == "shift" and "phase" in streams.files):
