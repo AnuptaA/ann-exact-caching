@@ -117,3 +117,17 @@ def test_gradual_update_round_rewrites_budget_and_dedupes_seeds(monkeypatch):
     frozen = dict(s.split("=", 1) for s in dict(jobs)["spacev-aker-0.6_upd_gradual_frozen_s2"])
     assert float(frozen["budget"]) == pytest.approx(0.01 - 2_550_576 * 1.05 / 1e9)
     assert [s[0] for s in mod.post("spacev", "cell", 0.01, 2)] == ["cell_b0.01_report"]
+
+
+def test_scaling_round_uses_prefix_size_and_lists_only_its_budgets(monkeypatch):
+    cell = "spacev-aker-0.99-n3000000"
+    src = FakeSource([f"{cell}_b0.01_s{s}" for s in (0, 1, 2)], 0.01, cell)
+    monkeypatch.setattr(sr, "load_source", lambda name: src)
+    monkeypatch.setattr(common, "DRY", False)
+    spec = importlib.util.spec_from_file_location("u109", ROUNDS / "u109-recal-state-laion-scale" / "jobs.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.cells("spacev") == [(cell, 0.01)]
+    jobs = mod.jobs("spacev", cell, 0.01, 4)
+    d = dict(s.split("=", 1) for s in jobs[0][1])
+    assert float(d["budget"]) == pytest.approx(0.01 - 1_528_156 * 1.05 / (3_000_000 * 100))
