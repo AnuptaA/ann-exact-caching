@@ -89,3 +89,20 @@ def report_row(run_dir, dataset, original_budget, subtracted):
                 reduced_budget_bytes=budget_vec * vec_bytes, charged_bytes=charged, state_bytes=state["total"],
                 state_parts=state, sum_over_original=(charged + state["total"]) / m_bytes,
                 over_by_bytes=max(0.0, charged + state["total"] - m_bytes))
+
+
+def with_seeds_step(name, cmd, seeds):
+    """The source step once per seed: --seed and the name suffix change."""
+    if SEED_RE.search(name) is None:
+        return [(name, cmd)]
+    return [(SEED_RE.sub(f"_s{seed}", name), re.sub(r"--seed \d+", f"--seed {seed}", cmd)) for seed in seeds]
+
+
+def rewrite_command(cmd, budget, out_dir):
+    """The command with --budget and --out replaced; the run's folder is out_dir."""
+    cmd = re.sub(r"--budget \S+", f"--budget {budget:.9f}", cmd)
+    return re.sub(r"--out \S+", f"--out {out_dir}", cmd)
+
+
+def command_budget(cmd):
+    return float(re.search(r"--budget (\S+)", cmd).group(1))
