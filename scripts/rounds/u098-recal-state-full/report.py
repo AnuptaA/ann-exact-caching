@@ -26,7 +26,7 @@ def seed_row(dataset, cell, budget, seed):
     budget_vec = next(e["aux"]["budget_vec"] for e in run["og_log"] if e.get("aux") and "budget_vec" in e["aux"])
     state = J.complete_state(run, vec_bytes)
     charged = J.charged_bytes(run)
-    return dict(seed=seed, original_budget_bytes=m_bytes, subtracted_bytes=J.CELL_STATE[(cell, budget)][1],
+    return dict(seed=seed, original_budget_bytes=m_bytes, state_subtracted_bytes=J.CELL_STATE[(cell, budget)][1], margin_bytes=J.subtracted_bytes(cell, budget) - J.CELL_STATE[(cell, budget)][1],
                 reduced_budget_bytes=budget_vec * vec_bytes, charged_bytes=charged, state_bytes=state["total"],
                 command_same_as_headline=same,
                 state_parts=state, sum_over_original=(charged + state["total"]) / m_bytes,

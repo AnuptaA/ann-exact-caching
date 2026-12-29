@@ -1,8 +1,8 @@
 """u098-recal-state-full: ReCal reruns with the complete state kept outside M taken out of the budget.
 
 Each run is its headline run with only the budget argument changed: M minus one value per cell, the largest complete state of
-the cell's headline seeds (cand_ids + scoring_set + cal_labels + credits + the batch misses' vectors, largest over batches),
-as in pbc8b. Seeds 0-2, untimed, same R, cap, ef1 and preset as the headline job. The report step prints charged bytes plus the
+the cell's headline seeds (cand_ids + scoring_set + cal_labels + credits + the batch misses' vectors, largest over batches)
+plus a margin for the state growing as the cache shrinks, as in pbc8b. Seeds 0-2, untimed, same R, cap, ef1 and preset as the headline job. The report step prints charged bytes plus the
 rerun's own complete state against the original M."""
 import importlib.util
 import json
@@ -38,6 +38,20 @@ CELL_STATE = {
     # one seed's state is not fully readable: its upper bound, 1,346 vectors, is subtracted
     ("medrag-ip-100k", 0.001): ("p9zzm1-headline-v13", 1_346 * 3076),
 }
+# Margin as a share of the cell's state. pbc8b's first shrink grew the state by up to 3.0% (SPACEV 0.6 at 0.3%), 1.3% (0.6 at 1%),
+# 5.4% (0.99 at 0.3%), 0.7% (0.99 at 1%) and 7.0% (MedRAG 0.03%): 1.5x that with a floor of 5%, 8% for cells pbc8b did not cover,
+# and 12% for MedRAG 0.03% (its second shrink grew one seed by 17.5%).
+GROWTH = {
+    ("spacev-aker-0.6", 0.003): 0.05,
+    ("spacev-aker-0.6", 0.01): 0.05,
+    ("spacev-aker-0.6", 0.03): 0.08,
+    ("spacev-aker-0.99", 0.003): 0.085,
+    ("spacev-aker-0.99", 0.01): 0.05,
+    ("rc-diffusiondb", 0.003): 0.08,
+    ("triviaqa-ip-0.6", 0.003): 0.08,
+    ("medrag-ip-100k", 0.0003): 0.12,
+    ("medrag-ip-100k", 0.001): 0.10,
+}
 SOURCES = {key: rnd for key, (rnd, _) in CELL_STATE.items()}
 ORIG_RUNS = Path(os.environ.get("RECAL_ORIG_RUNS", "/data/runs/final"))
 
@@ -72,9 +86,14 @@ def charged_bytes(run_json: dict) -> float:
     return max((sum(e["charged_bytes"].values()) for e in run_json["log"] if e.get("charged_bytes")), default=0)
 
 
+def subtracted_bytes(cell, budget):
+    """The cell's state plus its margin."""
+    return CELL_STATE[(cell, budget)][1] * (1 + GROWTH[(cell, budget)])
+
+
 def reduced_budget(cell, budget, dataset):
     n_db, vec_bytes = GEOMETRY[dataset]
-    return budget - CELL_STATE[(cell, budget)][1] / (n_db * vec_bytes)
+    return budget - subtracted_bytes(cell, budget) / (n_db * vec_bytes)
 
 
 def jobs(dataset, cell, budget, threads):

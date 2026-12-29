@@ -31,9 +31,15 @@ def test_complete_state_is_largest_batch_sum_without_candidate_vectors(jobs):
 
 
 def test_reduced_budget_subtracts_the_cell_value(jobs):
-    assert jobs.reduced_budget("spacev-aker-0.6", 0.003, "spacev") == pytest.approx(0.003 - 2_453_672 / 1e9)
+    assert jobs.reduced_budget("spacev-aker-0.6", 0.003, "spacev") == pytest.approx(0.003 - 2_453_672 * 1.05 / 1e9)
     assert jobs.reduced_budget("medrag-ip-100k", 0.001, "medrag") == pytest.approx(
-        0.001 - 1_346 * 3076 / (23_888_832 * 3076))
+        0.001 - 1_346 * 1.10 / 23_888_832)
+
+
+def test_every_cell_has_growth_and_positive_leftover(jobs):
+    assert set(jobs.GROWTH) == set(jobs.CELL_STATE)
+    for (cell, budget) in jobs.CELL_STATE:
+        assert jobs.reduced_budget(cell, budget, jobs.DATASET_OF[cell]) > 0
 
 
 def test_cells_per_dataset(jobs):
@@ -57,7 +63,7 @@ def test_only_budget_and_out_change(jobs, monkeypatch):
     for s, (name, sets) in enumerate(out):
         assert name == f"spacev-aker-0.6_b0.003_s{s}"
         assert sets[0] == "preset=final-v6" and sets[2] == "R=128" and sets[4] == f"seed={s}"
-        assert sets[1] == "budget=0.000546328"
+        assert sets[1] == "budget=0.000423644"
         assert sets[3].startswith(f"out={common.RUNS}") and "u098-recal-state-full" in sets[3]
 
 
