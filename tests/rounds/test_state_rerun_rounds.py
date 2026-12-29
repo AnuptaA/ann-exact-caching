@@ -103,6 +103,17 @@ def test_spacev_tk_round_groups_and_budgets(monkeypatch):
     assert float(k1["budget"]) == pytest.approx(0.01 - 685_652 * 1.05 / 1e9)
 
 
+def test_spacev_updates_round_has_six_groups_three_seeds(monkeypatch):
+    names = [f"spacev-aker-0.6_upd_{s}_{v}_s{k}" for s in ("burst", "gradual") for v in ("debt", "none", "frozen") for k in (0, 1)]
+    src = FakeSource(names, 0.01, "spacev-aker-0.6")
+    monkeypatch.setattr(sr, "load_source", lambda name: src)
+    monkeypatch.setattr(common, "DRY", False)
+    spec = importlib.util.spec_from_file_location("u120", ROUNDS / "u120-recal-state-spacev-updates" / "jobs.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert len(mod.jobs("spacev", "spacev-aker-0.6", 0.01, 2)) == 18
+
+
 def test_gradual_update_round_rewrites_budget_and_dedupes_seeds(monkeypatch):
     names = [f"spacev-aker-0.6_upd_gradual_{v}_s{s}" for s in (0, 1) for v in ("debt", "none", "frozen")]
     src = FakeSource(names + ["spacev-aker-0.6_upd_gradual_aker"], 0.01)
@@ -148,3 +159,15 @@ def test_scale30_and_medrag_k_rounds_load(monkeypatch):
         assert len(jobs) == 3
         d = dict(s.split("=", 1) for s in jobs[0][1])
         assert float(d["budget"]) == pytest.approx(budget - state * (1 + growth) / (n_db * vb))
+
+
+def test_triviaqa_1m_scale_round(monkeypatch):
+    cell = "spacev-aker-0.6-n1000000"
+    src = FakeSource([f"{cell}_b0.1_s{s}" for s in (0, 1, 2)], 0.1, cell)
+    monkeypatch.setattr(sr, "load_source", lambda name: src)
+    monkeypatch.setattr(common, "DRY", False)
+    spec = importlib.util.spec_from_file_location("u122", ROUNDS / "u122-recal-state-triviaqa-scale" / "jobs.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    d = dict(s.split("=", 1) for s in mod.jobs("spacev", cell, 0.1, 2)[0][1])
+    assert float(d["budget"]) == pytest.approx(0.1 - 2_164_164 * 1.05 / (1_000_000 * 100))
