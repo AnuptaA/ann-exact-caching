@@ -101,3 +101,14 @@ def test_spacev_tk_round_groups_and_budgets(monkeypatch):
     assert len(jobs) == 15 and not any("k100" in n for n, _ in jobs)
     k1 = dict(s.split("=", 1) for s in dict(jobs)["spacev-aker-0.99_k1_s1"])
     assert float(k1["budget"]) == pytest.approx(0.01 - 685_652 * 1.05 / 1e9)
+
+
+def test_spacev_updates_round_has_six_groups_three_seeds(monkeypatch):
+    names = [f"spacev-aker-0.6_upd_{s}_{v}_s{k}" for s in ("burst", "gradual") for v in ("debt", "none", "frozen") for k in (0, 1)]
+    src = FakeSource(names, 0.01, "spacev-aker-0.6")
+    monkeypatch.setattr(sr, "load_source", lambda name: src)
+    monkeypatch.setattr(common, "DRY", False)
+    spec = importlib.util.spec_from_file_location("u118", ROUNDS / "u118-recal-state-spacev-updates" / "jobs.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert len(mod.jobs("spacev", "spacev-aker-0.6", 0.01, 2)) == 18
