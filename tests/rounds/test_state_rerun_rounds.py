@@ -87,3 +87,19 @@ def test_medrag_drift_round_rewrites_jobs_and_post_steps(monkeypatch):
     assert f"--budget {reduced:.9f}" in hold[1] and "--seed 2" in hold[1]
     assert hold[2].endswith("u103-recal-state-medrag-drift/medrag/medrag-ip-100k_multishift_hold_s2/ogreedy.json")
     assert "u103-recal-state-medrag-drift/medrag/medrag-ip-100k_multishift_hold_s2 " in hold[1] + " "
+
+
+def test_gradual_update_round_rewrites_budget_and_dedupes_seeds(monkeypatch):
+    names = [f"spacev-aker-0.6_upd_gradual_{v}_s{s}" for s in (0, 1) for v in ("debt", "none", "frozen")]
+    src = FakeSource(names + ["spacev-aker-0.6_upd_gradual_aker"], 0.01)
+    src.post = lambda *a: [("spacev-aker-0.6_upd_gradual_aker", "cmd", "x", [])]
+    monkeypatch.setattr(sr, "load_source", lambda name: src)
+    monkeypatch.setattr(common, "DRY", False)
+    spec = importlib.util.spec_from_file_location("u105", ROUNDS / "u105-recal-state-upd-gradual" / "jobs.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    jobs = mod.jobs("spacev", "cell", 0.01, 2)
+    assert len(jobs) == 9 and len({n for n, _ in jobs}) == 9
+    frozen = dict(s.split("=", 1) for s in dict(jobs)["spacev-aker-0.6_upd_gradual_frozen_s2"])
+    assert float(frozen["budget"]) == pytest.approx(0.01 - 2_550_576 * 1.05 / 1e9)
+    assert [s[0] for s in mod.post("spacev", "cell", 0.01, 2)] == ["cell_b0.01_report"]
