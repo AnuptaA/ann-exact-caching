@@ -13,8 +13,8 @@ from simulations.approximate_hits import lance_report, miss_fetch  # noqa: E402
 
 LIMIT = 0.03
 RES = "simulations/approximate_hits/results"
-# eval_lance.csv of the figure data (1% rows): cell -> (speedup_rule, composed_ms_rule, lance_normal_ms)
-OLD = {"spacev-aker-0.6": (1.169, 71.35, 83.43), "spacev-aker-0.99": (2.008, 58.53, 117.52)}
+# figure data (data_v2.py LANCE13, 1%): cell -> (speedup_rule, composed_ms_rule, lance_normal_ms); None where not at hand
+OLD = {"spacev-aker-0.6": (1.163, None, None), "spacev-aker-0.99": (2.008, 58.53, 117.52)}
 
 
 def old_doc(cell: str) -> dict:
@@ -57,7 +57,7 @@ def summary(cell: str, new: Path, timed: Path, state: Path, out: Path) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(res, indent=1))
     print(f"TIMED CELL: {cell} ReCal {res['composed_ms_auto']:.2f} ms, LanceDB alone {normal:.2f} ms, speedup "
-          f"{res['speedup_auto']:.3f}x ({rule}); old {OLD[cell][0]:.3f}x ({OLD[cell][1]:.2f} vs {OLD[cell][2]:.2f} ms); hit {hit:.4f}; "
+          f"{res['speedup_auto']:.3f}x ({rule}); old {OLD[cell][0]:.3f}x; hit {hit:.4f}; "
           f"(state + charged)/M {res['sum_over_M']}")
     return 0
 

@@ -2,7 +2,7 @@
 out of the budget.
 
 Per cell, one step at a time: LanceDB alone is timed in this session (normal and deep R = 100 queries), compared with its earlier
-timing (more than 3% apart stops the round before ReCal runs), then ReCal's seed-0 run of u135 (same command and reduced budget)
+timing (more than 3% apart stops the round before ReCal runs), then ReCal's seed-0 run of u153b (Zipf 0.6) or u135 (0.99), same command and reduced budget,
 with timing on, composed with this session's LanceDB latency, then the state report against M and the summary. The earlier
 latency files are not touched."""
 import sys
@@ -14,20 +14,21 @@ import common
 import state_rerun as sr
 
 RUN = "u156-recal-state-spacev-lance-timed"
-SOURCE = "u135-recal-state-spacev-lance3"
+SOURCES = {"spacev-aker-0.6": "u153b-recal-state-spacev-lance06", "spacev-aker-0.99": "u135-recal-state-spacev-lance3"}
 STOP_ON_FAILURE = True
 HERE = f"scripts/rounds/{RUN}"
 BUDGET = 0.01
 GROWTH = 0.05
-STATE = {"spacev-aker-0.6": 2_237_776, "spacev-aker-0.99": 1_486_852}
+# complete state of the LanceDB-labelled source runs (Zipf 0.6: t13c-lance-spacev-rerun seed 0)
+STATE = {"spacev-aker-0.6": 2_256_668, "spacev-aker-0.99": 1_486_852}
 LANCE_PY = "/dev/shm/venv-lance/bin/python"
 LANCE_ENV = ("LANCE_INSTANCE_ROLE=1 LANCE_BUCKET=${RECAL_BUCKET} LANCE_PREFIX=lance/spacev LANCE_REGION=us-east-1 "
              "TMPDIR=/dev/shm/lance-tmp")
 LAT_EVERY = 50
-# u135's Zipf 0.6 jobs carry the DiskANN r128 labels (the v6 conversion replaced LanceDB's); the labels are LanceDB's here
+# u135's Zipf 0.6 jobs carried the DiskANN r128 labels (the v6 conversion replaced LanceDB's); the labels are LanceDB's here
 LANCE_LABELS = "{res}/backends/{cell}-lance/lance.npz"
 DRY_EVERY = 2000
-SRC = sr.load_source(SOURCE)
+SRC = {cell: sr.load_source(rnd) for cell, rnd in SOURCES.items()}
 
 
 def cells(dataset):
@@ -60,9 +61,9 @@ def alone_step(dataset, cell):
 
 def recal_step(dataset, cell, threads):
     source_name = f"{cell}_R100_lancepq_s0"
-    sets = next((s for n, s in SRC.jobs(dataset, cell, budget_of(cell), threads) if n == source_name), None)
+    sets = next((s for n, s in SRC[cell].jobs(dataset, cell, budget_of(cell), threads) if n == source_name), None)
     if sets is None:
-        raise SystemExit(f"{SOURCE} has no job {source_name}")
+        raise SystemExit(f"{SOURCES[cell]} has no job {source_name}")
     name = run_name(cell)
     lat = root(dataset) / f"{cell}_lance_alone" / "lat_normal.npy"
     out = common.RUNS / RUN / dataset / name
