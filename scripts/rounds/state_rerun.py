@@ -33,8 +33,15 @@ def get_set(sets, key):
     return next((s.split("=", 1)[1] for s in sets if s.startswith(f"{key}=")), None)
 
 
-def reduced_budget(budget, state_bytes, growth, dataset):
+def geometry(dataset, name=""):
+    """(database size, bytes per vector); scaling prefixes carry their size in the name as -n<size>."""
     n_db, vec_bytes = GEOMETRY[dataset]
+    m = re.search(r"-n(\d+)", name)
+    return (int(m.group(1)) if m else n_db), vec_bytes
+
+
+def reduced_budget(budget, state_bytes, growth, dataset, name=""):
+    n_db, vec_bytes = geometry(dataset, name)
     return budget - state_bytes * (1 + growth) / (n_db * vec_bytes)
 
 
@@ -79,7 +86,7 @@ def report_row(run_dir, dataset, original_budget, subtracted):
     path = Path(run_dir) / "ogreedy.json"
     if not path.exists():
         return None
-    n_db, vec_bytes = GEOMETRY[dataset]
+    n_db, vec_bytes = geometry(dataset, Path(run_dir).name)
     m_bytes = original_budget * n_db * vec_bytes
     run = json.loads(path.read_text())
     state = complete_state(run, vec_bytes)
@@ -137,7 +144,7 @@ def make_round(ns, run, sources, state, growth, seeds=(0, 1, 2), dataset_of=None
         return out
 
     def reduced(group, budget, dataset):
-        return reduced_budget(budget, state[group], share(group), dataset)
+        return reduced_budget(budget, state[group], share(group), dataset, group)
 
     def jobs(dataset, cell, budget, threads):
         out = []
