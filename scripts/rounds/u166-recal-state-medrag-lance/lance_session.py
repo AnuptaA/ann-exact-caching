@@ -27,7 +27,7 @@ def old_doc(cell: str) -> dict:
 def reference(cell: str, new: Path, out: Path, enforce: bool) -> int:
     try:
         old_ms = old_doc(cell)["queries"]["normal"]["mean_ms"]
-    except SystemExit:
+    except (SystemExit, KeyError):
         old_ms = OLD[cell][2]
     queries = json.loads(new.read_text())["queries"]
     new_ms = queries["normal"]["mean_ms"]
