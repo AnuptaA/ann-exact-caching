@@ -267,7 +267,7 @@ def export(ns: dict, run: str, kind: str, dataset: str, points: list[tuple[str, 
             if only or arm == "ours" or (cell, b) in QV_HIT or arm != "qvcache":
                 arms.append(f"{'ours@' + b if arm == 'ours' else arm + '@' + b}={arms_dir / (arm + '.json')}")
         out = r / f"{cell}_b{b}_replay" / "replay.json"
-        args = ["replay", "--cell", cell, "--out", out, "--check", check_path(cell, b)] + ([] if only else ["--node-budget", b])
+        args = ["replay", "--cell", cell, "--out", out, "--check", check_path(cell, b), "--node-budget", b]
         for a in arms:
             args += ["--arm", a]
         steps.append((f"{cell}_b{b}_replay", f"{common.PY} {REPLAY_RUNNER} {drv_cmd(args)}", str(out), []))
