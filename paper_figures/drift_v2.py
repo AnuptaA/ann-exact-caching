@@ -52,6 +52,10 @@ def from_log(log):
 
 
 def from_perq(key, t, n):
+    if D.SOURCE == "snapshot":
+        e = D.snap()["perq"][P + key]
+        assert e["t"] == [float(x) for x in t] and e["n"] == [float(x) for x in n]
+        return dict(t=t, n=n, **{k: np.array(e[k]) for k in ("hit", "ret", "sv", "rs")})
     z = np.load(D.fetch(P + key))
     hits, ret = z["hits"].astype(bool), z["ret"].astype(float)
     h, r, sv, rs = [], [], [], []

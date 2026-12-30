@@ -19,8 +19,11 @@ Scripts for the figures of the paper. Run each command from this folder.
 The diagrams need only numpy and matplotlib. Each also accepts a second
 argument `OUT.png`.
 
-The six eval figures read the evaluation results. For now they read them from
-the results bucket: set `RECAL_BUCKET` to the bucket name and provide AWS
-credentials (boto3 also needed). Objects are cached under `cache/obj`
-(override with `RECAL_CACHE`). Output goes to `out/` and the plotted values are
-printed.
+The six eval figures read the evaluation results stored in `data/`
+(`results_<figure>.json`, plus `laion_split.csv`). They need only numpy and
+matplotlib. Output goes to `out/` and the plotted values are printed.
+
+To read the results bucket instead, set `RECAL_SOURCE=bucket`,
+`RECAL_BUCKET=<bucket name>` and AWS credentials (boto3 also needed); objects are
+cached under `cache/obj` (override with `RECAL_CACHE`). `make_data.py <figure>`
+rewrites `data/results_<figure>.json` from the bucket.

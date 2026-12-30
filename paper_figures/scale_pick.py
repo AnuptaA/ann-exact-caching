@@ -3,9 +3,7 @@
 Rule: best hit rate among full-stream runs with retention >= T - 0.01 and logical bytes <= 1.01 x budget;
 none passing: the run with the highest retention (drawn with a cross).
 """
-import json
 import re
-from pathlib import Path
 
 import aker_bytes as ab
 import data_v2 as D
@@ -15,17 +13,6 @@ ROUND = {1_000_000: "u083b2-scale-baselines-1m", 3_000_000: "u092-scale-baseline
 INST = {1_000_000: "spacev-on-triviaqa", 3_000_000: "spacev-on-laion", 30_000_000: "spacev-on-spacev",
         100_000_000: "spacev-on-spacev"}
 DIM, COORD, K, FLOOR, LIMIT = 100, 1, 10, 0.89, 1.01
-LISTING = Path(__file__).resolve().parent / "scale_pick_listing.json"
-_LISTED = json.loads(LISTING.read_text()) if LISTING.exists() else {}
-
-
-def _list(prefix):
-    """key listing of a prefix, cached in scale_pick_listing.json (the staging scripts run with S3 blocked)"""
-    if prefix not in _LISTED:
-        pg = D.s3().get_paginator("list_objects_v2")
-        _LISTED[prefix] = [o["Key"] for page in pg.paginate(Bucket=D.BUCKET, Prefix=prefix) for o in page.get("Contents", [])]
-        LISTING.write_text(json.dumps(_LISTED))
-    return _LISTED[prefix]
 
 
 def candidates(w, b, n):
@@ -35,7 +22,7 @@ def candidates(w, b, n):
     pre = f"{D.P}{rnd}/{INST[n]}/aker_tune/aker_tune_diskann/{cell}/"
     rx = re.compile(rf"{re.escape(pre)}(trace_b{re.escape(b)}(?:_pool\d+)?)/((?:init|prox)[^/]*)\.json$")
     out = []
-    for k in _list(pre):
+    for k in D._live(pre):
         m = rx.match(k)
         if m:
             out.append((m.group(1), m.group(2), k))

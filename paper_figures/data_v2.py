@@ -1,22 +1,51 @@
 """Local cache and loaders for the final results (read-only against S3)."""
+import copy
 import json
 import re
 import os
 from pathlib import Path
 
-import boto3
 import numpy as np
 
-BUCKET = os.environ["RECAL_BUCKET"]
-CACHE = Path(os.environ.get("RECAL_CACHE") or Path(__file__).resolve().parent / "cache" / "obj")
+HERE = Path(__file__).resolve().parent
+# "snapshot" reads the files in data/; "bucket" reads the results bucket (RECAL_BUCKET)
+SOURCE = os.environ.get("RECAL_SOURCE", "snapshot")
+BUCKET = os.environ.get("RECAL_BUCKET")
+CACHE = Path(os.environ.get("RECAL_CACHE") or HERE / "cache" / "obj")
 _s3 = None
+_SNAP = None
 
 
 def s3():
     global _s3
     if _s3 is None:
+        if BUCKET is None:
+            raise SystemExit("set RECAL_BUCKET to read from the results bucket")
+        import boto3
         _s3 = boto3.client("s3")
     return _s3
+
+
+def merge(a, b):
+    """union of two pruned copies of the same result file"""
+    if isinstance(a, dict) and isinstance(b, dict):
+        return {k: merge(a[k], b[k]) if k in a and k in b else a[k] if k in a else b[k] for k in {**a, **b}}
+    if isinstance(a, list) and isinstance(b, list):
+        return [merge(x, y) if x is not None and y is not None else x if y is None else y
+                for x, y in zip(a, b)] + a[len(b):] + b[len(a):]
+    return a if a not in ({}, [], None) else b
+
+
+def snap():
+    """merged contents of data/results_*.json"""
+    global _SNAP
+    if _SNAP is None:
+        _SNAP = {k: {} for k in ("json", "mean", "exists", "listing", "t02", "perq")}
+        for f in sorted((HERE / "data").glob("results_*.json")):
+            for k, v in json.loads(f.read_text()).items():
+                for key, x in v.items():
+                    _SNAP[k][key] = merge(_SNAP[k][key], x) if key in _SNAP[k] else x
+    return _SNAP
 
 
 def fetch(key):
@@ -30,9 +59,15 @@ def fetch(key):
     return dst
 
 
-def jget(key):
+def _read_json(key):
+    if SOURCE == "snapshot":
+        return copy.deepcopy(snap()["json"].get(key))
     p = fetch(key)
-    d = json.loads(p.read_text()) if p else None
+    return json.loads(p.read_text()) if p else None
+
+
+def jget(key):
+    d = _read_json(key)
     if d and key in QV_FULL_KEYS:
         d = full_as_final(d, key)
     return d
@@ -48,6 +83,10 @@ def full_as_final(d, key):
 
 
 def npget(key):
+    """latency arrays; the snapshot keeps only their mean, which is all the scripts use"""
+    if SOURCE == "snapshot":
+        m = snap()["mean"].get(key)
+        return None if m is None else np.array([m])
     p = fetch(key)
     return np.load(p) if p else None
 
@@ -185,6 +224,12 @@ def _keys():
     return [k for k, _ in pickle.load(open(CACHE.parent / "keys.pkl", "rb"))]
 
 
+def _exists(key):
+    if SOURCE == "snapshot":
+        return snap()["exists"].get(key, False)
+    return (CACHE / key).exists() or key in _keys()
+
+
 def alone_latency(ds, cell):
     """(top-10 alone latency, deep-list alone latency) in ms from the p01e base step"""
     pre = f"{P}p01e-latency/{ds}/{cell}_base/"
@@ -207,11 +252,16 @@ def node_latency(ds, cell, b):
     return None
 
 
+def timing_means(t):
+    """(mean cache time in ms, hit share) of a timing block; the snapshot stores them precomputed"""
+    if "dt_mean" in t:
+        return t["dt_mean"], t["hit_mean"]
+    return float(np.asarray(t["dt_ms"], float).mean()), float(np.asarray(t["hit"], bool).mean())
+
+
 def _timing_stats(d, miss_ms):
-    t = d["timing"]
-    hit = np.asarray(t["hit"], bool)
-    dt = np.asarray(t["dt_ms"], float)
-    return dict(mean=float(dt.mean() + (1 - hit.mean()) * miss_ms), dt=float(dt.mean()), hit=float(hit.mean()))
+    dt, hit = timing_means(d["timing"])
+    return dict(mean=dt + (1 - hit) * miss_ms, dt=dt, hit=hit)
 
 
 def qv_timed_file(ds, cell, b):
@@ -221,7 +271,7 @@ def qv_timed_file(ds, cell, b):
         return None
     pre = f"{P}qvcache-timed/{ds}/{cell}_b{b:g}/"
     want = f"{pre}timed_{q['setting']}.json"
-    if (CACHE / want).exists() or want in _keys():
+    if _exists(want):
         return want
     if b in NEWB or OFFLINE:
         live = next((k for k in _live(pre) if k == want), None)
@@ -232,6 +282,8 @@ def qv_timed_file(ds, cell, b):
 
 def _t02_timed(cell, b, setting):
     """timed run of the same setting in the t02 copy of the tuning store"""
+    if SOURCE == "snapshot":
+        return snap()["t02"].get(f"{cell}|{b:g}|{setting}")
     root = CACHE / T02
     hits = sorted(root.glob(f"*/baseline_runs_copy/files/qvcache_det_diskann*/{cell}/b{b:g}/runs/timed_{setting}.json")) \
         if root.exists() else []
@@ -793,6 +845,8 @@ OFFLINE = False
 
 
 def _live(prefix):
+    if SOURCE == "snapshot":
+        return snap()["listing"].get(prefix, [])
     if prefix not in _LIVE:
         out = []
         if OFFLINE:
@@ -852,7 +906,7 @@ def state_lance_report(cell):
     t = d["timing"]
     r = dict(round=rnd, sub=sub, key=k.replace(P, ""), budget=SWEEP_B[cell], cell=cell,
              hit_rate=t["hit_rate_timed"], seeds={"0": dict(hit=st["hit"], recall_of_hits=st["ret"])},
-             cache_ms=float(np.mean(np.asarray(t["dt_ms"], float))),
+             cache_ms=timing_means(t)[0],
              normal_ms=alone["normal"]["mean_ms"], deep_ms=alone["deep_R100"]["mean_ms"])
     add_normal_only_rule(r)
     return r
