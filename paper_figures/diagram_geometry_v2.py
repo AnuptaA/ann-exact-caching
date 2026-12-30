@@ -26,6 +26,9 @@ DIVIDERS = [1.05, 2.105]
 BOUNDS = [(0.03, 1.03), (1.07, 2.09), (2.125, 3.31)]
 CLAB = "#A0447F"
 CLAB_FS = 6.5
+K = 3  # a served query's result is its K nearest cached vectors
+GAP = 0.045  # all shell samples and cached vectors but the K-th stay this far from the dashed circle
+RES_S, RES_EC, RES_LW = 9, "k", 0.5  # result vectors: larger dots with a thin dark ring
 
 plt.rcParams.update({
     "font.size": FS, "pdf.fonttype": 42, "ps.fonttype": 42,
@@ -50,6 +53,7 @@ class Scene:
         self.circles = []
         self.segments = []
         self.points = []
+        self.problems = []
 
     def circle(self, c, r):
         self.circles.append((np.array(c, float), r))
@@ -121,10 +125,10 @@ def build(seed=0):
     def keep(panel, p, rad):
         panel.keepout.append((np.array(p, float), rad))
 
-    def draw(pts, marker, s, color, rad, z=5):
+    def draw(pts, marker, s, color, rad, z=5, ec="face", lw=0):
         for p in pts:
             sc.point(p, rad)
-        ax.scatter(*np.array(pts).T, s=s, c=color, marker=marker, linewidths=0, zorder=z)
+        ax.scatter(*np.array(pts).T, s=s, c=color, marker=marker, linewidths=lw, edgecolors=ec, zorder=z)
 
     def ball(c, ring=True):
         ax.add_patch(Circle(c, R, fc=BALL_FC, ec=GREEN, lw=LW, zorder=2))
@@ -146,6 +150,36 @@ def build(seed=0):
     def ringed(p):
         ax.scatter(*p, marker="o", s=34, facecolors="none", edgecolors=ORANGE, linewidths=LW, zorder=9)
         sc.point(p, 0.06)
+
+    def pull(pan, dots, q, rq, targets):
+        """Move, for each target in turn, the dot nearest to it among those outside the dashed
+        circle onto the target, so that the result lies where the panel needs it."""
+        dots = np.array(dots, float)
+        for t in targets:
+            i = min((j for j in range(len(dots)) if np.linalg.norm(dots[j] - q) > rq + 1e-9),
+                    key=lambda j: np.linalg.norm(dots[j] - t))
+            pan.placed = [np.array(t, float) if np.array_equal(p, dots[i]) else p for p in pan.placed]
+            dots[i] = t
+        return dots
+
+    def draw_cached(dots, q, rq):
+        """Draw the cached vectors, with a ring around the result (the K nearest to q). Check that
+        r_q is the distance from q to the K-th of them and that every other cached vector lies
+        clearly inside or outside the dashed circle."""
+        d = np.linalg.norm(dots - q, axis=1)
+        o = np.argsort(d)
+        draw(dots[o[K:]], "o", DOT_S, GREEN, 0.03)
+        draw(dots[o[:K]], "o", RES_S, GREEN, 0.03, 7.5, RES_EC, RES_LW)
+        if abs(d[o[K - 1]] - rq) > 1e-9 or d[o[K - 2]] > rq - GAP or d[o[K]] < rq + GAP:
+            sc.problems.append(("result", tuple(d[o[:K + 1]].round(3))))
+
+    def check_missing(q, rq, squares, circled):
+        """Check that the circled shell samples (the missing vectors) lie clearly inside the dashed
+        circle and every other shell sample clearly outside it."""
+        for s in squares:
+            d = np.linalg.norm(np.array(s) - q)
+            if any(np.allclose(s, m) for m in circled) != (d < rq) or abs(d - rq) < GAP:
+                sc.problems.append(("shell sample", tuple(np.round(s, 2))))
 
     def grays(panel, n, centers, qs):
         def acc(p):
@@ -193,9 +227,11 @@ def build(seed=0):
     keep(pan, c, 0.05)
     keep(pan, q, 0.06)
     dots = pan.place(12, lambda p: np.linalg.norm(p - c) < R, rng, 0.095)
-    draw(dots, "o", DOT_S, GREEN, 0.03)
+    dots = pull(pan, dots, q, rq, [rq_end])  # the 3rd-nearest cached vector onto the end of the r_q line
+    draw_cached(dots, q, rq)
     sq = [pol(c, 1.15 * R, a) for a in (25, 85, 145, 205, 320)]
     draw(sq, "s", SQ_S, BLUE, 0.03)
+    check_missing(q, rq, sq, [])
     pan.placed += sq
     draw(grays(pan, 8, [c], [(q, rq)]), "o", GRAY_S, GRAY, 0.025, 1)
 
@@ -214,10 +250,13 @@ def build(seed=0):
     keep(pan, q, 0.06)
     intruder = c + [0.41, 0.06]
     dots = pan.place(12, lambda p: np.linalg.norm(p - c) < R, rng, 0.095)
-    draw(dots, "o", DOT_S, GREEN, 0.03)
+    # two cached vectors into the neighborhood, the 3rd-nearest onto its edge
+    dots = pull(pan, dots, q, rq, [pol(q, 0.12, 215), pol(q, rq, 128)])
+    draw_cached(dots, q, rq)
     others = [pol(c, 1.15 * R, a) for a in (45, 105, 160, 225, 290)]
     draw([intruder] + others, "s", SQ_S, BLUE, 0.03)
     ringed(intruder)
+    check_missing(q, rq, [intruder] + others, [intruder])
     pan.placed += [intruder] + others
     draw(grays(pan, 8, [c], [(q, rq)]), "o", GRAY_S, GRAY, 0.025, 1)
 
@@ -241,10 +280,14 @@ def build(seed=0):
     own_l = pan.place(9, lambda p: np.linalg.norm(p - cl) < R and np.linalg.norm(p - cr) >= R, rng, 0.095)
     lens = pan.place(4, lambda p: np.linalg.norm(p - cl) < R and np.linalg.norm(p - cr) < R, rng, 0.095)
     own_r = pan.place(9, lambda p: np.linalg.norm(p - cr) < R and np.linalg.norm(p - cl) >= R, rng, 0.095)
-    draw(np.vstack([own_l[:7], lens, own_r[:7]]), "o", DOT_S, GREEN, 0.03)
+    dots = np.vstack([own_l[:7], lens, own_r[:7]])
+    # three cached vectors into the neighborhood, the 3rd-nearest onto its edge
+    dots = pull(pan, dots, q, rq, [pol(q, 0.11, 240), pol(q, 0.11, 295), pol(q, rq, 190)])
+    draw_cached(dots, q, rq)
     others = [pol(cr, 1.15 * R, a) for a in (-20, -65, -110, 25, 70)]
     draw([intruder] + others, "s", SQ_S, BLUE, 0.03)
     ringed(intruder)
+    check_missing(q, rq, [intruder] + others, [intruder])
     pan.placed += [intruder] + others
     draw(grays(pan, 8, [cr, cl], [(q, rq)]), "o", GRAY_S, GRAY, 0.025, 1)
 
@@ -252,6 +295,8 @@ def build(seed=0):
     items = [
         (Line2D([], [], marker="*", ls="", c=ORANGE, mec="k", mew=0.3, ms=6.5), "query $q$"),
         (Line2D([], [], marker="o", ls="", c=GREEN, ms=3.3), "cached"),
+        (Line2D([], [], marker="o", ls="", c=GREEN, mec=RES_EC, mew=RES_LW,
+                ms=3.3 * (RES_S / DOT_S) ** 0.5), "result"),
         (Line2D([], [], marker="s", ls="", c=BLUE, ms=3.3), "shell sample"),
         (Line2D([], [], marker="o", ls="", mfc="none", mec=ORANGE, ms=5), "missing vector"),
         (Line2D([], [], marker="o", ls="", c=GRAY, ms=3), "other")]
@@ -282,7 +327,7 @@ def check(fig, ax, texts, sym_labels, legs, sc):
         return x0, y0, x1, y1
 
     boxes = [ext(t) for t in texts]
-    bad = []
+    bad = list(sc.problems)
     for i in range(len(boxes)):
         for j in range(i + 1, len(boxes)):
             a, b = boxes[i], boxes[j]
