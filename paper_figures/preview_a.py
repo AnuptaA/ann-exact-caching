@@ -38,11 +38,11 @@ NEW_THR = {("medrag-ip-100k", 0.0003): dict(recal=144.915, aker=76.260, prox=76.
            ("triviaqa-ip-0.99", 0.03): dict(recal=38.572, prox=30.363, aker=29.969, qvcache=29.136, node=12.582),
            ("triviaqa-ip-0.6", 0.03): dict(recal=20.717, prox=15.477, aker=15.383, qvcache=13.904, node=12.574),
            ("triviaqa-ip-0.99", 0.003): dict(recal=25.869, aker=17.691, prox=17.624, qvcache=14.562, node=12.267),
+           ("triviaqa-ip-0.6", 0.003): dict(recal=14.235, prox=12.548, aker=12.546, qvcache=12.249, node=12.260),
            ("spacev-aker-0.99", 0.03): dict(recal=200.711, aker=166.418, prox=161.664, qvcache=140.836, node=107.995),
            ("spacev-aker-0.99", 0.003): dict(recal=154.745, prox=127.504, aker=126.000, qvcache=110.288, node=103.753)}
 ALONE_QPS = {"medrag-ip-100k": 76.214, "rc-diffusiondb": 29.264, "spacev-aker-0.6": 89.459, "triviaqa-ip-0.99": 12.209, "triviaqa-ip-0.6": 12.203,
               "spacev-aker-0.99": 103.335}
-PENDING_THR = {("triviaqa-ip-0.6", 0.003)}
 
 
 def say(*a):
@@ -171,8 +171,6 @@ def f2_data(cell, ds):
         for sk, arm in (("recal", "ours"), ("aker", "aker"), ("prox", "proximity"), ("qvcache", "qvcache"), ("node", "node")):
             if f"{arm}@{b:g}" in rp and (sk == "node" or f"{sk}_unmet_recall" not in hr):
                 t[sk] = rp[f"{arm}@{b:g}"][0] / base
-        if (cell, b) in PENDING_THR:
-            t = {}
         if (cell, b) in NEW_THR:
             assert abs(base / ALONE_QPS[cell] - 1) < 0.001, (cell, base)
             for sk, q in NEW_THR[(cell, b)].items():
@@ -227,18 +225,11 @@ def fig_f2():
             ax.grid(alpha=0.3)
         axl.tick_params(labelbottom=False)
     from matplotlib.ticker import FixedFormatter, FixedLocator, NullLocator
-    has_pending = False
     for c in range(6):
         lo, hi = min(colv[c]) * 0.93, max(colv[c]) * 1.12
         ticks = [t for t in (1, 1.5, 2, 3, 5, 10) if lo <= t <= hi]
         if len(ticks) < 2:
             ticks = sorted(set(ticks + [t for t in (0.8, 1.25) if lo <= t <= hi]))
-        pend = [j for j, b in enumerate(D.BUDGETS[ORDER[c][1]]) if (ORDER[c][1], b) in PENDING_THR]
-        if pend:
-            has_pending = True
-            ym = (lo * hi) ** 0.5
-            axes[1, c].plot(pend, [ym] * len(pend), color="0.5", ls="--" if all(b - a == 1 for a, b in zip(pend, pend[1:])) else "none", lw=1.0,
-                            marker="o", ms=4.5, mfc="white", mec="0.5", mew=1.0, zorder=3)
         axes[0, c].set_yscale("log")
         axes[0, c].set_ylim(lo, hi)
         axes[0, c].yaxis.set_major_locator(FixedLocator(ticks))
@@ -254,8 +245,6 @@ def fig_f2():
     hs = [Line2D([], [], color="0.45", ls="--", lw=0.8, label="DiskANN alone")] + [h(k) for k in SYSKEYS] + [
         Line2D([], [], color=NODE[1], marker=NODE[2], lw=1.0, ms=3.4, label=NODE[0]),
         Line2D([], [], color=PS["recal"][1], ls=":", lw=1.1, label="ReCal, without cache-path time")]
-    if has_pending:
-        hs.append(Line2D([], [], color="0.5", ls="--", lw=1.0, marker="o", ms=4.5, mfc="white", mec="0.5", label="pending (data still running)"))
     fit(fig, hs, ncol=4, extras=lambda: figstyle.fig_xlabel(fig, XMEM, axes[1]))
     save_fixed(fig, "F2-latency-throughput", FULL_IN, 3.4)
     return allv
