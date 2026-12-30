@@ -90,7 +90,7 @@ def build():
     box(c1, R1, "search cached\nvectors")
     box(c2, R1, "query $q$", "query")
     box(c3, R1, "search centers")
-    box(c2, R2, "fit and\nintruders")
+    box(c2, R2, "fit and\nmissing vectors")
     box(c2, R2B, "model score $s$")
     arrow((c2 - BW / 2, R1), (c1 + BW / 2, R1))
     arrow((c2 + BW / 2, R1), (c3 - BW / 2, R1))
@@ -118,8 +118,9 @@ def build():
     arrow((ax_x, R4 + BH / 2), (ax_x, B_FRAME), ORANGE, True)
 
     # bottom frame
-    for cx, top, bot in [(c1, "labels", "new $\\lambda$"), (c2, "misses", "exchange balls"),
-                         (c3, "audits", "debt: increase\n$\\lambda$ or stop")]:
+    for cx, top, bot in [(c1, "recall\nmeasurements", "new $\\lambda$"),
+                         (c2, "misses", "exchange entries"),
+                         (c3, "audits", "debt: increase\n$\\lambda$ or pause")]:
         box(cx, B1, top)
         box(cx, B2, bot)
         arrow((cx, B1 + BH / 2), (cx, B2 - BH / 2))

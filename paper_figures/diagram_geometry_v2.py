@@ -13,6 +13,7 @@ from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Circle  # noqa: E402
 
 W, H = 3.33, 1.7
+LEG_DY = 0.17  # extra height below the drawing for the legend's second row
 FS = 8
 BLUE, ORANGE, GREEN, GRAY = "#0072B2", "#D55E00", "#009E73", "#B8B8B8"
 LW = 0.8
@@ -99,10 +100,10 @@ class Panel:
 
 
 def build(seed=0):
-    fig = plt.figure(figsize=(W, H))
+    fig = plt.figure(figsize=(W, H + LEG_DY))
     ax = fig.add_axes([0, 0, 1, 1])
     ax.set_xlim(0, W)
-    ax.set_ylim(0, H)
+    ax.set_ylim(-LEG_DY, H)
     ax.set_aspect("equal")
     ax.axis("off")
     rng = np.random.default_rng(seed)
@@ -247,17 +248,20 @@ def build(seed=0):
     pan.placed += [intruder] + others
     draw(grays(pan, 8, [cr, cl], [(q, rq)]), "o", GRAY_S, GRAY, 0.025, 1)
 
-    # ---------------- legend row
+    # ---------------- legend, two centered rows (one row is wider than the column)
     items = [
         (Line2D([], [], marker="*", ls="", c=ORANGE, mec="k", mew=0.3, ms=6.5), "query $q$"),
         (Line2D([], [], marker="o", ls="", c=GREEN, ms=3.3), "cached"),
-        (Line2D([], [], marker="s", ls="", c=BLUE, ms=3.3), "shell"),
-        (Line2D([], [], marker="o", ls="", mfc="none", mec=ORANGE, ms=5), "intruder"),
+        (Line2D([], [], marker="s", ls="", c=BLUE, ms=3.3), "shell sample"),
+        (Line2D([], [], marker="o", ls="", mfc="none", mec=ORANGE, ms=5), "missing vector"),
         (Line2D([], [], marker="o", ls="", c=GRAY, ms=3), "other")]
-    leg = fig.legend(handles=[h for h, _ in items], labels=[s for _, s in items], loc="lower center",
-                     ncol=5, fontsize=FS, frameon=False, handletextpad=0.2, columnspacing=0.7,
-                     borderaxespad=0.0, bbox_to_anchor=(0.5, 0.0), handlelength=1.0)
-    return fig, ax, texts, sym_labels, leg, sc
+    legs = []
+    for row, y in ((items[:3], LEG_DY / (H + LEG_DY)), (items[3:], 0.0)):
+        legs.append(fig.legend(handles=[h for h, _ in row], labels=[s for _, s in row],
+                               loc="lower center", ncol=len(row), fontsize=FS, frameon=False,
+                               handletextpad=0.2, columnspacing=0.7, borderaxespad=0.0,
+                               bbox_to_anchor=(0.5, y), handlelength=1.0))
+    return fig, ax, texts, sym_labels, legs, sc
 
 
 def rect_circle_hit(x0, y0, x1, y1, c, r, pad):
@@ -267,7 +271,7 @@ def rect_circle_hit(x0, y0, x1, y1, c, r, pad):
     return dmin - pad <= r <= dmax + pad
 
 
-def check(fig, ax, texts, sym_labels, leg, sc):
+def check(fig, ax, texts, sym_labels, legs, sc):
     fig.canvas.draw()
     rend = fig.canvas.get_renderer()
     inv = ax.transData.inverted()
@@ -301,7 +305,7 @@ def check(fig, ax, texts, sym_labels, leg, sc):
             if np.hypot(p[0] - nx, p[1] - ny) < rad * 0.6 + pad:
                 bad.append((t.get_text(), f"point at {p.round(2)}"))
     fb = fig.bbox
-    allb = [t.get_window_extent(rend) for t in texts] + [leg.get_window_extent(rend)]
+    allb = [t.get_window_extent(rend) for t in texts] + [lg.get_window_extent(rend) for lg in legs]
     clipped = [i for i, b in enumerate(allb) if b.x0 < fb.x0 - 0.5 or b.x1 > fb.x1 + 0.5
                or b.y0 < fb.y0 - 0.5 or b.y1 > fb.y1 + 0.5]
     return bad, clipped
@@ -311,11 +315,11 @@ if __name__ == "__main__":
     seed = 0
     while True:
         try:
-            fig, ax, texts, sym_labels, leg, sc = build(seed)
+            fig, ax, texts, sym_labels, legs, sc = build(seed)
         except RuntimeError:
             seed += 1
             continue
-        bad, clipped = check(fig, ax, texts, sym_labels, leg, sc)
+        bad, clipped = check(fig, ax, texts, sym_labels, legs, sc)
         if (not bad and not clipped) or seed > 40:
             break
         plt.close(fig)
