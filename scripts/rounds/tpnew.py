@@ -231,7 +231,8 @@ def export(ns: dict, run: str, kind: str, dataset: str, points: list[tuple[str, 
         if common.DRY:
             steps.append(check_step(run, dataset, cell, budgets_of[cell]))
         arms_dir = r / f"{cell}_b{b}_arms"
-        steps.append((f"{cell}_b{b}_arms", f"{common.PY} scripts/rounds/tpnew.py resolve {arms_dir} {dataset} {cell} {b} --retime",
+        retime = "" if common.DRY else " --retime"
+        steps.append((f"{cell}_b{b}_arms", f"{common.PY} scripts/rounds/tpnew.py resolve {arms_dir} {dataset} {cell} {b}{retime}",
                       str(arms_dir / "arms.json"), []))
         arms = (["none"] if with_none else [])
         for arm in arm_order(cell, b):

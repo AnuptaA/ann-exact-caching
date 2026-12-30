@@ -1,5 +1,5 @@
 #!/bin/bash
-# u169-throughput-replay3-triviaqa: triviaqa (throughput replays at 3% memory)
+# u169-throughput-replay3-triviaqa: triviaqa (throughput replay at 3% memory, TriviaQA 0.99 (triviaqa))
 cd "${RECAL_REPO:-/data/thesis}" || exit 1
 bash scripts/rounds/u098-recal-state-full/check_recal_files.sh || exit 1
 export RECAL_BUCKET="${RECAL_BUCKET:?set RECAL_BUCKET}"
