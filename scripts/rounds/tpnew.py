@@ -135,8 +135,9 @@ def qv_recording(cell: str, budget: str, dest: Path, retime: bool) -> str | None
                 shutil.copy(timed, dest)
                 return f"{folder.relative_to(res_root)}/runs/{timed.name}"
     print(f"qvcache: no timed file of {cell} b{budget} with hit {want} in {res_root}", flush=True)
-    if not retime or want is None:
-        return None
+    found = qv_from_s3(cell, budget, dest)
+    if found is not None or not retime or want is None:
+        return found
     for res in sorted(p.name for p in res_root.glob("qvcache_det_diskann*")):
         final = res_root / res / cell / f"b{budget}" / "final.json"
         if final.exists() and abs(json.loads(final.read_text()).get("hit_rate", [-1])[0] - want) <= HIT_TOL:
@@ -146,6 +147,23 @@ def qv_recording(cell: str, budget: str, dest: Path, retime: bool) -> str | None
                 hit = recording_hit(dest)
                 if hit is not None and abs(hit - want) <= HIT_TOL:
                     return f"retimed from {res}"
+    return None
+
+
+def qv_from_s3(cell: str, budget: str, dest: Path) -> str | None:
+    """Timed QVCache recording kept in S3 (runs/final/qvcache-timed) whose setting or hit rate is the figure's."""
+    import fnmatch
+    want = QV_HIT[(cell, budget)]
+    pattern = f"timed_{QV_SETTING.get((cell, budget), '*')}.json"
+    folder = f"qvcache-timed/{DATASET[cell]}/{cell}_b{budget}"
+    listing = subprocess.run(["aws", "s3", "ls", f"s3://{common.BUCKET}/runs/final/{folder}/"], capture_output=True, text=True)
+    names = [line.split()[-1] for line in listing.stdout.splitlines() if line.strip()]
+    for name in sorted(n for n in names if fnmatch.fnmatch(n, pattern)):
+        if s3_copy(f"{folder}/{name}", dest):
+            hit = recording_hit(dest)
+            if hit is not None and (want is None or abs(hit - want) <= HIT_TOL):
+                return f"{folder}/{name}"
+            dest.unlink(missing_ok=True)
     return None
 
 
@@ -185,7 +203,7 @@ def anchor(replay: Path, cell: str, out: Path) -> int:
 
 
 def summary(replay: Path, cell: str, budget: str, out: Path) -> int:
-    arms = json.loads(replay.read_text())
+    arms = [a for a in json.loads(replay.read_text()) if a["arm"] == "none" or a["arm"].endswith(f"@{budget}")]
     alone = next((a["qps"] for a in arms if a["arm"] == "none"), None)
     base = alone if alone is not None else ALONE_QPS[cell]
     rows = {a["arm"]: {"qps": a["qps"], "hit_rate": a["hit_rate"], "wall_min": a["wall_s"] / 60, "speedup": a["qps"] / base,
@@ -218,18 +236,20 @@ def check_step(run: str, dataset: str, cell: str, budgets: list[str]):
 
 
 def export(ns: dict, run: str, kind: str, dataset: str, points: list[tuple[str, str]], anchor_run: str | None = None,
-           with_none: bool = False, only: tuple[str, ...] | None = None) -> None:
+           with_none: bool = False, only: tuple[str, ...] | None = None, single: bool = False,
+           check_budgets: list[str] | None = None) -> None:
     """Define the round functions in ns. kind: 'anchor' (points: one entry per cell, budgets of the cell's node check come from
-    BUDGETS_OF) or 'replay' (points: (cell, budget) in run order)."""
+    BUDGETS_OF, or check_budgets) or 'replay' (points: (cell, budget) in run order). single: one replay command with one DiskANN-alone
+    arm and every point's arms of the cell (one backend open for the arms, one per node arm)."""
     budgets_of = {}
     for cell, budget in points:
         budgets_of.setdefault(cell, []).append(budget)
     if kind == "anchor":
         for cell in budgets_of:
-            budgets_of[cell] = sorted({b for (c, b) in RECAL if c == cell})
+            budgets_of[cell] = check_budgets or sorted({b for (c, b) in RECAL if c == cell})
 
     def cells(ds):
-        return [(cell, float(b)) for cell, b in points] if ds == dataset else []
+        return [(cell, float(b)) for cell, b in (points[:1] if single else points)] if ds == dataset else []
 
     def jobs(ds, cell, budget, threads):
         return []
@@ -239,9 +259,33 @@ def export(ns: dict, run: str, kind: str, dataset: str, points: list[tuple[str, 
         base = CHECK_RUN.get((cell, b), base) if not common.DRY else base
         return root(base, dataset) / f"{cell}_nodes_check" / "nodes_check.json"
 
+    def single_steps(r, cell):
+        steps, arms = [], ["none"]
+        retime = "" if only else " --retime"
+        for bb in budgets_of[cell]:
+            arms_dir = r / f"{cell}_b{bb}_arms"
+            steps.append((f"{cell}_b{bb}_arms", f"{common.PY} scripts/rounds/tpnew.py resolve {arms_dir} {dataset} {cell} {bb}{retime}",
+                          str(arms_dir / "arms.json"), []))
+            for arm in arm_order(cell, bb):
+                if arm == "ours" or (cell, bb) in QV_HIT or arm != "qvcache":
+                    arms.append(f"{'ours@' + bb if arm == 'ours' else arm + '@' + bb}={arms_dir / (arm + '.json')}")
+        out = r / f"{cell}_replay" / "replay.json"
+        args = ["replay", "--cell", cell, "--out", out, "--check", check_path(cell, budgets_of[cell][0])]
+        for bb in budgets_of[cell]:
+            args += ["--node-budget", bb]
+        for a in arms:
+            args += ["--arm", a]
+        steps.append((f"{cell}_replay", f"{common.PY} {REPLAY_RUNNER} {drv_cmd(args)}", str(out), []))
+        for bb in budgets_of[cell]:
+            summ = r / f"{cell}_b{bb}_summary" / "summary.json"
+            steps.append((f"{cell}_b{bb}_summary", f"{common.PY} scripts/rounds/tpnew.py summary {out} {cell} {bb} {summ}", str(summ), []))
+        return steps
+
     def post(ds, cell, budget, threads):
         b = f"{budget:g}"
         r = root(run, dataset)
+        if single:
+            return single_steps(r, cell)
         if kind == "anchor":
             n = 1000 if common.DRY else ANCHOR_N
             out = r / f"{cell}_anchor" / "replay.json"
@@ -280,6 +324,9 @@ def export(ns: dict, run: str, kind: str, dataset: str, points: list[tuple[str, 
         if kind == "anchor":
             return [f"{cell}_nodes_check/nodes_check.json", f"{cell}_anchor/replay.json", f"{cell}_anchor_report/anchor.json"] + [
                 f"{cell}_b{bb}_arms/arms.json" for bb in budgets_of[cell]]
+        if single:
+            return ([f"{cell}_b{bb}_arms/arms.json" for bb in budgets_of[cell]] + [f"{cell}_replay/replay.json"]
+                    + [f"{cell}_b{bb}_summary/summary.json" for bb in budgets_of[cell]])
         return [f"{cell}_b{b}_arms/arms.json", f"{cell}_b{b}_replay/replay.json", f"{cell}_b{b}_summary/summary.json"]
 
     ns.update(RUN=run, STOP_ON_FAILURE=kind == "anchor", cells=cells, jobs=jobs, post=post, expected=expected)
