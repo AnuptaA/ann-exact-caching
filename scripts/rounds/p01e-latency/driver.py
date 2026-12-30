@@ -106,6 +106,8 @@ def check(a):
     counts |= {node_count(a.cell, a.phi_budget, p) for p in a.phi_list}
     counts = sorted(counts)
     samples = [SAMPLE * m for m in SAMPLE_STEPS] + [0] if SAMPLE else [0]
+    if os.environ.get("RECAL_F01_NO_FALLBACK") == "1":
+        samples = [SAMPLE]              # one list only: fail when it does not load every node
     for sample in samples:
         index = link_dir(a.cell, sample)
         measured = probe(index, counts[-1])

@@ -202,12 +202,18 @@ def anchor(replay: Path, cell: str, out: Path) -> int:
     return 0
 
 
+def mb(arm: dict, divisor):
+    gb = arm.get("io", {}).get("device_gb")
+    return None if gb is None or not divisor else gb * 1000 / divisor
+
+
 def summary(replay: Path, cell: str, budget: str, out: Path) -> int:
     arms = [a for a in json.loads(replay.read_text()) if a["arm"] == "none" or a["arm"].endswith(f"@{budget}")]
     alone = next((a["qps"] for a in arms if a["arm"] == "none"), None)
     base = alone if alone is not None else ALONE_QPS[cell]
     rows = {a["arm"]: {"qps": a["qps"], "hit_rate": a["hit_rate"], "wall_min": a["wall_s"] / 60, "speedup": a["qps"] / base,
-                       "audits": a.get("audits")} for a in arms if a["arm"] != "none"}
+                       "audits": a.get("audits"), "nodes": a.get("nodes"), "mb_per_request": mb(a, a.get("n")),
+                       "read_mb_s": mb(a, a["wall_s"])} for a in arms if a["arm"] != "none"}
     node = next((r for k, r in rows.items() if k.startswith("node")), None)
     result = {"cell": cell, "budget": budget, "alone_qps": base, "alone_source": "this replay" if alone is not None else "stored",
               "arms": rows, "recal_behind": [k for k, r in rows.items() if not k.startswith("ours") and r["qps"] > rows["ours@" + budget]["qps"]]
@@ -239,12 +245,12 @@ def export(ns: dict, run: str, kind: str, dataset: str, points: list[tuple[str, 
            with_none: bool = False, only: tuple[str, ...] | None = None, single: bool = False,
            check_budgets: list[str] | None = None) -> None:
     """Define the round functions in ns. kind: 'anchor' (points: one entry per cell, budgets of the cell's node check come from
-    BUDGETS_OF, or check_budgets) or 'replay' (points: (cell, budget) in run order). single: one replay command with one DiskANN-alone
+    BUDGETS_OF, or check_budgets), 'check' (only the node check of check_budgets) or 'replay' (points: (cell, budget) in run order). single: one replay command with one DiskANN-alone
     arm and every point's arms of the cell (one backend open for the arms, one per node arm)."""
     budgets_of = {}
     for cell, budget in points:
         budgets_of.setdefault(cell, []).append(budget)
-    if kind == "anchor":
+    if kind in ("anchor", "check"):
         for cell in budgets_of:
             budgets_of[cell] = check_budgets or sorted({b for (c, b) in RECAL if c == cell})
 
@@ -287,6 +293,8 @@ def export(ns: dict, run: str, kind: str, dataset: str, points: list[tuple[str, 
     def post(ds, cell, budget, threads):
         b = f"{budget:g}"
         r = root(run, dataset)
+        if kind == "check":
+            return [check_step(run, dataset, cell, budgets_of[cell])]
         if single:
             return single_steps(r, cell)
         if kind == "anchor":
@@ -324,6 +332,8 @@ def export(ns: dict, run: str, kind: str, dataset: str, points: list[tuple[str, 
 
     def expected(ds, cell, budget):
         b = f"{budget:g}"
+        if kind == "check":
+            return [f"{cell}_nodes_check/nodes_check.json"]
         if kind == "anchor":
             return [f"{cell}_nodes_check/nodes_check.json", f"{cell}_anchor/replay.json", f"{cell}_anchor_report/anchor.json"] + [
                 f"{cell}_b{bb}_arms/arms.json" for bb in budgets_of[cell]]
@@ -332,7 +342,7 @@ def export(ns: dict, run: str, kind: str, dataset: str, points: list[tuple[str, 
                     + [f"{cell}_b{bb}_summary/summary.json" for bb in budgets_of[cell]])
         return [f"{cell}_b{b}_arms/arms.json", f"{cell}_b{b}_replay/replay.json", f"{cell}_b{b}_summary/summary.json"]
 
-    ns.update(RUN=run, STOP_ON_FAILURE=kind == "anchor", cells=cells, jobs=jobs, post=post, expected=expected)
+    ns.update(RUN=run, STOP_ON_FAILURE=kind in ("anchor", "check"), cells=cells, jobs=jobs, post=post, expected=expected)
 
 
 def main(argv: list[str]) -> int:
