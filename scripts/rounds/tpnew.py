@@ -218,7 +218,7 @@ def check_step(run: str, dataset: str, cell: str, budgets: list[str]):
 
 
 def export(ns: dict, run: str, kind: str, dataset: str, points: list[tuple[str, str]], anchor_run: str | None = None,
-           with_none: bool = False) -> None:
+           with_none: bool = False, only: tuple[str, ...] | None = None) -> None:
     """Define the round functions in ns. kind: 'anchor' (points: one entry per cell, budgets of the cell's node check come from
     BUDGETS_OF) or 'replay' (points: (cell, budget) in run order)."""
     budgets_of = {}
@@ -259,15 +259,15 @@ def export(ns: dict, run: str, kind: str, dataset: str, points: list[tuple[str, 
         if common.DRY:
             steps.append(check_step(run, dataset, cell, budgets_of[cell]))
         arms_dir = r / f"{cell}_b{b}_arms"
-        retime = "" if common.DRY else " --retime"
+        retime = "" if common.DRY or only else " --retime"
         steps.append((f"{cell}_b{b}_arms", f"{common.PY} scripts/rounds/tpnew.py resolve {arms_dir} {dataset} {cell} {b}{retime}",
                       str(arms_dir / "arms.json"), []))
         arms = (["none"] if with_none else [])
-        for arm in arm_order(cell, b):
-            if arm == "ours" or (cell, b) in QV_HIT or arm != "qvcache":
+        for arm in (only or arm_order(cell, b)):
+            if only or arm == "ours" or (cell, b) in QV_HIT or arm != "qvcache":
                 arms.append(f"{'ours@' + b if arm == 'ours' else arm + '@' + b}={arms_dir / (arm + '.json')}")
         out = r / f"{cell}_b{b}_replay" / "replay.json"
-        args = ["replay", "--cell", cell, "--out", out, "--check", check_path(cell, b), "--node-budget", b]
+        args = ["replay", "--cell", cell, "--out", out, "--check", check_path(cell, b)] + ([] if only else ["--node-budget", b])
         for a in arms:
             args += ["--arm", a]
         steps.append((f"{cell}_b{b}_replay", f"{common.PY} {REPLAY_RUNNER} {drv_cmd(args)}", str(out), []))
