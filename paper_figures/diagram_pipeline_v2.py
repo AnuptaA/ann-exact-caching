@@ -86,13 +86,16 @@ def build():
 
     c1, c2, c3 = COLS
     # top frame
-    box(c1, R1, "query $q$", "query")
-    box(c2, R1, "fit and\nmissing vectors")
-    box(c2, R2, "model score $s$")
-    box(c3, R2, "recall model")
-    arrow((c3 - BW / 2, R2), (c2 + BW / 2, R2))
-    arrow((c1 + BW / 2, R1), (c2 - BW / 2, R1))
-    arrow((c2, R1 + BH / 2), (c2, R2 - BH / 2))
+    box(c1, R1, "fit")
+    box(c2, R1, "query $q$", "query")
+    box(c3, R1, "missing\nvectors")
+    box(c2, R2, "recall model:\nscore $s$")
+    arrow((c2 - BW / 2, R1), (c1 + BW / 2, R1))
+    arrow((c2 + BW / 2, R1), (c3 - BW / 2, R1))
+    # both features feed the recall model
+    for cx, sign in ((c1, -1), (c3, 1)):
+        ax.plot([cx, cx], [R1 + BH / 2, R2], color=DARK, lw=LW, zorder=4, solid_capstyle="butt")
+        arrow((cx, R2), (c2 + sign * BW / 2, R2))
     # diamond
     arrow((c2, R2 + BH / 2), (c2, R3 - DIA_H / 2))
     ax.add_patch(Polygon([(c2, R3 - DIA_H / 2), (c2 + DIA_W / 2, R3), (c2, R3 + DIA_H / 2),
