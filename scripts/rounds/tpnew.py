@@ -86,13 +86,21 @@ def s3_copy(rel: str, dest: Path) -> bool:
 
 
 def recording_hit(path: Path):
-    timing = json.loads(path.read_text()).get("timing") or {}
-    return timing.get("hit_rate_timed")
+    """Hit rate of a timed recording: the timing record's, or the run's own (QVCache files), or the mean of the per-request hits."""
+    rec = json.loads(path.read_text())
+    timing = rec.get("timing") or {}
+    if timing.get("hit_rate_timed") is not None:
+        return timing["hit_rate_timed"]
+    if rec.get("hit_rate") is not None:
+        return rec["hit_rate"]
+    hits = timing.get("hit")
+    return sum(hits) / len(hits) if hits else None
 
 
 def fetch_baseline(cell: str, budget: str, mode: str, dest: Path) -> str | None:
     folder, want = BASELINE[(cell, budget, mode)]
-    for name in ("out/aker.json", "aker.json"):
+    sub = "prox" if mode == "proximity" else "aker"
+    for name in ("out/aker.json", "aker.json", f"{sub}/out/aker.json", f"{sub}/aker.json"):
         if s3_copy(f"{folder}/{name}", dest):
             hit = recording_hit(dest)
             if hit is not None and abs(hit - want) <= HIT_TOL:
@@ -220,8 +228,8 @@ def export(ns: dict, run: str, kind: str, dataset: str, points: list[tuple[str, 
             args = ["replay", "--cell", cell, "--out", out, "--check", check_path(cell), "--arm", "none", "--n", n]
             steps = [check_step(run, dataset, cell, budgets_of[cell]),
                      (f"{cell}_anchor", f"{common.PY} {REPLAY_RUNNER} {drv_cmd(args)}", str(out), []),
-                     (f"{cell}_anchor_report", f"{common.PY} scripts/rounds/tpnew.py anchor {out} {cell} {out.parent / 'anchor.json'}",
-                      str(out.parent / "anchor.json"), [])]
+                     (f"{cell}_anchor_report", f"{common.PY} scripts/rounds/tpnew.py anchor {out} {cell} {r / f'{cell}_anchor_report' / 'anchor.json'}",
+                      str(r / f"{cell}_anchor_report" / "anchor.json"), [])]
             for bb in budgets_of[cell]:
                 arms_dir = r / f"{cell}_b{bb}_arms"
                 steps.append((f"{cell}_b{bb}_arms", f"{common.PY} scripts/rounds/tpnew.py resolve {arms_dir} {dataset} {cell} {bb}",
@@ -250,7 +258,7 @@ def export(ns: dict, run: str, kind: str, dataset: str, points: list[tuple[str, 
     def expected(ds, cell, budget):
         b = f"{budget:g}"
         if kind == "anchor":
-            return [f"{cell}_nodes_check/nodes_check.json", f"{cell}_anchor/replay.json", f"{cell}_anchor/anchor.json"] + [
+            return [f"{cell}_nodes_check/nodes_check.json", f"{cell}_anchor/replay.json", f"{cell}_anchor_report/anchor.json"] + [
                 f"{cell}_b{bb}_arms/arms.json" for bb in budgets_of[cell]]
         return [f"{cell}_b{b}_arms/arms.json", f"{cell}_b{b}_replay/replay.json", f"{cell}_b{b}_summary/summary.json"]
 
