@@ -256,7 +256,10 @@ def export(ns: dict, run: str, kind: str, dataset: str, points: list[tuple[str, 
 
     def check_path(cell, b=None):
         base = run if kind == "anchor" or common.DRY or anchor_run is None else anchor_run
-        base = CHECK_RUN.get((cell, b), base) if not common.DRY else base
+        if (cell, b) in CHECK_RUN and not common.DRY:
+            earlier = root(CHECK_RUN[(cell, b)], dataset) / f"{cell}_nodes_check" / "nodes_check.json"
+            if earlier.exists():
+                return earlier
         return root(base, dataset) / f"{cell}_nodes_check" / "nodes_check.json"
 
     def single_steps(r, cell):
