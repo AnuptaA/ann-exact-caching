@@ -59,7 +59,8 @@ def build():
     # answer list bar
     bx0, bx1, by0, bh = 0.06, W - 0.06, 1.80, 0.22
     bw = bx1 - bx0
-    d1, d2 = bx0 + 0.20 * bw, bx0 + 0.55 * bw
+    # to scale: ranks 1..20 of one entry's vectors; top K = 3, ball K' = 5, shell up to R = 20
+    d1, d2 = bx0 + 3 / 20 * bw, bx0 + 5 / 20 * bw
     for xa, xb, fc in [(bx0, d1, SEG1_FC), (d1, d2, SEG2_FC), (d2, bx1, SHELL_FC)]:
         ax.add_patch(Rectangle((xa, by0), xb - xa, bh, fc=fc, ec="none", zorder=1))
     ax.add_patch(Rectangle((bx0, by0), bw, bh, fc="none", ec=DARK, lw=LW, zorder=3))
