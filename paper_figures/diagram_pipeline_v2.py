@@ -31,8 +31,7 @@ COLS = [FX0 + 0.07 + BW / 2 + i * ((FX1 - FX0 - 0.14 - BW) / 2) for i in range(3
 T_FRAME = TOP + 0.06
 R1 = T_FRAME + 0.09 + BH / 2
 R2 = R1 + BH + 0.10
-R2B = R2 + BH + 0.10
-R3 = R2B + BH / 2 + 0.10 + 0.17
+R3 = R2 + BH / 2 + 0.10 + 0.17
 DIA_H, DIA_W = 0.34, 0.76
 R4 = R3 + DIA_H / 2 + 0.15 + BH / 2
 T_BOT = R4 + BH / 2 + 0.04
@@ -87,19 +86,13 @@ def build():
 
     c1, c2, c3 = COLS
     # top frame
-    box(c1, R1, "search cached\nvectors")
-    box(c2, R1, "query $q$", "query")
-    box(c3, R1, "search centers")
-    box(c2, R2, "fit and\nmissing vectors")
-    box(c2, R2B, "model score $s$")
-    arrow((c2 - BW / 2, R1), (c1 + BW / 2, R1))
-    arrow((c2 + BW / 2, R1), (c3 - BW / 2, R1))
-    for cx, sign in ((c1, -1), (c3, 1)):
-        ax.plot([cx, cx], [R1 + BH / 2, R2], color=DARK, lw=LW, zorder=4, solid_capstyle="butt")
-        arrow((cx, R2), (c2 + sign * BW / 2, R2))
-    arrow((c2, R2 + BH / 2), (c2, R2B - BH / 2))
+    box(c1, R1, "query $q$", "query")
+    box(c2, R1, "fit and\nmissing vectors")
+    box(c2, R2, "model score $s$")
+    arrow((c1 + BW / 2, R1), (c2 - BW / 2, R1))
+    arrow((c2, R1 + BH / 2), (c2, R2 - BH / 2))
     # diamond
-    arrow((c2, R2B + BH / 2), (c2, R3 - DIA_H / 2))
+    arrow((c2, R2 + BH / 2), (c2, R3 - DIA_H / 2))
     ax.add_patch(Polygon([(c2, R3 - DIA_H / 2), (c2 + DIA_W / 2, R3), (c2, R3 + DIA_H / 2),
                           (c2 - DIA_W / 2, R3)], closed=True, fc=GREEN_FC, ec=GREEN, lw=LW, zorder=3))
     txt(c2, R3, "$s\\ \\geq\\ \\lambda$?")
@@ -112,6 +105,7 @@ def build():
     # audit
     box(c1, R4, "audit: ask\nbackend", "backend", dashed=True)
     arrow((c1, R3 + BH / 2), (c1, R4 - BH / 2), ORANGE, True)
+    txt(c1 + 0.06, (R3 + BH / 2 + R4 - BH / 2) / 2, "random share $\\alpha$ of hits", ha="left", fontsize=6.5, color=ORANGE)
     # arrows into the bottom frame
     arrow((c3, R3 + BH / 2), (c3, B_FRAME), DARK)
     ax_x = c1 + BW / 2 - 0.1

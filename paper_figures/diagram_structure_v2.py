@@ -93,8 +93,6 @@ def build():
         ax.add_patch(Circle(c, r, fc=BALL_FC, ec=GREEN, lw=LW, zorder=2))
         ax.add_patch(Circle(c, 1.3 * r, fc="none", ec=BLUE, lw=LW, ls=(0, (1.5, 2)), zorder=2))
         ax.scatter(*c, marker="+", s=26, c=GREEN, linewidths=LW, zorder=6)
-    ax.plot(*zip(cl, cl + [-r, 0]), c=GREEN, lw=LW, zorder=6)
-    label(cl[0] - 0.19, cy + 0.055, "$r$", color=GREEN)
     for ang in (75, 120, 165):
         ax.scatter(*polar(cl, 1.15 * r, ang), s=9, c=BLUE, marker="s", linewidths=0, zorder=5)
     for ang in (105, 60, 15):
