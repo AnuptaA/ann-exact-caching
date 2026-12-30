@@ -1,0 +1,271 @@
+"""Throughput replays at memory budgets missing from the throughput figure (0.3% and 3%; MedRAG 0.03%).
+
+Round modules call export(); the command line has the helpers the steps run:
+  tpnew.py resolve <arms_dir> <dataset> <cell> <budget> [--retime]   fetch the five arms' recordings of one point
+  tpnew.py anchor <replay.json> <cell> <out>                         DiskANN-alone anchor against the stored value
+  tpnew.py summary <replay.json> <cell> <budget> <out>               q/s per arm and speedup over DiskANN alone
+Recordings are timed runs (every request timed); ReCal's are the state-counted ones, the baselines' the runs of the hit-rate figure."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+import common
+
+DRIVER = "scripts/rounds/p01e-latency/driver.py"
+REPLAY_RUNNER = "scripts/rounds/replay_present.py"
+ANCHOR_N = 10000
+ANCHOR_TOL = 0.03
+ALONE_QPS = {"spacev-aker-0.6": 89.459, "spacev-aker-0.99": 103.335, "rc-diffusiondb": 29.264, "triviaqa-ip-0.6": 12.203,
+             "triviaqa-ip-0.99": 12.209, "medrag-ip-100k": 76.214}
+DATASET = {"spacev-aker-0.6": "spacev", "spacev-aker-0.99": "spacev", "rc-diffusiondb": "laion", "triviaqa-ip-0.6": "triviaqa",
+           "triviaqa-ip-0.99": "triviaqa", "medrag-ip-100k": "medrag"}
+# ReCal: state-counted timed runs where state exceeds 5% of the budget, else the latency-round recording (S3 run folders)
+RECAL = {
+    ("spacev-aker-0.6", "0.003"): "u146-recal-state-timed-spacev/spacev/spacev-aker-0.6_b0.003_ours",
+    ("spacev-aker-0.6", "0.03"): "u146-recal-state-timed-spacev/spacev/spacev-aker-0.6_b0.03_ours",
+    ("spacev-aker-0.99", "0.003"): "u146-recal-state-timed-spacev/spacev/spacev-aker-0.99_b0.003_ours",
+    ("spacev-aker-0.99", "0.03"): "p99zzsg-v13-latency099-newbudgets/spacev/spacev-aker-0.99_b0.03_ours",
+    ("rc-diffusiondb", "0.003"): "u158-recal-state-timed-laion4/laion/rc-diffusiondb_b0.003_ours",
+    ("rc-diffusiondb", "0.03"): "pa8-v6-latency/laion/rc-diffusiondb_b0.03_ours",
+    ("triviaqa-ip-0.6", "0.003"): "u131-recal-state-timed-triviaqa/triviaqa/triviaqa-ip-0.6_b0.003_ours",
+    ("triviaqa-ip-0.6", "0.03"): "p9zj-newbudgets-v6-tq/triviaqa/triviaqa-ip-0.6_b0.03_ours",
+    ("triviaqa-ip-0.99", "0.003"): "p9zj-newbudgets-v6-tq/triviaqa/triviaqa-ip-0.99_b0.003_ours",
+    ("triviaqa-ip-0.99", "0.03"): "p9zj-newbudgets-v6-tq/triviaqa/triviaqa-ip-0.99_b0.03_ours",
+    ("medrag-ip-100k", "0.0003"): "u157-recal-state-timed-medrag4/medrag/medrag-ip-100k_b0.0003_ours",
+}
+# Aker and Proximity+: run folder of the hit-rate figure, and the hit rate it draws
+BASELINE = {
+    ("spacev-aker-0.6", "0.003", "aker"): ("t12d-spacev-aker003-ext-confirm/spacev/spacev-aker-0.6_b0.003_aker_ext_timed", 0.00788),
+    ("spacev-aker-0.6", "0.003", "proximity"): ("p62-aker-newbudgets/spacev/spacev-aker-0.6_b0.003_prox_timed", 0.01021),
+    ("spacev-aker-0.6", "0.03", "aker"): ("p62-aker-newbudgets/spacev/spacev-aker-0.6_b0.03_aker_timed", 0.05216),
+    ("spacev-aker-0.6", "0.03", "proximity"): ("p62-aker-newbudgets/spacev/spacev-aker-0.6_b0.03_prox_timed", 0.05647),
+    ("spacev-aker-0.99", "0.003", "aker"): ("p62-aker-newbudgets/spacev/spacev-aker-0.99_b0.003_aker_timed", 0.18179),
+    ("spacev-aker-0.99", "0.003", "proximity"): ("p62-aker-newbudgets/spacev/spacev-aker-0.99_b0.003_prox_timed", 0.19286),
+    ("spacev-aker-0.99", "0.03", "aker"): ("p62-aker-newbudgets/spacev/spacev-aker-0.99_b0.03_aker_timed", 0.38246),
+    ("spacev-aker-0.99", "0.03", "proximity"): ("p62-aker-newbudgets/spacev/spacev-aker-0.99_b0.03_prox_timed", 0.36541),
+    ("rc-diffusiondb", "0.003", "aker"): ("p16c-aker-timed/laion/rc-diffusiondb_b0.003_aker_timed", 0.0407),
+    ("rc-diffusiondb", "0.003", "proximity"): ("p16c-aker-timed/laion/rc-diffusiondb_b0.003_prox_timed", 0.04081),
+    ("rc-diffusiondb", "0.03", "aker"): ("pbc7b-aker-budget-rerun/laion/rc-diffusiondb_b0.03_rerun_timed", 0.21201),
+    ("rc-diffusiondb", "0.03", "proximity"): ("p16c-aker-timed/laion/rc-diffusiondb_b0.03_prox_timed", 0.22711),
+    ("triviaqa-ip-0.6", "0.003", "aker"): ("p62-aker-newbudgets/triviaqa/triviaqa-ip-0.6_b0.003_aker_timed", 0.02809),
+    ("triviaqa-ip-0.6", "0.003", "proximity"): ("p62-aker-newbudgets/triviaqa/triviaqa-ip-0.6_b0.003_prox_timed", 0.02827),
+    ("triviaqa-ip-0.6", "0.03", "aker"): ("pbc7b-aker-budget-rerun/triviaqa/triviaqa-ip-0.6_b0.03_rerun_timed", 0.20737),
+    ("triviaqa-ip-0.6", "0.03", "proximity"): ("p62-aker-newbudgets/triviaqa/triviaqa-ip-0.6_b0.03_prox_timed", 0.21222),
+    ("triviaqa-ip-0.99", "0.003", "aker"): ("p62-aker-newbudgets/triviaqa/triviaqa-ip-0.99_b0.003_aker_timed", 0.31089),
+    ("triviaqa-ip-0.99", "0.003", "proximity"): ("p62-aker-newbudgets/triviaqa/triviaqa-ip-0.99_b0.003_prox_timed", 0.3083),
+    ("triviaqa-ip-0.99", "0.03", "aker"): ("pbc7b-aker-budget-rerun/triviaqa/triviaqa-ip-0.99_b0.03_rerun_timed", 0.5932),
+    ("triviaqa-ip-0.99", "0.03", "proximity"): ("p03c-aker-timed/triviaqa/triviaqa-ip-0.99_b0.03_prox_timed", 0.59845),
+    ("medrag-ip-100k", "0.0003", "aker"): ("p24-aker-timed/medrag/medrag-ip-100k_b0.0003_aker_timed", 0.0006),
+    ("medrag-ip-100k", "0.0003", "proximity"): ("p24-aker-timed/medrag/medrag-ip-100k_b0.0003_prox_timed", 0.0005),
+}
+# QVCache hit rate the figure draws (no entry: no setting)
+QV_HIT = {("spacev-aker-0.6", "0.003"): 0.00265, ("spacev-aker-0.6", "0.03"): 0.02318, ("spacev-aker-0.99", "0.003"): 0.12145,
+          ("spacev-aker-0.99", "0.03"): 0.31481, ("rc-diffusiondb", "0.003"): 0.02286, ("rc-diffusiondb", "0.03"): 0.14585,
+          ("triviaqa-ip-0.6", "0.003"): 0.01209, ("triviaqa-ip-0.6", "0.03"): 0.12968, ("triviaqa-ip-0.99", "0.003"): 0.16901,
+          ("triviaqa-ip-0.99", "0.03"): 0.58472}
+HIT_TOL = 0.003
+ARMS = ("ours", "aker", "proximity", "qvcache")
+
+
+def arm_order(cell: str, budget: str) -> list[str]:
+    """ReCal first, then the baselines by the hit rate the figure draws, best first."""
+    hits = {"aker": BASELINE[(cell, budget, "aker")][1], "proximity": BASELINE[(cell, budget, "proximity")][1]}
+    if (cell, budget) in QV_HIT:
+        hits["qvcache"] = QV_HIT[(cell, budget)]
+    return ["ours"] + sorted(hits, key=lambda a: -hits[a])
+
+
+def s3_copy(rel: str, dest: Path) -> bool:
+    done = subprocess.run(["aws", "s3", "cp", f"{common.S3}/{rel}", str(dest), "--only-show-errors"], capture_output=True)
+    return done.returncode == 0
+
+
+def recording_hit(path: Path):
+    timing = json.loads(path.read_text()).get("timing") or {}
+    return timing.get("hit_rate_timed")
+
+
+def fetch_baseline(cell: str, budget: str, mode: str, dest: Path) -> str | None:
+    folder, want = BASELINE[(cell, budget, mode)]
+    for name in ("out/aker.json", "aker.json"):
+        if s3_copy(f"{folder}/{name}", dest):
+            hit = recording_hit(dest)
+            if hit is not None and abs(hit - want) <= HIT_TOL:
+                return f"{folder}/{name}"
+            print(f"{mode}: {folder}/{name} hit {hit} differs from the figure's {want}", flush=True)
+            dest.unlink(missing_ok=True)
+    return None
+
+
+def qv_recording(cell: str, budget: str, dest: Path, retime: bool) -> str | None:
+    """Timed file of the figure's QVCache setting from this machine's results folder; re-timed when absent and retime is set."""
+    sys.path.insert(0, str(Path(__file__).parent))
+    import qv_retime
+    found = qv_retime.source_dir(cell, budget, qv_retime.SOURCES)
+    want = QV_HIT[(cell, budget)]
+    if found is not None:
+        res, folder, setting = found
+        timed = folder / "runs" / f"timed_{setting}.json"
+        if timed.exists():
+            hit = recording_hit(timed)
+            if hit is not None and abs(hit - want) <= HIT_TOL:
+                shutil.copy(timed, dest)
+                return f"{res}/{cell}/b{budget}/runs/timed_{setting}.json"
+            print(f"qvcache: {timed} hit {hit} differs from the figure's {want}", flush=True)
+    if not retime:
+        return None
+    cmd = [common.PY, "scripts/rounds/qv_retime.py", "--cell", cell, "--budget", budget, "--dest", "qvcache_det_diskann_tpnew",
+           "--out", str(dest)]
+    if subprocess.run(cmd, env=dict(os.environ, PYTHONPATH=".")).returncode:
+        return None
+    hit = recording_hit(dest) if dest.exists() else None
+    return "retimed" if hit is not None and abs(hit - want) <= HIT_TOL else None
+
+
+def resolve(arms_dir: Path, cell: str, budget: str, retime: bool) -> int:
+    arms_dir.mkdir(parents=True, exist_ok=True)
+    found, missing = {}, []
+    src = RECAL[(cell, budget)]
+    found["ours"] = src if s3_copy(f"{src}/ogreedy.json", arms_dir / "ours.json") else None
+    for mode in ("aker", "proximity"):
+        found[mode] = fetch_baseline(cell, budget, mode, arms_dir / f"{mode}.json")
+    if (cell, budget) in QV_HIT:
+        found["qvcache"] = qv_recording(cell, budget, arms_dir / "qvcache.json", retime)
+    missing = [arm for arm, where in found.items() if where is None]
+    (arms_dir / "arms.json").write_text(json.dumps({"cell": cell, "budget": budget, "found": found, "missing": missing}, indent=1))
+    print(json.dumps(found, indent=1), flush=True)
+    if missing:
+        print(f"MISSING: {missing}", flush=True)
+    return 1 if missing and (retime or any(a != "qvcache" for a in missing)) else 0
+
+
+def anchor(replay: Path, cell: str, out: Path) -> int:
+    arms = json.loads(replay.read_text())
+    new = next(a["qps"] for a in arms if a["arm"] == "none")
+    stored = ALONE_QPS[cell]
+    ratio = new / stored
+    result = {"cell": cell, "new_qps": new, "stored_qps": stored, "ratio": ratio, "within_3pct": abs(ratio - 1) <= ANCHOR_TOL,
+              "reuse_stored": abs(ratio - 1) <= ANCHOR_TOL}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=1))
+    print(f"ANCHOR: {cell} new {new:.3f} q/s stored {stored:.3f} ratio {ratio:.4f} {'reuse' if result['reuse_stored'] else 'REPLAY'}")
+    return 0
+
+
+def summary(replay: Path, cell: str, budget: str, out: Path) -> int:
+    arms = json.loads(replay.read_text())
+    alone = next((a["qps"] for a in arms if a["arm"] == "none"), None)
+    base = alone if alone is not None else ALONE_QPS[cell]
+    rows = {a["arm"]: {"qps": a["qps"], "hit_rate": a["hit_rate"], "wall_min": a["wall_s"] / 60, "speedup": a["qps"] / base,
+                       "audits": a.get("audits")} for a in arms if a["arm"] != "none"}
+    node = next((r for k, r in rows.items() if k.startswith("node")), None)
+    result = {"cell": cell, "budget": budget, "alone_qps": base, "alone_source": "this replay" if alone is not None else "stored",
+              "arms": rows, "recal_behind": [k for k, r in rows.items() if not k.startswith("ours") and r["qps"] > rows["ours@" + budget]["qps"]]
+              if f"ours@{budget}" in rows else None, "node_qps": node["qps"] if node else None}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=1))
+    for k, r in rows.items():
+        print(f"REPLAY: {cell} {budget} {k} {r['qps']:.3f} q/s speedup {r['speedup']:.3f} hit {r['hit_rate']:.4f} {r['wall_min']:.1f} min")
+    if result["recal_behind"]:
+        print(f"WAKE: BEHIND {cell} {budget}: ReCal {rows['ours@' + budget]['qps']:.3f} q/s, ahead of it {result['recal_behind']}")
+    return 0
+
+
+def drv_cmd(args: list) -> str:
+    return f"{common.PY} {DRIVER} " + " ".join(str(a) for a in args)
+
+
+def root(run: str, dataset: str) -> Path:
+    return common.RUNS / run / dataset
+
+
+def check_step(run: str, dataset: str, cell: str, budgets: list[str]):
+    out = root(run, dataset) / f"{cell}_nodes_check" / "nodes_check.json"
+    args = ["check", "--cell", cell, "--out", out, "--budget-list", *budgets]
+    return (f"{cell}_nodes_check", drv_cmd(args), str(out), [])
+
+
+def export(ns: dict, run: str, kind: str, dataset: str, points: list[tuple[str, str]], anchor_run: str | None = None,
+           with_none: bool = False) -> None:
+    """Define the round functions in ns. kind: 'anchor' (points: one entry per cell, budgets of the cell's node check come from
+    BUDGETS_OF) or 'replay' (points: (cell, budget) in run order)."""
+    budgets_of = {}
+    for cell, budget in points:
+        budgets_of.setdefault(cell, []).append(budget)
+    if kind == "anchor":
+        for cell in budgets_of:
+            budgets_of[cell] = sorted({b for (c, b) in RECAL if c == cell})
+
+    def cells(ds):
+        return [(cell, float(b)) for cell, b in points] if ds == dataset else []
+
+    def jobs(ds, cell, budget, threads):
+        return []
+
+    def check_path(cell):
+        base = run if kind == "anchor" or common.DRY or anchor_run is None else anchor_run
+        return root(base, dataset) / f"{cell}_nodes_check" / "nodes_check.json"
+
+    def post(ds, cell, budget, threads):
+        b = f"{budget:g}"
+        r = root(run, dataset)
+        if kind == "anchor":
+            n = 1000 if common.DRY else ANCHOR_N
+            out = r / f"{cell}_anchor" / "replay.json"
+            args = ["replay", "--cell", cell, "--out", out, "--check", check_path(cell), "--arm", "none", "--n", n]
+            steps = [check_step(run, dataset, cell, budgets_of[cell]),
+                     (f"{cell}_anchor", f"{common.PY} {REPLAY_RUNNER} {drv_cmd(args)}", str(out), []),
+                     (f"{cell}_anchor_report", f"{common.PY} scripts/rounds/tpnew.py anchor {out} {cell} {out.parent / 'anchor.json'}",
+                      str(out.parent / "anchor.json"), [])]
+            for bb in budgets_of[cell]:
+                arms_dir = r / f"{cell}_b{bb}_arms"
+                steps.append((f"{cell}_b{bb}_arms", f"{common.PY} scripts/rounds/tpnew.py resolve {arms_dir} {dataset} {cell} {bb}",
+                              str(arms_dir / "arms.json"), []))
+            return steps
+        steps = []
+        if common.DRY:
+            steps.append(check_step(run, dataset, cell, budgets_of[cell]))
+        arms_dir = r / f"{cell}_b{b}_arms"
+        steps.append((f"{cell}_b{b}_arms", f"{common.PY} scripts/rounds/tpnew.py resolve {arms_dir} {dataset} {cell} {b} --retime",
+                      str(arms_dir / "arms.json"), []))
+        arms = (["none"] if with_none else [])
+        for arm in arm_order(cell, b):
+            if arm == "ours" or (cell, b) in QV_HIT or arm != "qvcache":
+                arms.append(f"{'ours@' + b if arm == 'ours' else arm + '@' + b}={arms_dir / (arm + '.json')}")
+        out = r / f"{cell}_b{b}_replay" / "replay.json"
+        args = ["replay", "--cell", cell, "--out", out, "--check", check_path(cell), "--node-budget", b]
+        for a in arms:
+            args += ["--arm", a]
+        steps.append((f"{cell}_b{b}_replay", f"{common.PY} {REPLAY_RUNNER} {drv_cmd(args)}", str(out), []))
+        steps.append((f"{cell}_b{b}_summary", f"{common.PY} scripts/rounds/tpnew.py summary {out} {cell} {b} {r / f'{cell}_b{b}_summary' / 'summary.json'}",
+                      str(r / f"{cell}_b{b}_summary" / "summary.json"), []))
+        return steps
+
+    def expected(ds, cell, budget):
+        b = f"{budget:g}"
+        if kind == "anchor":
+            return [f"{cell}_nodes_check/nodes_check.json", f"{cell}_anchor/replay.json", f"{cell}_anchor/anchor.json"] + [
+                f"{cell}_b{bb}_arms/arms.json" for bb in budgets_of[cell]]
+        return [f"{cell}_b{b}_arms/arms.json", f"{cell}_b{b}_replay/replay.json", f"{cell}_b{b}_summary/summary.json"]
+
+    ns.update(RUN=run, STOP_ON_FAILURE=kind == "anchor", cells=cells, jobs=jobs, post=post, expected=expected)
+
+
+def main(argv: list[str]) -> int:
+    cmd = argv[0]
+    if cmd == "resolve":
+        return resolve(Path(argv[1]), argv[3], argv[4], "--retime" in argv)
+    if cmd == "anchor":
+        return anchor(Path(argv[1]), argv[2], Path(argv[3]))
+    if cmd == "summary":
+        return summary(Path(argv[1]), argv[2], argv[3], Path(argv[4]))
+    raise SystemExit(f"unknown command {cmd}")
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
