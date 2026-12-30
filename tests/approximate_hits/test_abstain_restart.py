@@ -16,7 +16,7 @@ from simulations.approximate_hits import online_sim as osim
 
 def stub(lam=None, debt=30.0, cal_ends=(10, 20, 30), refit="none"):
     sim = object.__new__(osim.Sim)
-    sim.a = SimpleNamespace(debt_budget=60.0, debt_auto=False, debt_max_aim=0.99, target=0.9)
+    sim.a = SimpleNamespace(debt_budget=60.0, debt_auto=False, debt_max_aim=0.99, target=0.9, batch=1000)
     sim.T = 0.9
     sim.lam = lam
     sim.debt = debt
@@ -68,6 +68,27 @@ def test_no_restart_when_a_batch_served_or_the_cutoff_is_defined_or_no_debt():
     assert sim._abstain_first is None
     assert stub(lam=1.0).abstain_restart(30, True) is False
     assert stub(debt=0.0).abstain_restart(30, True) is False
+
+
+def test_hitless_queries_that_cover_the_debt_leave_no_pause():
+    sim = stub()                        # debt 30 at T 0.9 needs 300 queries
+    sim._misses_since_audit = 400
+    assert sim.abstain_restart(10, True) is True
+    assert getattr(sim, "hold_until", 0) == 0 and "pause_until" not in sim.events[-1]
+
+
+def test_only_the_rest_of_the_debt_is_paused():
+    sim = stub()
+    sim._misses_since_audit = 120       # 180 of the 300 queries are still owed: one batch from t = 10
+    assert sim.abstain_restart(10, True) is True
+    assert sim.hold_until == 1010 and sim.events[-1]["pause_until"] == 1010
+    sim = stub()
+    sim._misses_since_audit = 0         # 300 owed, still inside one batch
+    sim.abstain_restart(10, True)
+    assert sim.hold_until == 1010
+    sim = stub(debt=300.0)
+    sim.abstain_restart(10, True)       # 3000 owed: three batches
+    assert sim.hold_until == 3010
 
 
 def test_restart_marks_a_refit_after_stop():

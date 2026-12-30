@@ -751,16 +751,37 @@ class Sim:
         hi = getattr(self.a, "debt_max_aim", 0.99)
         return self.T + (hi - self.T) * min(getattr(self, "debt", 0.0) / B, 1.0)
 
-    def debt_stop(self, t):
-        """11-27 debt technique: the measured shortfall reached the budget. The cache serves nothing in the next batch (every query is
-        a miss, so every query is labeled), and calibration and repopulation then use only queries from after the stop; the debt
-        restarts at zero."""
+    def debt_pause_end(self, t, debt, stop_pos):
+        """First stream position that may serve again after a debt stop at stop_pos, in the batch that ends at t: today's end (the
+        rest of that batch and one more batch) or, if later, the end of the pause that covers debt / (1 - T) queries. Every query of
+        the pause goes to the backend and its recall is 1, 1 - T above the target. A pause that ends inside a batch is rounded up to
+        the end of that batch."""
+        end = t + self.a.batch
+        if stop_pos is None or self.T >= 1.0:
+            return end
+        need = int(np.ceil(round(debt / (1.0 - self.T), 9)))
+        if stop_pos + 1 + need > end:
+            end = t + self.a.batch * -(-(stop_pos + 1 + need - t) // self.a.batch)
+        return end
+
+    def debt_pause_rest(self, debt, done):
+        """Queries still to pause for after a reset with this debt, when `done` queries since the debt last changed already returned
+        the backend's answer: max(0, debt / (1 - T) - done)."""
+        if self.T >= 1.0:
+            return 0
+        return max(0, int(np.ceil(round(debt / (1.0 - self.T), 9))) - int(done))
+
+    def debt_stop(self, t, debt=0.0, stop_pos=None):
+        """11-27 debt technique: the measured shortfall reached the budget. The cache serves nothing in the next batch or, if the debt
+        needs more queries to be made up, until debt_pause_end (every query is a miss, so every query is labeled), and calibration
+        and repopulation then use only queries from after the stop; the debt restarts at zero."""
         self.win_start = t
         self.cal = [c for c in self.cal if c[0] > t]
         self.ref = [r for r in self.ref if r[0] > t]
         self.audits = [r for r in self.audits if r[0] > t]
         self.n_checks = 0
-        self.hold_until = t + self.a.batch
+        self.hold_until = self.debt_pause_end(t, debt, stop_pos)
+        self._owed_hold = self.hold_until if self.hold_until > t + self.a.batch else 0
         self.debt = 0.0
         self.debt_B = None          # 11-28 --debt-auto: measured again on the labels after the stop
         if self.refit_mode == "after-stop":
@@ -771,7 +792,8 @@ class Sim:
         while the cache served nothing. The debt only falls on audited hits, so it cannot fall while abstaining; a debt stop
         would restart it, but none can occur. Treat this as a stop for calibration: zero the debt (the aim falls to T and the debt
         budget is measured again) and recalibrate on the window's labels, which are all misses and so unbiased. The cache keeps
-        its contents. Returns True when it restarted."""
+        its contents. Returns True when it restarted. The hitless queries since the debt last changed already returned the backend's
+        answer; they count toward the pause for the debt, so only the rest is paused (none if they cover it)."""
         if not abstained:
             self._abstain_first = None
             return False
@@ -782,6 +804,11 @@ class Sim:
         if min(c[0] for c in self.cal) < self._abstain_first:
             return False
         self.events.append({"t": int(t), "event": "abstain_restart", "debt": float(self.debt), "aim": float(self.cal_target())})
+        rest = self.debt_pause_rest(float(self.debt), getattr(self, "_misses_since_audit", 0))
+        if rest > 0:
+            self.hold_until = max(getattr(self, "hold_until", 0), t + self.a.batch * -(-rest // self.a.batch))
+            self._owed_hold = self.hold_until
+            self.events[-1]["pause_until"] = int(self.hold_until)
         self.debt = 0.0
         self.debt_B = None
         if self.refit_mode == "after-stop":
@@ -2622,7 +2649,7 @@ class Sim:
                 if getattr(a, "alarm_mode", "audit") == "hold":
                     # 11-26 zero risk for a known change: serve nothing in this batch (its requests all become fresh labels of
                     # the changed database), then calibrate on post-change labels only
-                    self.hold_until = t
+                    self.hold_until = max(t, getattr(self, "_owed_hold", 0))      # a debt pause still owed is not cut short
                     # 11-27: with the debt technique, a hold is a stop: the damage count restarts (between two stops <= budget)
                     self.debt = 0.0
             # --update-every U: LRU / ogreedy admit and evict after every U requests of the
@@ -2774,7 +2801,13 @@ class Sim:
                                 T_["lat"][jj] = T_["dt"][jj] + self._compose_ms(pos_)
                     self.events.append({"t": int(s + stop_i), "event": "debt_stop", "debt": float(d_),
                                         "unserved_rest": int(conv.sum())})
-                    self.debt_stop(t)
+                    self.debt_stop(t, d_, s + stop_i)
+                    if self.hold_until > t + a.batch:
+                        self.events[-1]["pause_until"] = int(self.hold_until)
+            if audit.any():
+                self._misses_since_audit = int((~serve)[int(np.flatnonzero(audit)[-1]) + 1:].sum())
+            else:
+                self._misses_since_audit = getattr(self, "_misses_since_audit", 0) + int((~serve).sum())
             hits_prev = int(serve.sum())
             if self.mini is not None:
                 # mini cache upkeep: audited hits got the backend's answer too (misses were admitted at lookup)
