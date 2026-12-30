@@ -52,3 +52,20 @@ def test_debt_stop_sets_the_hold_and_resets_the_debt():
     assert sim.hold_until == 8000 and sim._owed_hold == 8000 and sim.debt == 0.0
     sim.debt_stop(9000, 56.0, 8200)
     assert sim.hold_until == 10000 and sim._owed_hold == 0
+
+
+def alarm_stub(owed):
+    sim = stub()
+    sim.a = SimpleNamespace(batch=1000, drift_queries=2000, alarm_mode="hold", og_every=0)
+    sim.n_checks = 0
+    sim._owed_hold = owed
+    return sim
+
+
+def test_alarm_hold_does_not_cut_a_debt_pause_short():
+    sim = alarm_stub(8000)
+    sim._og_alarm(6000)
+    assert sim.hold_until == 8000
+    sim = alarm_stub(0)
+    sim._og_alarm(6000)
+    assert sim.hold_until == 7000

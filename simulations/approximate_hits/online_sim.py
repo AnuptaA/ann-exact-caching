@@ -728,7 +728,7 @@ class Sim:
         self.audits = [r for r in self.audits if r[0] > ws]
         self.n_checks = 0
         if getattr(a, "alarm_mode", "audit") == "hold":
-            self.hold_until = t + a.batch
+            self.hold_until = max(t + a.batch, getattr(self, "_owed_hold", 0))      # a debt pause still owed is not cut short
         else:
             self.defer_cal_until = t + a.batch
         if getattr(a, "og_every", 0) and self.ref:
