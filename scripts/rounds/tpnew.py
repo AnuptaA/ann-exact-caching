@@ -81,7 +81,8 @@ def arm_order(cell: str, budget: str) -> list[str]:
 
 
 def s3_copy(rel: str, dest: Path) -> bool:
-    done = subprocess.run(["aws", "s3", "cp", f"{common.S3}/{rel}", str(dest), "--only-show-errors"], capture_output=True)
+    base = f"s3://{common.BUCKET}/runs/final"      # always the real results, also in a dry run
+    done = subprocess.run(["aws", "s3", "cp", f"{base}/{rel}", str(dest), "--only-show-errors"], capture_output=True)
     return done.returncode == 0
 
 
@@ -111,28 +112,30 @@ def fetch_baseline(cell: str, budget: str, mode: str, dest: Path) -> str | None:
 
 
 def qv_recording(cell: str, budget: str, dest: Path, retime: bool) -> str | None:
-    """Timed file of the figure's QVCache setting from this machine's results folder; re-timed when absent and retime is set."""
-    sys.path.insert(0, str(Path(__file__).parent))
+    """Timed file of the figure's QVCache setting from this machine's results folders (any qvcache_det_diskann* folder whose timed
+    hit rate matches the figure's); re-timed from a folder whose final.json matches when absent and retime is set."""
     import qv_retime
-    found = qv_retime.source_dir(cell, budget, qv_retime.SOURCES)
     want = QV_HIT[(cell, budget)]
-    if found is not None:
-        res, folder, setting = found
-        timed = folder / "runs" / f"timed_{setting}.json"
-        if timed.exists():
+    res_root = qv_retime.RES
+    for folder in sorted(res_root.glob(f"qvcache_det_diskann*/{cell}/b{budget}")):
+        for timed in sorted((folder / "runs").glob("timed_*.json")):
             hit = recording_hit(timed)
             if hit is not None and abs(hit - want) <= HIT_TOL:
                 shutil.copy(timed, dest)
-                return f"{res}/{cell}/b{budget}/runs/timed_{setting}.json"
-            print(f"qvcache: {timed} hit {hit} differs from the figure's {want}", flush=True)
+                return f"{folder.relative_to(res_root)}/runs/{timed.name}"
+    print(f"qvcache: no timed file of {cell} b{budget} with hit {want} in {res_root}", flush=True)
     if not retime:
         return None
-    cmd = [common.PY, "scripts/rounds/qv_retime.py", "--cell", cell, "--budget", budget, "--dest", "qvcache_det_diskann_tpnew",
-           "--out", str(dest)]
-    if subprocess.run(cmd, env=dict(os.environ, PYTHONPATH=".")).returncode:
-        return None
-    hit = recording_hit(dest) if dest.exists() else None
-    return "retimed" if hit is not None and abs(hit - want) <= HIT_TOL else None
+    for res in sorted(p.name for p in res_root.glob("qvcache_det_diskann*")):
+        final = res_root / res / cell / f"b{budget}" / "final.json"
+        if final.exists() and abs(json.loads(final.read_text()).get("hit_rate", [-1])[0] - want) <= HIT_TOL:
+            cmd = [common.PY, "scripts/rounds/qv_retime.py", "--cell", cell, "--budget", budget, "--dest", "qvcache_det_diskann_tpnew",
+                   "--out", str(dest), "--source-res", res]
+            if subprocess.run(cmd, env=dict(os.environ, PYTHONPATH=".")).returncode == 0 and dest.exists():
+                hit = recording_hit(dest)
+                if hit is not None and abs(hit - want) <= HIT_TOL:
+                    return f"retimed from {res}"
+    return None
 
 
 def resolve(arms_dir: Path, cell: str, budget: str, retime: bool) -> int:
