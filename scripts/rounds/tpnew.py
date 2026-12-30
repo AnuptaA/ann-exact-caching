@@ -37,6 +37,8 @@ RECAL = {
     ("triviaqa-ip-0.99", "0.003"): "p9zj-newbudgets-v6-tq/triviaqa/triviaqa-ip-0.99_b0.003_ours",
     ("triviaqa-ip-0.99", "0.03"): "p9zj-newbudgets-v6-tq/triviaqa/triviaqa-ip-0.99_b0.03_ours",
     ("medrag-ip-100k", "0.0003"): "u157-recal-state-timed-medrag4/medrag/medrag-ip-100k_b0.0003_ours",
+    ("spacev-aker-0.99", "0.01"): "p99zzs9-v6-spacev099-latency/spacev/spacev-aker-0.99_b0.01_ours",
+    ("spacev-aker-0.99", "0.1"): "p99zzs9-v6-spacev099-latency/spacev/spacev-aker-0.99_b0.1_ours",
 }
 # Aker and Proximity+: run folder of the hit-rate figure, and the hit rate it draws
 BASELINE = {
@@ -60,6 +62,10 @@ BASELINE = {
     ("triviaqa-ip-0.99", "0.003", "proximity"): ("p62-aker-newbudgets/triviaqa/triviaqa-ip-0.99_b0.003_prox_timed", 0.3083),
     ("triviaqa-ip-0.99", "0.03", "aker"): ("pbc7b-aker-budget-rerun/triviaqa/triviaqa-ip-0.99_b0.03_rerun_timed", 0.5932),
     ("triviaqa-ip-0.99", "0.03", "proximity"): ("pbc7b-aker-budget-rerun/triviaqa/triviaqa-ip-0.99_b0.03_rerun_timed/prox", 0.59845),
+    ("spacev-aker-0.99", "0.01", "aker"): ("p16c-aker-timed/spacev/spacev-aker-0.99_b0.01_aker_timed", 0.27782),
+    ("spacev-aker-0.99", "0.01", "proximity"): ("p16c-aker-timed/spacev/spacev-aker-0.99_b0.01_prox_timed", 0.28064),
+    ("spacev-aker-0.99", "0.1", "aker"): ("p16c-aker-timed/spacev/spacev-aker-0.99_b0.1_aker_timed", 0.47263),
+    ("spacev-aker-0.99", "0.1", "proximity"): ("p16c-aker-timed/spacev/spacev-aker-0.99_b0.1_prox_timed", 0.45379),
     ("medrag-ip-100k", "0.0003", "aker"): ("p24-aker-timed/medrag/medrag-ip-100k_b0.0003_aker_timed", 0.0006),
     ("medrag-ip-100k", "0.0003", "proximity"): ("p24-aker-timed/medrag/medrag-ip-100k_b0.0003_prox_timed", 0.0005),
 }
@@ -67,7 +73,11 @@ BASELINE = {
 QV_HIT = {("spacev-aker-0.6", "0.003"): 0.00265, ("spacev-aker-0.6", "0.03"): 0.02318, ("spacev-aker-0.99", "0.003"): 0.12145,
           ("spacev-aker-0.99", "0.03"): 0.31481, ("rc-diffusiondb", "0.003"): 0.02286, ("rc-diffusiondb", "0.03"): 0.14585,
           ("triviaqa-ip-0.6", "0.003"): 0.01209, ("triviaqa-ip-0.6", "0.03"): 0.12968, ("triviaqa-ip-0.99", "0.003"): 0.16901,
-          ("triviaqa-ip-0.99", "0.03"): 0.58472}
+          ("triviaqa-ip-0.99", "0.03"): 0.58472, ("spacev-aker-0.99", "0.01"): None, ("spacev-aker-0.99", "0.1"): None}
+# Existing 1% and 10% QVCache points: the timed file of this setting, any hit rate
+QV_SETTING = {("spacev-aker-0.99", "0.01"): "D0.0375_m2_p0.9_r16x8_c20000", ("spacev-aker-0.99", "0.1"): "D1_m2_p0.5_r16x8_L256"}
+# Existing 1% and 10% points use the p01e node check, which lists those budgets
+CHECK_RUN = {("spacev-aker-0.99", "0.01"): "p01e-latency", ("spacev-aker-0.99", "0.1"): "p01e-latency"}
 HIT_TOL = 0.003
 ARMS = ("ours", "aker", "proximity", "qvcache")
 
@@ -76,7 +86,7 @@ def arm_order(cell: str, budget: str) -> list[str]:
     """ReCal first, then the baselines by the hit rate the figure draws, best first."""
     hits = {"aker": BASELINE[(cell, budget, "aker")][1], "proximity": BASELINE[(cell, budget, "proximity")][1]}
     if (cell, budget) in QV_HIT:
-        hits["qvcache"] = QV_HIT[(cell, budget)]
+        hits["qvcache"] = QV_HIT[(cell, budget)] or 0.0
     return ["ours"] + sorted(hits, key=lambda a: -hits[a])
 
 
@@ -116,15 +126,16 @@ def qv_recording(cell: str, budget: str, dest: Path, retime: bool) -> str | None
     hit rate matches the figure's); re-timed from a folder whose final.json matches when absent and retime is set."""
     import qv_retime
     want = QV_HIT[(cell, budget)]
+    setting = QV_SETTING.get((cell, budget), "*")
     res_root = qv_retime.RES
     for folder in sorted(res_root.glob(f"qvcache_det_diskann*/{cell}/b{budget}")):
-        for timed in sorted((folder / "runs").glob("timed_*.json")):
+        for timed in sorted((folder / "runs").glob(f"timed_{setting}.json")):
             hit = recording_hit(timed)
-            if hit is not None and abs(hit - want) <= HIT_TOL:
+            if hit is not None and (want is None or abs(hit - want) <= HIT_TOL):
                 shutil.copy(timed, dest)
                 return f"{folder.relative_to(res_root)}/runs/{timed.name}"
     print(f"qvcache: no timed file of {cell} b{budget} with hit {want} in {res_root}", flush=True)
-    if not retime:
+    if not retime or want is None:
         return None
     for res in sorted(p.name for p in res_root.glob("qvcache_det_diskann*")):
         final = res_root / res / cell / f"b{budget}" / "final.json"
@@ -223,8 +234,9 @@ def export(ns: dict, run: str, kind: str, dataset: str, points: list[tuple[str, 
     def jobs(ds, cell, budget, threads):
         return []
 
-    def check_path(cell):
+    def check_path(cell, b=None):
         base = run if kind == "anchor" or common.DRY or anchor_run is None else anchor_run
+        base = CHECK_RUN.get((cell, b), base) if not common.DRY else base
         return root(base, dataset) / f"{cell}_nodes_check" / "nodes_check.json"
 
     def post(ds, cell, budget, threads):
@@ -255,7 +267,7 @@ def export(ns: dict, run: str, kind: str, dataset: str, points: list[tuple[str, 
             if arm == "ours" or (cell, b) in QV_HIT or arm != "qvcache":
                 arms.append(f"{'ours@' + b if arm == 'ours' else arm + '@' + b}={arms_dir / (arm + '.json')}")
         out = r / f"{cell}_b{b}_replay" / "replay.json"
-        args = ["replay", "--cell", cell, "--out", out, "--check", check_path(cell), "--node-budget", b]
+        args = ["replay", "--cell", cell, "--out", out, "--check", check_path(cell, b), "--node-budget", b]
         for a in arms:
             args += ["--arm", a]
         steps.append((f"{cell}_b{b}_replay", f"{common.PY} {REPLAY_RUNNER} {drv_cmd(args)}", str(out), []))
