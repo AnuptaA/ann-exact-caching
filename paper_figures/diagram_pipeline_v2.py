@@ -89,6 +89,8 @@ def build():
     box(c1, R1, "query $q$", "query")
     box(c2, R1, "fit and\nmissing vectors")
     box(c2, R2, "model score $s$")
+    box(c3, R2, "recall model")
+    arrow((c3 - BW / 2, R2), (c2 + BW / 2, R2))
     arrow((c1 + BW / 2, R1), (c2 - BW / 2, R1))
     arrow((c2, R1 + BH / 2), (c2, R2 - BH / 2))
     # diamond
