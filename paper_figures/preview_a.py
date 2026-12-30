@@ -35,11 +35,13 @@ NEW_THR = {("medrag-ip-100k", 0.0003): dict(recal=144.915, aker=76.260, prox=76.
            ("rc-diffusiondb", 0.003): dict(recal=38.484, prox=30.195, aker=30.192, qvcache=29.114, node=29.180),
            ("spacev-aker-0.6", 0.03): dict(recal=104.694, prox=94.710, aker=94.310, node=93.195, qvcache=86.703),
            ("spacev-aker-0.6", 0.003): dict(recal=89.932, prox=90.369, aker=90.169, node=89.814, qvcache=84.946),
-           ("triviaqa-ip-0.99", 0.03): dict(recal=38.572, prox=30.363, aker=29.969, qvcache=29.136, node=12.582)}
-ALONE_QPS = {"medrag-ip-100k": 76.214, "rc-diffusiondb": 29.264, "spacev-aker-0.6": 89.459, "triviaqa-ip-0.99": 12.209,
+           ("triviaqa-ip-0.99", 0.03): dict(recal=38.572, prox=30.363, aker=29.969, qvcache=29.136, node=12.582),
+           ("triviaqa-ip-0.6", 0.03): dict(recal=20.717, prox=15.477, aker=15.383, qvcache=13.904, node=12.574),
+           ("spacev-aker-0.99", 0.03): dict(recal=200.711, aker=166.418, prox=161.664, qvcache=140.836, node=107.995),
+           ("spacev-aker-0.99", 0.003): dict(recal=154.745, prox=127.504, aker=126.000, qvcache=110.288, node=103.753)}
+ALONE_QPS = {"medrag-ip-100k": 76.214, "rc-diffusiondb": 29.264, "spacev-aker-0.6": 89.459, "triviaqa-ip-0.99": 12.209, "triviaqa-ip-0.6": 12.203,
               "spacev-aker-0.99": 103.335}
-PENDING_THR = {("spacev-aker-0.99", b) for b in (0.003, 0.01, 0.03, 0.1)} | {("triviaqa-ip-0.6", b) for b in (0.003, 0.03)} | {
-    ("triviaqa-ip-0.99", 0.003)}
+PENDING_THR = {("triviaqa-ip-0.6", 0.003)} | {("triviaqa-ip-0.99", 0.003)}
 
 
 def say(*a):
@@ -154,7 +156,7 @@ def f2_data(cell, ds):
     bs = D.BUDGETS[cell]
     lat, thr = {}, {}
     rp = D.replay_cell(cell, ds)
-    base = rp["none"][0]
+    base = ALONE_QPS["spacev-aker-0.99"] if cell == "spacev-aker-0.99" else rp["none"][0]
     for b in bs:
         r = D.latency_cell(ds, cell, b)
         n = D.node_latency(ds, cell, b)
