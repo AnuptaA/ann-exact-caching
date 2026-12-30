@@ -24,7 +24,8 @@ ALLOWED = {
     "(a) Calibration", "(b) Counting hits", "(c) Exchange", LAM,
     f"mean {GE} T", "higher score", "lower score", "cache", "cache + X",
     "+1 hit", "T", "A 0.8", "B 0.1", "C 0.5", "X 0.6", "1.0", "0.9", "0.7",
-    "0.6", "0.5", "0.4", "0.3", "0.2"}
+    "0.6", "0.5", "0.4", "0.3", "0.2", f"next {LAM} fails",
+    f"candidates for {LAM} tried from high to low"}
 
 S = 0.32
 BW = 0.15
@@ -59,7 +60,8 @@ def build():
         kw.setdefault("ha", "center")
         kw.setdefault("va", "center")
         kw.setdefault("color", DARK)
-        return ax.text(x, y, s, zorder=10, fontsize=FS, **kw)
+        kw.setdefault("fontsize", FS)
+        return ax.text(x, y, s, zorder=10, **kw)
 
     def xc(i):
         return X0 + BW / 2 + i * PITCH
@@ -97,8 +99,16 @@ def build():
     # (a) calibration
     ya = 0.85
     txt(0.03, 0.08, "(a) Calibration", ha="left", fontweight="bold")
-    xd = row(ya, [1.0, 0.7, 1.0, 1.0, 0.6, 0.9, 0.5, 0.4, 0.3, 0.2], 4)
+    # every cut up to lambda passes, so the walk from the strictest candidate reaches lambda
+    xd = row(ya, [1.0, 1.0, 1.0, 0.7, 0.6, 0.9, 0.5, 0.4, 0.3, 0.2], 4)
     txt(xd, ya + 0.15, LAM)
+    txt(W - 0.04, 0.08, f"candidates for {LAM} tried from high to low", ha="right",
+        color=GRAY, fontsize=7)
+    # the next candidate admits one more query and fails, so the walk stops at lambda
+    xn = xd + PITCH
+    ytop_a = ya - S - LABEL_H - 0.015
+    ax.plot([xn, xn], [ytop_a, ya + 0.05], color=ORANGE, lw=LW, ls=(0, (3, 2)), zorder=4)
+    txt(xn + 0.06, ytop_a - 0.135, f"next {LAM} fails", ha="left", color=ORANGE)
     txt(X0 - 0.05, ya + 0.15, "higher score", ha="left", color=GRAY)
     txt(xc(9) + BW / 2 + 0.05, ya + 0.15, "lower score", ha="right",
         color=GRAY)
@@ -159,12 +169,14 @@ def check(fig, ax):
 
 def arithmetic():
     rows = {
-        "a": ([1.0, 0.7, 1.0, 1.0, 0.6], 4),
+        "a": ([1.0, 1.0, 1.0, 0.7, 0.6], 4),
         "b cache": ([1.0, 1.0, 1.0, 0.9, 0.7, 0.6], 5),
         "b cache+X": ([1.0, 1.0, 1.0, 1.0, 0.9, 0.7, 0.6], 6)}
     for k, (v, n) in rows.items():
         left, more = sum(v[:n]) / n, sum(v[:n + 1]) / (n + 1)
         print(k, round(left, 3), round(more, 3), left >= 0.9 > more)
+    v, n = rows["a"]
+    print("a: every cut up to lambda passes:", all(sum(v[:i]) / i >= 0.9 for i in range(1, n + 1)))
 
 
 if __name__ == "__main__":
