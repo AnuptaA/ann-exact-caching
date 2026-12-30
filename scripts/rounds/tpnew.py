@@ -59,7 +59,7 @@ BASELINE = {
     ("triviaqa-ip-0.99", "0.003", "aker"): ("p62-aker-newbudgets/triviaqa/triviaqa-ip-0.99_b0.003_aker_timed", 0.31089),
     ("triviaqa-ip-0.99", "0.003", "proximity"): ("p62-aker-newbudgets/triviaqa/triviaqa-ip-0.99_b0.003_prox_timed", 0.3083),
     ("triviaqa-ip-0.99", "0.03", "aker"): ("pbc7b-aker-budget-rerun/triviaqa/triviaqa-ip-0.99_b0.03_rerun_timed", 0.5932),
-    ("triviaqa-ip-0.99", "0.03", "proximity"): ("p03c-aker-timed/triviaqa/triviaqa-ip-0.99_b0.03_prox_timed", 0.59845),
+    ("triviaqa-ip-0.99", "0.03", "proximity"): ("pbc7b-aker-budget-rerun/triviaqa/triviaqa-ip-0.99_b0.03_rerun_timed/prox", 0.59845),
     ("medrag-ip-100k", "0.0003", "aker"): ("p24-aker-timed/medrag/medrag-ip-100k_b0.0003_aker_timed", 0.0006),
     ("medrag-ip-100k", "0.0003", "proximity"): ("p24-aker-timed/medrag/medrag-ip-100k_b0.0003_prox_timed", 0.0005),
 }
@@ -148,7 +148,12 @@ def resolve(arms_dir: Path, cell: str, budget: str, retime: bool) -> int:
     if (cell, budget) in QV_HIT:
         found["qvcache"] = qv_recording(cell, budget, arms_dir / "qvcache.json", retime)
     missing = [arm for arm, where in found.items() if where is None]
-    (arms_dir / "arms.json").write_text(json.dumps({"cell": cell, "budget": budget, "found": found, "missing": missing}, indent=1))
+    record = {"cell": cell, "budget": budget, "found": found, "missing": missing}
+    # arms.json is the step's marker: only a complete (or QVCache-only, no retime) result may leave it behind
+    ok = not missing or (not retime and missing == ["qvcache"])
+    (arms_dir / ("arms.json" if ok else "arms_missing.json")).write_text(json.dumps(record, indent=1))
+    if ok:
+        (arms_dir / "arms_missing.json").unlink(missing_ok=True)
     print(json.dumps(found, indent=1), flush=True)
     if missing:
         print(f"MISSING: {missing}", flush=True)
