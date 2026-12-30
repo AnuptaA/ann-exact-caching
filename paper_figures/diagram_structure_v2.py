@@ -9,7 +9,7 @@ import numpy as np
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.patches import Circle, FancyArrowPatch, PathPatch, Rectangle  # noqa: E402
+from matplotlib.patches import Circle, FancyArrowPatch, FancyBboxPatch, PathPatch, Rectangle  # noqa: E402
 from matplotlib.path import Path  # noqa: E402
 
 W, H = 3.33, 2.2
@@ -106,6 +106,13 @@ def build():
     dot_edge = "#00624a"
     for p, _ in dots:
         ax.scatter(*p, s=14, c=GREEN, edgecolors=dot_edge, linewidths=0.6, zorder=5)
+
+    # the recall model, which the cache also keeps (Section 4), in the free space right of the balls
+    mx, mw, mh = W - 0.42, 0.66, 0.36
+    ax.add_patch(FancyBboxPatch((mx - mw / 2 + 0.03, cy - mh / 2 + 0.03), mw - 0.06, mh - 0.06,
+                                boxstyle="round,pad=0.03,rounding_size=0.05", fc="#e8f5f0", ec=GREEN,
+                                lw=LW, zorder=3))
+    label(mx, cy, "recall\nmodel")
 
     # cached vectors strip, centered under the balls
     rw, rh, gap, pad = 0.24, 0.16, 0.10, 0.08
