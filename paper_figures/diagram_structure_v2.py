@@ -67,12 +67,13 @@ def build():
         ax.plot([xd, xd], [by0, by0 + bh], c=DARK, lw=LW, zorder=3)
     ym = by0 + bh / 2
     label((bx0 + d1) / 2, ym, "top $K$")
-    label(d2, by0 + bh + 0.09, "$K'$")
-    label(bx1, by0 + bh + 0.09, "$R$", ha="right")
-    # sampled shell vectors: alternating squares (samples) and gray dots
-    xs = np.linspace(d2 + 0.2, bx1 - 0.2, 9)
+    label(d2, by0 + bh + 0.09, "$K' = 5$")
+    label(bx1, by0 + bh + 0.09, "$R = 20$", ha="right")
+    # the R - K' = 15 shell vectors: 3 spread-out squares (the shell sample, as kept by each
+    # entry below) and 12 gray dots
+    xs = np.linspace(d2 + 0.2, bx1 - 0.2, 15)
     for i, x in enumerate(xs):
-        if i % 2 == 0:
+        if i in (2, 7, 12):
             ax.scatter(x, ym, s=9, c=BLUE, marker="s", linewidths=0, zorder=4)
         else:
             ax.scatter(x, ym, s=7, c=GRAY, marker="o", linewidths=0, zorder=4)
