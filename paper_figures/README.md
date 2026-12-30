@@ -7,7 +7,8 @@ Scripts that draw the figures of the paper. Run everything from this folder.
 - Python with numpy, matplotlib and boto3 (the repo's core environment works).
 - The evaluation figures read result files from the results bucket (read-only).
   Set `RECAL_BUCKET` to the bucket name and provide AWS credentials the usual way
-  (environment or profile). Objects are cached under `cache/obj` (override with
+  (environment or profile). The scaling figure also lists keys in the bucket (cached in
+  `scale_pick_listing.json`). Objects are cached under `cache/obj` (override with
   `RECAL_CACHE`).
 - The diagram figures need only matplotlib and numpy.
 

@@ -2,3 +2,4 @@ cache/
 out/
 tables/
 __pycache__/
+scale_pick_listing.json
