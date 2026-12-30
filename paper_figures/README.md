@@ -9,6 +9,7 @@ Scripts for the figures of the paper. Run each command from this folder.
 | diagram-pipeline | `python diagram_pipeline_v2.py OUT.pdf` | no |
 | diagram-geometry | `python diagram_geometry_v2.py OUT.pdf` | no |
 | diagram-calibration_population_exchange | `python diagram_calpop_v3.py OUT.pdf` | no |
+| diagram-debt | `python diagram_debt_v1.py OUT.pdf` | no |
 | eval-hitrate | `python preview_a.py f1a` | yes |
 | eval-system | `python preview_a.py f2` | yes |
 | eval-robustness | `python preview_b.py rb` | yes |
