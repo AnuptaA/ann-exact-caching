@@ -50,14 +50,16 @@ def link_dir(cell, sample):
 
 
 def verified(check_path, nodes):
-    """(index folder, sample, loaded) for a node count the check step found fully loaded; exits otherwise."""
+    """(index folder, sample, loaded) for a node count the check step found fully loaded; exits otherwise (RECAL_F01_ALLOW_SHORT=1 accepts a short load)."""
     path = Path(check_path)
     if not path.exists():
         sys.exit(f"node cache check missing: {path} (the nodes_check step must run first)")
     rec = json.loads(path.read_text())
     got = next((c["loaded"] for c in rec["checks"] if c["requested"] == nodes), None)
     if got != nodes:
-        sys.exit(f"node cache: {nodes} nodes charged, {got} loaded (check {path})")
+        if os.environ.get("RECAL_F01_ALLOW_SHORT") != "1" or got is None:
+            sys.exit(f"node cache: {nodes} nodes charged, {got} loaded (check {path})")
+        print(f"SHORT LIST: {nodes} nodes charged, {got} loaded (check {path})", flush=True)
     return link_dir(rec["cell"], rec["sample"]), rec["sample"], got
 
 
