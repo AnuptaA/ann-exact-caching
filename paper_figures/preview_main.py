@@ -13,7 +13,7 @@ import preview_a as A  # noqa: E402
 import textcheck  # noqa: E402
 from matplotlib.ticker import FixedFormatter, FixedLocator, NullLocator  # noqa: E402
 
-H_IN = 4.2  # 12-31: 3.8 in felt squeezed (Jialin); 4.1 in before that
+H_IN = 4.05  # 12-31: 3.8 in felt squeezed (Jialin); the one-row legend saves 0.15 in of the 4.2 in that fixed it
 
 
 def log_ticks(ax, vals):
@@ -40,7 +40,11 @@ def ratio_labels(ax, cell, ds):
         r = A.F.hit_ret(cell, ds, b)
         if "recal" in r:
             top = max(top, 100 * r["recal"][0])
+    import matplotlib.transforms as mt
     out = []
+    lo, hi = ax.get_ylim()
+    ax.set_ylim(0, max(hi, top * 1.5))      # room for the labels and their arrows above ReCal's highest point
+    tr = mt.blended_transform_factory(ax.transData, ax.transAxes)
     for j, x, ha in ((0, 0.03, "left"), (len(bs) - 1, 0.97, "right")):
         r = A.F.hit_ret(cell, ds, bs[j])
         bb = A.best_baseline(r)
@@ -50,14 +54,17 @@ def ratio_labels(ax, cell, ds):
         txt = ">50\u00d7" if ratio > 50 else (f"{ratio:.1f}\u00d7" if ratio < 10 else f"{ratio:.0f}\u00d7")
         out.append(ax.text(x, 0.965, txt, transform=ax.transAxes, ha=ha, va="top", fontsize=MIN_PT,
                            color=PS["recal"][1], zorder=7))
-    lo, hi = ax.get_ylim()
-    ax.set_ylim(0, max(hi, top * 1.38))     # room for the labels above ReCal's highest point
+        # 12-31 (Jialin): a small, light arrow from the label down to the point it labels; it starts below the label's text
+        # (shrinkA) and stops just above ReCal's marker (shrinkB)
+        ax.annotate("", xy=(j, 100 * r["recal"][0]), xycoords="data", xytext=(j, 0.965), textcoords=tr,
+                    arrowprops=dict(arrowstyle="-|>", lw=0.6, color=PS["recal"][1], alpha=0.55, mutation_scale=5,
+                                    shrinkA=11, shrinkB=3.5), zorder=6)
     return out
 
 
 def main():
     fig, axes = plt.subplots(3, 6, figsize=(FULL_IN, H_IN), gridspec_kw=dict(height_ratios=[1.25, 1, 1]))
-    fig.subplots_adjust(left=0.07, right=0.995, top=0.88, bottom=0.11, wspace=0.46, hspace=0.16)
+    fig.subplots_adjust(left=0.07, right=0.995, top=0.88, bottom=0.11, wspace=0.5, hspace=0.16)
     hollow = False
     band = []
     for c, (title, cell, ds) in enumerate(ORDER):
@@ -112,13 +119,18 @@ def main():
     axes[0, 0].set_ylabel("hit rate (%)")
     axes[1, 0].set_ylabel("latency\nspeedup")
     axes[2, 0].set_ylabel("throughput\nspeedup")
+    # 12-31: one legend row instead of two (Jialin asked for less vertical space). The dashed 1x line needs no entry (the rows
+    # are speedups over DiskANN alone), and the cross's entry names the target by its symbol.
     hs = [h(k) for k in SYSKEYS] + [
         Line2D([], [], color=NODE[1], marker=NODE[2], lw=1.0, ms=3.4, label="node cache"),
-        Line2D([], [], color="0.45", ls="--", lw=0.8, label="DiskANN alone"),
         Line2D([], [], color=PS["recal"][1], ls=":", lw=1.1, label="ReCal, no cache-path time")]
     if hollow:
-        hs.append(Line2D([], [], color="black", marker="x", ls="none", ms=5, label="no setting meets the target"))
-    fit(fig, hs, ncol=4, extras=lambda: figstyle.fig_xlabel(fig, XMEM, axes[2]))
+        hs.append(Line2D([], [], color="black", marker="x", ls="none", ms=5, label="no setting meets $T$"))
+    with plt.rc_context({"legend.handlelength": 1.3, "legend.columnspacing": 0.55, "legend.handletextpad": 0.3}):
+        fit(fig, hs, extras=lambda: figstyle.fig_xlabel(fig, XMEM, axes[2]))
+    for leg in fig.legends:       # the row is wider than the panels, so center it on the page rather than over the panels
+        bb = leg.get_bbox_to_anchor().transformed(fig.transFigure.inverted())
+        leg.set_bbox_to_anchor((0.5, bb.y0), transform=fig.transFigure)
     ov, out = textcheck.overlaps(fig), textcheck.inside(fig, band)
     gap = textcheck.min_gaps(fig, band)
     print(f"CHECK eval-main: {len(ov)} overlapping text pairs {ov[:6]}; {len(out)} band labels crossing a frame {out[:6]}; "

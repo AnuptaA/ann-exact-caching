@@ -11,7 +11,7 @@ from preview_b import windows, upd_windows, UPD, UPD_ARMS, say, PRINT  # noqa: F
 import drift_v2  # noqa: E402
 import textcheck  # noqa: E402
 
-H_IN = 3.3
+H_IN = 3.15  # 12-31: 3.3 in with a two-row legend; one row saves 0.15 in
 
 
 def fig_robust2():
@@ -88,11 +88,17 @@ def fig_robust2():
     for ax, txt in ((ah[0], "(a) workload shifts"), (ab[0], "(b) data updates")):
         ax.annotate(txt, xy=(0, 1), xycoords="axes fraction", xytext=(-34, 15), textcoords="offset points", ha="left", va="bottom",
                     fontsize=LABEL_PT, fontweight="bold", annotation_clip=False)
-    hs = [h("recal", marker=False), Line2D([], [], color="#7f7f7f", lw=1.3, label="ReCal without debt tracking"),
-          Line2D([], [], color=UPD_ARMS[1][2], lw=1.1, label="ReCal with the threshold frozen")] + [
+    # 12-31: one legend row instead of two (Jialin asked for less vertical space); the variant labels follow the ablation
+    # table's "no debt tracking" and the text's "frozen threshold"
+    hs = [h("recal", marker=False), Line2D([], [], color="#7f7f7f", lw=1.3, label="ReCal, no debt tracking"),
+          Line2D([], [], color=UPD_ARMS[1][2], lw=1.1, label="ReCal, frozen threshold")] + [
         h(k, marker=False) for k in ("aker", "prox", "qvcache")] + [
-        Line2D([], [], color="0.3", ls=":", lw=0.8, label="workload shift (a), update burst (b)")]
-    fit(fig, hs, ncol=4)
+        Line2D([], [], color="0.3", ls=":", lw=0.8, label="shift / burst")]
+    with plt.rc_context({"legend.handlelength": 1.3, "legend.columnspacing": 0.55, "legend.handletextpad": 0.3}):
+        fit(fig, hs)
+    for leg in fig.legends:       # center the row on the page
+        bb = leg.get_bbox_to_anchor().transformed(fig.transFigure.inverted())
+        leg.set_bbox_to_anchor((0.5, bb.y0), transform=fig.transFigure)
     ov = textcheck.overlaps(fig, tol=0.0)
     print(f"CHECK eval-robustness2: {len(ov)} overlapping text pairs {ov[:8]}")
     save_fixed(fig, "F9-robustness2", FULL_IN, H_IN)

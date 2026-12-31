@@ -369,10 +369,13 @@ def scale_data():
     return out
 
 
+F6_H = 1.55   # 12-31: was 1.7 in with a two-row legend
+
+
 def fig_f6():
     data = scale_data()
     labels = [f"{n // 1_000_000}M" for n in D.SCALE_NS[1:]]
-    fig, axes = plt.subplots(1, 2, figsize=(COL_IN, 1.7))
+    fig, axes = plt.subplots(1, 2, figsize=(COL_IN, F6_H))
     fig.subplots_adjust(left=0.14, right=0.99, top=0.6, bottom=0.25, wspace=0.3)
     for ax, b in zip(axes, ("0.01", "0.1")):
         for sk in ("recal", "aker", "prox"):
@@ -391,8 +394,10 @@ def fig_f6():
     systems = [Line2D([], [], color=PS[k][1], marker=PS[k][2], ls="-", lw=PS[k][4], ms=4, label=PS[k][0])
                for k in ("recal", "aker", "prox")]
     zipf = [Line2D([], [], color="0.4", ls=ls, lw=1.1, label=f"Zipf {w}") for w, ls in (("0.99", "-"), ("0.6", "--"))]
-    fit(fig, [systems, zipf])
-    save_fixed(fig, "F6a-database-size", COL_IN, 1.7)
+    # 12-31: one legend row (systems and Zipf line styles together) instead of two, 0.15 in shorter (Jialin)
+    with plt.rc_context({"legend.handlelength": 1.0, "legend.columnspacing": 0.5, "legend.handletextpad": 0.25}):
+        fit(fig, [systems + zipf])
+    save_fixed(fig, "F6a-database-size", COL_IN, F6_H)
 
 
 def drift_recall():
