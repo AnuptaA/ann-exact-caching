@@ -16,7 +16,7 @@ def load(name):
 
 
 def test_seed_round_reuses_seed0_budgets_and_changes_only_seed():
-    mod = load("u247-v14-untimed-seeds-medrag")
+    mod = load("u247-v14-untimed-seeds-triviaqa3")
     jobs = dict(mod.jobs("triviaqa", "rerun-v14", 0.0, 8))
     assert len(jobs) == 6
     for name, sets in jobs.items():
