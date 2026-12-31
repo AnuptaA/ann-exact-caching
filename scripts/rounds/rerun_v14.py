@@ -51,16 +51,17 @@ def step_of(run, e):
     return (e["job"], f"bash -c '{pre}{cmd}'", str(out / "ogreedy.json"), [])
 
 
-def replay_step(run, dataset, cell, budget, rec, checks):
-    """Throughput replay of DiskANN alone, the equal-memory node cache and ReCal's new recording."""
+def replay_step(run, dataset, cell, budget, rec, checks, ours_only=False):
+    """Throughput replay of DiskANN alone, the equal-memory node cache and ReCal's new recording (ours_only: ReCal's only)."""
     root = common.RUNS / run / dataset
     check = next((p for p in checks if p.exists()), checks[0])
     out = root / f"{cell}_b{budget}_replay" / "replay.json"
-    args = f"replay --cell {cell} --out {out} --check {check} --node-budget {budget} --arm none --arm ours@{budget}={rec}"
+    arms = "" if ours_only else f" --node-budget {budget} --arm none"
+    args = f"replay --cell {cell} --out {out} --check {check}{arms} --arm ours@{budget}={rec}"
     return (f"{cell}_b{budget}_replay", f"{common.PY} {REPLAY_RUNNER} {common.PY} {DRIVER} {args}", str(out), [])
 
 
-def export(ns, run, entries, replays=(), anchor_run=None):
+def export(ns, run, entries, replays=(), anchor_run=None, ours_only=False):
     """entries: spec entries to run (each has its dataset folder, e["dir"]); replays: (dataset, cell, budget string, job name of
     the recording) in run order."""
     by_job = {e["job"]: e for e in entries}
@@ -82,7 +83,7 @@ def export(ns, run, entries, replays=(), anchor_run=None):
             checks = [common.RUNS / "p01e-latency" / ds / f"{rcell}_nodes_check" / "nodes_check.json"]
             if anchor_run:
                 checks.append(common.RUNS / anchor_run / ds / f"{rcell}_nodes_check" / "nodes_check.json")
-            steps.append(replay_step(run, ds, rcell, b, run_dir(run, by_job[job]) / "ogreedy.json", checks))
+            steps.append(replay_step(run, ds, rcell, b, run_dir(run, by_job[job]) / "ogreedy.json", checks, ours_only))
         return steps
 
     def expected(ds, cell, budget):

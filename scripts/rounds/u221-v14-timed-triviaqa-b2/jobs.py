@@ -10,4 +10,4 @@ KEYS = [
     'triviaqa-ip-0.6_b0.1_ours|p9zi-latency-v6-tq',
 ]
 REPLAYS = [('triviaqa', 'triviaqa-ip-0.6', '0.1', 'triviaqa-ip-0.6_b0.1_ours')]
-rv.export(globals(), "u221-v14-timed-triviaqa-b2", [rv.SPEC[k] for k in KEYS], REPLAYS)
+rv.export(globals(), "u221-v14-timed-triviaqa-b2", [rv.SPEC[k] for k in KEYS], REPLAYS, ours_only=True)

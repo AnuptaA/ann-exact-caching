@@ -41,3 +41,12 @@ def test_new_rounds_build_steps_without_placeholders():
                 assert len(names) == len(set(names)), path.parent.name
                 assert mod.expected(ds, cell, budget)
     assert common.RUNS
+
+
+def test_replay_step_ours_only_leaves_out_none_and_node_arm(tmp_path):
+    import rerun_v14 as rv
+
+    full = rv.replay_step("r", "triviaqa", "c", "0.1", "rec.json", [tmp_path / "x.json"])[1]
+    ours = rv.replay_step("r", "triviaqa", "c", "0.1", "rec.json", [tmp_path / "x.json"], ours_only=True)[1]
+    assert "--arm none" in full and "--node-budget 0.1" in full
+    assert "--arm ours@0.1=rec.json" in ours and "--arm none" not in ours and "--node-budget" not in ours
