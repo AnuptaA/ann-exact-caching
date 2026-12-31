@@ -2,6 +2,8 @@ import importlib.util
 import json
 from pathlib import Path
 
+import pytest
+
 import overbudget_check
 import rerun_v14 as rv
 
@@ -15,8 +17,9 @@ def load(name):
     return mod
 
 
-def test_seed_round_reuses_seed0_budgets_and_changes_only_seed():
-    mod = load("u247-v14-untimed-seeds-triviaqa3")
+@pytest.mark.parametrize("name", ["u247-v14-untimed-seeds-triviaqa3", "u247m-v14-untimed-seeds-medrag"])
+def test_seed_round_reuses_seed0_budgets_and_changes_only_seed(name):
+    mod = load(name)
     jobs = dict(mod.jobs("triviaqa", "rerun-v14", 0.0, 8))
     assert len(jobs) == 6
     for name, sets in jobs.items():
