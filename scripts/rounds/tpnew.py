@@ -40,6 +40,9 @@ RECAL = {
     ("spacev-aker-0.99", "0.01"): "p99zzs9-v6-spacev099-latency/spacev/spacev-aker-0.99_b0.01_ours",
     ("spacev-aker-0.99", "0.1"): "p99zzs9-v6-spacev099-latency/spacev/spacev-aker-0.99_b0.1_ours",
 }
+_OURS_V14 = Path(__file__).with_name("tpnew_ours_v14.json")
+if _OURS_V14.exists():
+    RECAL.update({tuple(k.split("|")): v for k, v in json.loads(_OURS_V14.read_text()).items()})
 # Aker and Proximity+: run folder of the hit-rate figure, and the hit rate it draws
 BASELINE = {
     ("spacev-aker-0.6", "0.003", "aker"): ("t12d-spacev-aker003-ext-confirm/spacev/spacev-aker-0.6_b0.003_aker_ext_timed", 0.00788),

@@ -1,0 +1,7 @@
+{
+ "spacev-aker-0.99|0.03": "u203-v14-timed-spacev/spacev/spacev-aker-0.99_b0.03_ours",
+ "rc-diffusiondb|0.03": "u213-v14-timed-laion/laion/rc-diffusiondb_b0.03_ours",
+ "triviaqa-ip-0.6|0.03": "u226-v14-timed-triviaqa2-b1/triviaqa2/triviaqa-ip-0.6_b0.03_ours",
+ "triviaqa-ip-0.99|0.003": "u230-v14-timed-triviaqa2-b2/triviaqa2/triviaqa-ip-0.99_b0.003_ours",
+ "triviaqa-ip-0.99|0.03": "u230-v14-timed-triviaqa2-b2/triviaqa2/triviaqa-ip-0.99_b0.03_ours"
+}
