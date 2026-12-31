@@ -3,9 +3,9 @@
 
   (a) one entry per past query, a distance threshold per entry (Aker-like): q* is outside both thresholds -> miss
   (b) result cache, hits from the union of entries (QVCache-like): q* is answered from the cached result vectors,
-      which hold only some of its true neighbors -> hit with partial recall, no guarantee
-  (c) ReCal: entries are expanded balls (top-k' > k of each past query), hits from the union -> every true neighbor
-      of q* is cached; the hit is accepted because the recall model predicts it is high
+      which hold only some of its K nearest vectors -> hit with partial recall, no guarantee
+  (c) ReCal: entries are expanded balls (top-k' > k of each past query), hits from the union -> all K nearest vectors
+      of q* are cached; the hit is accepted because the recall model predicts it is high
 
 Schematic 2-D example (k = 5, k' = 20); the recall numbers in the panels are computed on the drawn points.
 
@@ -151,7 +151,7 @@ def main():
 
     handles = [Line2D([], [], marker="*", ls="", c=BLUE, mec="k", mew=0.4, ms=7, label="past query"),
                Line2D([], [], marker="*", ls="", c=ORANGE, mec="k", mew=0.4, ms=8, label=r"new query $q^*$"),
-               Line2D([], [], marker="o", ls="", mfc="none", mec=ORANGE, ms=5.5, label=r"true top-$K$ of $q^*$"),
+               Line2D([], [], marker="o", ls="", mfc="none", mec=ORANGE, ms=5.5, label=rf"{K} nearest vectors of $q^*$"),
                Line2D([], [], marker="o", ls="", c=BLUE, ms=3.5, label="cached vector (result of a past query)"),
                Line2D([], [], marker="o", ls="", c=GREEN, ms=3.5, label=r"cached vector (expanded, top-$K'$)"),
                Line2D([], [], marker="o", ls="", c=GRAY, ms=3, label="other data vectors")]
