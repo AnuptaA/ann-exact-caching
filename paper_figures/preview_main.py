@@ -2,7 +2,7 @@
 
 One column per workload and three rows that share the memory-budget axis: (top) hit rate with ReCal's ratio to the best
 baseline, (middle) latency speedup over DiskANN alone, (bottom) throughput speedup over DiskANN alone. It replaces the two
-figures eval-hitrate (7.0 x 3.6 in) and eval-system (7.0 x 3.4 in) with one 7.0 x 4.4 in figure, from the same data and
+figures eval-hitrate (7.0 x 3.6 in) and eval-system (7.0 x 3.4 in) with one 7.0 x 3.8 in figure, from the same data and
 with the same values (preview_a's hit_panel and f2_data). Unlike eval-system, throughput uses solid lines, since every
 throughput point is measured (the dotted line is reserved for ReCal without the time of its cache path).
 
@@ -43,9 +43,11 @@ def ratio_labels(ax, cell, ds):
         ratio = r["recal"][0] / bb[0] if bb[0] > 0 else float("inf")
         txt = ">50" if ratio > 50 else (f"{ratio:.1f}" if ratio < 10 else f"{ratio:.0f}")
         top = max(top, 100 * r["recal"][0])
-        ax.text(j, 0.955, txt, transform=tr, ha="center", va="top", fontsize=MIN_PT, color=PS["recal"][1], zorder=7)
+        # 12-31: neighboring labels alternate between two heights, so that at 8 pt they do not run together
+        ax.text(j, 0.965 if j % 2 == 0 else 0.86, txt, transform=tr, ha="center", va="top", fontsize=MIN_PT,
+                color=PS["recal"][1], zorder=7)
     lo, hi = ax.get_ylim()
-    ax.set_ylim(0, max(hi, top * 1.38))     # room for the band above ReCal's highest point
+    ax.set_ylim(0, max(hi, top * 1.5))     # room for the band above ReCal's highest point
     return [t for t in ax.texts]
 
 
@@ -58,6 +60,15 @@ def main():
         bs = D.BUDGETS[cell]
         axh, axl, axt = axes[0, c], axes[1, c], axes[2, c]
         hollow = A.hit_panel(axh, None, cell, ds, label_ratio=False, ms=3.4) or hollow
+        # 12-31: color each cross like the baseline that has no setting meeting the target, so that the cross does not
+        # read as belonging to the other baselines' markers drawn at the same spot (MedRAG at 0.03%)
+        for j, b in enumerate(bs):
+            hr = A.F.hit_ret(cell, ds, b)
+            unmet = [sk for sk in ("aker", "prox", "qvcache") if f"{sk}_unmet_recall" in hr]
+            if len(unmet) == 1:
+                for ln in axh.lines:
+                    if ln.get_marker() == "x" and list(ln.get_xdata()) == [j]:
+                        ln.set_markeredgecolor(PS[unmet[0]][1])
         band += [(t, axh) for t in ratio_labels(axh, cell, ds)]
         axh.set_title(title, loc="left", fontweight="bold")
         lat, thr = A.f2_data(cell, ds)
@@ -105,7 +116,9 @@ def main():
         hs.append(Line2D([], [], color="black", marker="x", ls="none", ms=5, label="no setting meets the target"))
     fit(fig, hs, ncol=4, extras=lambda: figstyle.fig_xlabel(fig, XMEM, axes[2]))
     ov, out = textcheck.overlaps(fig), textcheck.inside(fig, band)
-    print(f"CHECK eval-main: {len(ov)} overlapping text pairs {ov[:6]}; {len(out)} band labels crossing a frame {out[:6]}")
+    gap = textcheck.min_gaps(fig, band)
+    print(f"CHECK eval-main: {len(ov)} overlapping text pairs {ov[:6]}; {len(out)} band labels crossing a frame {out[:6]}; "
+          f"smallest gap between band labels {gap:.1f} pt; y tick labels clear the panel to their left by {textcheck.ytick_clearance(fig):.1f} pt")
     save_fixed(fig, "F-main", FULL_IN, H_IN)
 
 

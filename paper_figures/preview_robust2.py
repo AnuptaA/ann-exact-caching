@@ -77,7 +77,8 @@ def fig_robust2():
         if sched == "burst" and ev:
             ax.axvline(ev[0] / 1000, color="0.3", ls=":", lw=0.8)
         target_line(ax)
-        ax.set_title(f"{wname}, {sched}", loc="left", fontweight="bold")
+        # 12-31: the workload names that the text uses (SPACEV 0.6, TriviaQA 0.6)
+        ax.set_title(f"{wname} 0.6, {sched}", loc="left", fontweight="bold")
         ax.set_xlabel("query (thousands)")
     ylo, yhi = (0.78, 0.96) if ulo >= 0.78 and uhi <= 0.96 else (min(ulo, 0.78), max(uhi, 0.96))
     for ax in ab:

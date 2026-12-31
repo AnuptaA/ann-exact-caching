@@ -64,3 +64,43 @@ def inside(fig, pairs, pad=0.5):
         if (bt.x0 - ba.x0) * k < pad or (ba.x1 - bt.x1) * k < pad:
             bad.append((t.get_text(), round((bt.x0 - ba.x0) * k, 1), round((ba.x1 - bt.x1) * k, 1)))
     return bad
+
+
+def min_gaps(fig, pairs):
+    """pairs: (text, axes); smallest horizontal gap in points between neighboring texts on the same line of a panel"""
+    fig.canvas.draw()
+    r = fig.canvas.get_renderer()
+    k = 72.0 / fig.dpi
+    by_ax = {}
+    for t, ax in pairs:
+        by_ax.setdefault(id(ax), []).append(t.get_window_extent(r))
+    out = []
+    for boxes in by_ax.values():
+        boxes.sort(key=lambda b: b.x0)
+        for i, a in enumerate(boxes):       # nearest text to the right on the same line, where texts read as one string
+            right = [b for b in boxes[i + 1:] if abs(b.y0 - a.y0) * k < 1.0]
+            if right:
+                out.append((right[0].x0 - a.x1) * k)
+    return min(out) if out else None
+
+
+def ytick_clearance(fig):
+    """smallest horizontal distance in points between a y tick label and the right frame of the panel to its left"""
+    fig.canvas.draw()
+    r = fig.canvas.get_renderer()
+    k = 72.0 / fig.dpi
+    axes = [ax for ax in fig.axes if ax.get_visible()]
+    frames = [ax.get_window_extent(r) for ax in axes]
+    best = None
+    for ax in axes:
+        lo, hi = sorted(ax.yaxis.get_view_interval())
+        for tick in ax.yaxis.get_major_ticks():
+            t = tick.label1
+            if not (t.get_visible() and t.get_text().strip()) or not (lo <= tick.get_loc() <= hi):
+                continue
+            bt = t.get_window_extent(r)
+            for fr in frames:
+                if fr.x1 <= bt.x0 + 0.5 and fr.y0 < bt.y1 and fr.y1 > bt.y0:   # a frame to the left at the same height
+                    d = (bt.x0 - fr.x1) * k
+                    best = d if best is None or d < best else best
+    return best
