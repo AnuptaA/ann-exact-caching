@@ -41,3 +41,12 @@ def test_overbudget_check_flags_excess(tmp_path, monkeypatch):
     row = overbudget_check.check_job(job, "triviaqa", 0.01, 0.0098)
     assert row["over_budget"] and row["excess_over_m"] > 0 and row["second_pass_budget"] < 0.0098
     assert overbudget_check.check_job(tmp_path / "missing", "triviaqa", 0.01, 0.0098) is None
+
+
+def test_batchdouble_round_seeds_and_budget():
+    mod = load("u248m-v14-untimed-batchdouble-medrag")
+    jobs = dict(mod.jobs("medrag", "rerun-v14", 0.0, 8))
+    assert sorted(jobs) == ["medrag-ip-100k_batch_double_s1", "medrag-ip-100k_batch_double_s2"]
+    for name, sets in jobs.items():
+        assert "budget=0.000891637" in sets and f"seed={name[-1]}" in sets and "batch=2000" in sets
+    assert "0.001" in mod.post("medrag", "rerun-v14", 0.0, 8)[-1][1]
