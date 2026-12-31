@@ -1,0 +1,108 @@
+"""Main evaluation figure (rewrite proposal, 12-31): hit rate, latency speedup and throughput speedup in one figure.
+
+One column per workload and three rows that share the memory-budget axis: (top) hit rate with ReCal's ratio to the best
+baseline, (middle) latency speedup over DiskANN alone, (bottom) throughput speedup over DiskANN alone. It replaces the two
+figures eval-hitrate (7.0 x 3.6 in) and eval-system (7.0 x 3.4 in) with one 7.0 x 4.4 in figure, from the same data and
+with the same values (preview_a's hit_panel and f2_data). Unlike eval-system, throughput uses solid lines, since every
+throughput point is measured (the dotted line is reserved for ReCal without the time of its cache path).
+
+  python preview_main.py        -> out/eval-main.pdf
+"""
+from preview_common import *  # noqa: F403
+import preview_a as A  # noqa: E402
+from matplotlib.ticker import FixedFormatter, FixedLocator, NullLocator  # noqa: E402
+
+H_IN = 4.1
+
+
+def log_ticks(ax, vals):
+    lo, hi = min(vals) * 0.93, max(vals) * 1.12
+    ticks = [t for t in (1, 1.5, 2, 3, 5, 10) if lo <= t <= hi]
+    if len(ticks) < 2:
+        ticks = sorted(set(ticks + [t for t in (0.8, 1.25) if lo <= t <= hi]))
+    ax.set_yscale("log")
+    ax.set_ylim(lo, hi)
+    ax.yaxis.set_major_locator(FixedLocator(ticks))
+    ax.yaxis.set_major_formatter(FixedFormatter([f"{t:g}x" for t in ticks]))
+    ax.yaxis.set_minor_locator(NullLocator())
+
+
+def ratio_labels(ax, cell, ds):
+    """ReCal's hit rate divided by the best baseline's, one number per memory budget in a band along the top of the panel"""
+    import matplotlib.transforms as mt
+    bs = D.BUDGETS[cell]
+    top = 0.0
+    tr = mt.blended_transform_factory(ax.transData, ax.transAxes)
+    for j, b in enumerate(bs):
+        r = A.F.hit_ret(cell, ds, b)
+        bb = A.best_baseline(r)
+        if bb is None or "recal" not in r:
+            continue
+        ratio = r["recal"][0] / bb[0] if bb[0] > 0 else float("inf")
+        txt = ">50" if ratio > 50 else (f"{ratio:.1f}" if ratio < 10 else f"{ratio:.0f}")
+        top = max(top, 100 * r["recal"][0])
+        ax.text(j, 0.955, txt, transform=tr, ha="center", va="top", fontsize=MIN_PT, color=PS["recal"][1], zorder=7)
+    lo, hi = ax.get_ylim()
+    ax.set_ylim(0, max(hi, top * 1.38))     # room for the band above ReCal's highest point
+
+
+def main():
+    fig, axes = plt.subplots(3, 6, figsize=(FULL_IN, H_IN), gridspec_kw=dict(height_ratios=[1.25, 1, 1]))
+    fig.subplots_adjust(left=0.07, right=0.995, top=0.88, bottom=0.11, wspace=0.42, hspace=0.16)
+    hollow = False
+    for c, (title, cell, ds) in enumerate(ORDER):
+        bs = D.BUDGETS[cell]
+        axh, axl, axt = axes[0, c], axes[1, c], axes[2, c]
+        hollow = A.hit_panel(axh, None, cell, ds, label_ratio=False, ms=3.4) or hollow
+        ratio_labels(axh, cell, ds)
+        axh.set_title(title, loc="left", fontweight="bold")
+        lat, thr = A.f2_data(cell, ds)
+        lv, tv = [], []
+        for ax in (axl, axt):
+            ax.axhline(1.0, color="0.45", ls="--", lw=0.8)
+        for sk in SYSKEYS:
+            lab, col, mk, ls, lw = PS[sk]
+            pts = [(j, lat[b][sk]) for j, b in enumerate(bs) if sk in lat[b]]
+            if pts:
+                axl.plot([p[0] for p in pts], [p[1] for p in pts], color=col, marker=mk, ms=3.4, ls=ls, lw=lw * 0.9,
+                         zorder=3 if sk == "recal" else 2)
+                lv += [p[1] for p in pts]
+            tp = [(j, thr[b][sk]) for j, b in enumerate(bs) if b in thr and sk in thr[b]]
+            if tp:
+                axt.plot([p[0] for p in tp], [p[1] for p in tp], color=col, marker=mk, ms=3.4, ls=ls, lw=lw * 0.9,
+                         zorder=3 if sk == "recal" else 2)
+                tv += [p[1] for p in tp]
+        for ax, src, vals in ((axl, lat, lv), (axt, thr, tv)):
+            nodes = [(j, src[b]["node"]) for j, b in enumerate(bs) if b in src and "node" in src[b]]
+            ax.plot([p[0] for p in nodes], [p[1] for p in nodes], color=NODE[1], marker=NODE[2], ms=3.4, lw=NODE[4], zorder=2)
+            vals += [p[1] for p in nodes]
+        free = [(j, lat[b]["free"]) for j, b in enumerate(bs)]
+        axl.plot([p[0] for p in free], [p[1] for p in free], color=PS["recal"][1], ls=":", lw=1.1)
+        lv += [p[1] for p in free]
+        # latency and throughput share one y range per workload, so that the two rows can be compared directly
+        both = lv + tv
+        for ax in (axl, axt):
+            log_ticks(ax, both)
+            ax.grid(alpha=0.3)
+        for ax in (axh, axl, axt):
+            figstyle.cat_x(ax, [f"{100 * b:g}" for b in bs])
+        for ax in (axh, axl):
+            ax.tick_params(labelbottom=False)
+        axh.set_ylabel("")
+    axes[0, 0].set_ylabel("hit rate (%)")
+    axes[1, 0].set_ylabel("latency\nspeedup")
+    axes[2, 0].set_ylabel("throughput\nspeedup")
+    hs = [h(k) for k in SYSKEYS] + [
+        Line2D([], [], color=NODE[1], marker=NODE[2], lw=1.0, ms=3.4, label="node cache"),
+        Line2D([], [], color="0.45", ls="--", lw=0.8, label="DiskANN alone"),
+        Line2D([], [], color=PS["recal"][1], ls=":", lw=1.1, label="ReCal, no cache-path time")]
+    if hollow:
+        hs.append(Line2D([], [], color="black", marker="x", ls="none", ms=5, label="no setting meets the target"))
+    fit(fig, hs, ncol=4, extras=lambda: figstyle.fig_xlabel(fig, XMEM, axes[2]))
+    save_fixed(fig, "F-main", FULL_IN, H_IN)
+
+
+if __name__ == "__main__":
+    NAMEMAP["F-main"] = "eval-main"
+    main()
+    print("\n".join(A.PRINT))
