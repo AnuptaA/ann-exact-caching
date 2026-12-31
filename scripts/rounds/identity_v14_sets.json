@@ -94,5 +94,34 @@
    "core_ef1=128",
    "core_pq_dir=simulations/approximate_hits/results/backends/rc-diffusiondb/diskann"
   ]
+ },
+ "triviaqa-ip-0.99_R100_lancepq_s0": {
+  "dataset": "triviaqa",
+  "cell": "triviaqa-ip-0.99",
+  "budget": 0.01,
+  "stored_round": "p99zzs8-v13-tq-lance-spacev",
+  "s3_label": "triviaqa-spacev",
+  "stored_command": "PYTHONPATH=. /data/thesis/.venv-core/bin/python -u simulations/approximate_hits/online_sim.py --preset none --prep simulations/approximate_hits/results/online/triviaqa-ip-0.99 --og-evict utility --og-admit-all 20 --no-og-cand-audits --og-repop exchange --og-eps 0.05 --og-size fixed --og-resize-every 5 --og-cand-window 0 --og-score-src window --og-fresh-gap 10000 --og-fresh-w 10000 --alarm-mode audit --og-every 0 --og-credit-mode split --og-foresight none --og-foresight-w 2000 --og-foresight-top 200 --og-freeze-after 0 --og-cand-share 0.5 --og-window 0 --og-sample 1.0 --og-trigger-m 0 --og-trigger-window 2000 --lru-admit-p 1.0 --mini-cache-share 0.0 --og-recent-share 0.0 --og-span 0 --method ogreedy --detect --response rebuild --stream trace --data-change none --schedule gradual --backend-recall 1.0 --backend-seed 123 --backend-file simulations/approximate_hits/results/backends/triviaqa-ip-0.99-lance/lance.npz --backend-target 0.95 --cal-labels serve --maintain-every 5 --reset-on-change 0.0 --debt-budget 60.0 --debt-auto --debt-auto-rule var --debt-ref-sd 0.163 --debt-arl 310000.0 --debt-max-aim 0.99 --freeze-lambda-at 0 --abstain-restart --core-seq-build --audit-target 30 --n-db 1000000 --k 10 --target 0.9 --delta 0.05 --start fit --label served --budget 0.01 --f 0.99 --R 100 --bits 4 --batch 1000 --audit-rate 0.1 --cal-span 20000 --cal-share 0.2 --window 30000 --cand-share 0.2 --drift-queries 2000 --min-ref 1000 --min-window 5000 --alarm-checks 5000 15000 30000 --check-every 0 --gain 0.1 --delta-alarm 0.05 --max-ball-k 50 --shell-p-cap 1.0 --c-max 3000 --s-max 25000 --k-lru 50 --cache-impl core --core-threads 8 --core-ef1 128 --core-ef2 2048 --core-ef2-auto 0.99 --core-ef2-auto-n 200 --core-ef2-auto-every 10 --core-ball-mode fit-m --core-ball-m 64 --core-ball-ef 64 --core-ball-scan-below 1000 --core-repeat-fast --core-serve-balls 0 --shell-range robust --core-insert-ef 200 --core-pq-dir simulations/approximate_hits/results/backends/triviaqa-lancepq --core-shell-code pq --miss-fetch auto --timing-every 50 --timing-compose-every 0 --aker-real-delta 5 --aker-real-at 0.9 --aker-real-al 1.1 --update-every 0 --aker-alpha-l 1.1 --aker-alpha-t 0.25 --aker-tau-init 0.25 --aker-cap 1.0 --aker-reserve 0 --aker-risk 0.3 --aker-batch 16 --qv-deletes keep --qv-mini 4 --qv-D 0.075 --qv-alpha 0.9 --qv-dims 16 --qv-buckets 8 --alarm-audit-span 10000 --shell-scope balls --shell-scan-frac 1.0 --n-balls 3 --shell-balls 30 --memory-accounting bytes --pool-dtype native --graph-m 16 --center-graph-m 16 --model logistic --min-neff 100.0 --delete-rule refill --insert-check center-hnsw --exchange-read-cost 0 --exchange-read-weight 1.0 --seed 0 --out /data/runs/final/p99zzs8-v13-tq-lance-spacev/triviaqa/triviaqa-ip-0.99_R100_lancepq_s0",
+  "sets": [
+   "preset=final-v6",
+   "prep=simulations/approximate_hits/results/online/triviaqa-ip-0.99",
+   "stream=trace",
+   "budget=0.01",
+   "R=100",
+   "max_ball_k=50",
+   "warmup=none",
+   "out=/data/runs/final/p99zzs8-v13-tq-lance-spacev/triviaqa/triviaqa-ip-0.99_R100_lancepq_s0",
+   "core_threads=8",
+   "seed=0",
+   "backend_target=0.95",
+   "core_ef1=128",
+   "core_pq_dir=simulations/approximate_hits/results/backends/index_study/aker_tqa/index",
+   "backend_file=simulations/approximate_hits/results/backends/triviaqa-ip-0.99-lance/lance.npz",
+   "R=100",
+   "max_ball_k=50",
+   "core_pq_dir=simulations/approximate_hits/results/backends/triviaqa-lancepq",
+   "core_shell_code=pq",
+   "f=0.99"
+  ]
  }
 }
