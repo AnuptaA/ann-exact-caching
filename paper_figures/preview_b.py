@@ -5,8 +5,6 @@ from pathlib import Path
 import matplotlib
 import matplotlib.ticker
 import numpy as np
-from matplotlib.legend import Legend
-from matplotlib.legend_handler import HandlerBase
 
 from preview_common import *  # noqa: F403
 import paper_figs_ours_v2 as F  # noqa: E402
@@ -371,17 +369,6 @@ def scale_data():
     return out
 
 
-class FilledHollow(Line2D):
-    """legend entry that shows a filled and a hollow marker"""
-
-
-class HandlerFilledHollow(HandlerBase):
-    def create_artists(self, legend, orig_handle, xdescent, ydescent, width, height, fontsize, trans):
-        ys = height / 2 - ydescent
-        return [Line2D([width * x], [ys], marker="o", ms=4, color="0.3", mfc=mfc, mew=1.0, ls="none", transform=trans)
-                for x, mfc in ((0.25, "0.3"), (0.75, "white"))]
-
-
 def fig_f6():
     data = scale_data()
     labels = [f"{n // 1_000_000}M" for n in D.SCALE_NS[1:]]
@@ -401,11 +388,10 @@ def fig_f6():
         ax.grid(alpha=0.3)
         ax.set_xlabel("database size (vectors)")
     axes[0].set_ylabel("hit rate (%)")
-    Legend.update_default_handler_map({FilledHollow: HandlerFilledHollow()})
     systems = [Line2D([], [], color=PS[k][1], marker=PS[k][2], ls="-", lw=PS[k][4], ms=4, label=PS[k][0])
                for k in ("recal", "aker", "prox")]
-    marks = FilledHollow([], [], label="filled: Zipf 0.99, hollow: Zipf 0.6")
-    fit(fig, [systems, [marks]])
+    zipf = [Line2D([], [], color="0.4", ls=ls, lw=1.1, label=f"Zipf {w}") for w, ls in (("0.99", "-"), ("0.6", "--"))]
+    fit(fig, [systems, zipf])
     save_fixed(fig, "F6a-database-size", COL_IN, 1.7)
 
 
