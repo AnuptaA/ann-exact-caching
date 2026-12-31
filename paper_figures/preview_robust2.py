@@ -9,6 +9,7 @@ The variant without the debt technique (debt_budget=0, debt_auto=False: no risin
 from preview_common import *  # noqa: F403
 from preview_b import windows, upd_windows, UPD, UPD_ARMS, say, PRINT  # noqa: F401
 import drift_v2  # noqa: E402
+import textcheck  # noqa: E402
 
 H_IN = 3.3
 
@@ -17,7 +18,8 @@ def fig_robust2():
     cells = [("SPACEV 0.6", "spacev-aker-0.6"), ("TriviaQA 0.6", "triviaqa-ip-0.6"), ("LAION", "rc-diffusiondb"),
              ("MedRAG", "medrag-ip-100k")]
     fig = plt.figure(figsize=(FULL_IN, H_IN))
-    gs = fig.add_gridspec(4, 4, height_ratios=[1.15, 0.95, 0.62, 0.95], hspace=0.12, wspace=0.35)
+    # 12-31: a taller spacer row, so that the label "(b) data updates" clears the tick labels of (a)
+    gs = fig.add_gridspec(4, 4, height_ratios=[1.1, 0.9, 0.9, 0.95], hspace=0.12, wspace=0.35)
     fig.subplots_adjust(left=0.08, right=0.99, top=0.8, bottom=0.1)
     ah = [fig.add_subplot(gs[0, c]) for c in range(4)]
     ar = [fig.add_subplot(gs[1, c], sharex=ah[c]) for c in range(4)]
@@ -51,6 +53,7 @@ def fig_robust2():
     floor = np.floor(lo * 20) / 20
     for ax in ar:
         ax.set_ylim(floor, 1.0)
+        ax.set_yticks([t for t in (0.8, 0.9) if t >= floor])   # no 1.0 label, which touched the hit rate's 0 label
     ah[0].set_ylabel("hit rate\n(%)")
     ar[0].set_ylabel("recall\nof hits")
     ulo, uhi = 1.0, 0.0
@@ -89,6 +92,8 @@ def fig_robust2():
         h(k, marker=False) for k in ("aker", "prox", "qvcache")] + [
         Line2D([], [], color="0.3", ls=":", lw=0.8, label="workload shift (a), update burst (b)")]
     fit(fig, hs, ncol=4)
+    ov = textcheck.overlaps(fig, tol=0.0)
+    print(f"CHECK eval-robustness2: {len(ov)} overlapping text pairs {ov[:8]}")
     save_fixed(fig, "F9-robustness2", FULL_IN, H_IN)
 
 

@@ -10,6 +10,7 @@ throughput point is measured (the dotted line is reserved for ReCal without the 
 """
 from preview_common import *  # noqa: F403
 import preview_a as A  # noqa: E402
+import textcheck  # noqa: E402
 from matplotlib.ticker import FixedFormatter, FixedLocator, NullLocator  # noqa: E402
 
 H_IN = 4.1
@@ -17,7 +18,8 @@ H_IN = 4.1
 
 def log_ticks(ax, vals):
     lo, hi = min(vals) * 0.93, max(vals) * 1.12
-    ticks = [t for t in (1, 1.5, 2, 3, 5, 10) if lo <= t <= hi]
+    # 12-31: no 1.5x tick on the widest ranges (MedRAG), where its label touched the 2x label
+    ticks = [t for t in ((1, 2, 3, 5, 10) if hi / lo > 10 else (1, 1.5, 2, 3, 5, 10)) if lo <= t <= hi]
     if len(ticks) < 2:
         ticks = sorted(set(ticks + [t for t in (0.8, 1.25) if lo <= t <= hi]))
     ax.set_yscale("log")
@@ -44,17 +46,19 @@ def ratio_labels(ax, cell, ds):
         ax.text(j, 0.955, txt, transform=tr, ha="center", va="top", fontsize=MIN_PT, color=PS["recal"][1], zorder=7)
     lo, hi = ax.get_ylim()
     ax.set_ylim(0, max(hi, top * 1.38))     # room for the band above ReCal's highest point
+    return [t for t in ax.texts]
 
 
 def main():
     fig, axes = plt.subplots(3, 6, figsize=(FULL_IN, H_IN), gridspec_kw=dict(height_ratios=[1.25, 1, 1]))
     fig.subplots_adjust(left=0.07, right=0.995, top=0.88, bottom=0.11, wspace=0.42, hspace=0.16)
     hollow = False
+    band = []
     for c, (title, cell, ds) in enumerate(ORDER):
         bs = D.BUDGETS[cell]
         axh, axl, axt = axes[0, c], axes[1, c], axes[2, c]
         hollow = A.hit_panel(axh, None, cell, ds, label_ratio=False, ms=3.4) or hollow
-        ratio_labels(axh, cell, ds)
+        band += [(t, axh) for t in ratio_labels(axh, cell, ds)]
         axh.set_title(title, loc="left", fontweight="bold")
         lat, thr = A.f2_data(cell, ds)
         lv, tv = [], []
@@ -86,6 +90,7 @@ def main():
             ax.grid(alpha=0.3)
         for ax in (axh, axl, axt):
             figstyle.cat_x(ax, [f"{100 * b:g}" for b in bs])
+            ax.set_xlim(-0.5, len(bs) - 0.5)    # 12-31: room at both ends, so that the band's labels stay inside the frame
         for ax in (axh, axl):
             ax.tick_params(labelbottom=False)
         axh.set_ylabel("")
@@ -99,6 +104,8 @@ def main():
     if hollow:
         hs.append(Line2D([], [], color="black", marker="x", ls="none", ms=5, label="no setting meets the target"))
     fit(fig, hs, ncol=4, extras=lambda: figstyle.fig_xlabel(fig, XMEM, axes[2]))
+    ov, out = textcheck.overlaps(fig), textcheck.inside(fig, band)
+    print(f"CHECK eval-main: {len(ov)} overlapping text pairs {ov[:6]}; {len(out)} band labels crossing a frame {out[:6]}")
     save_fixed(fig, "F-main", FULL_IN, H_IN)
 
 
