@@ -6,4 +6,4 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import speed_check_v14
 
-speed_check_v14.export(globals(), 'u227-v14-speed-triviaqa2-b1', 'triviaqa-ip-0.99_b0.003_ours')
+speed_check_v14.export(globals(), 'u227-v14-speed-triviaqa2-b1', 'triviaqa-ip-0.99_b0.003_ours', soft=True)

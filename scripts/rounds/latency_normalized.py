@@ -3,7 +3,7 @@
   latency_normalized.py <ogreedy.json> <alone_ms> <factor.json>
 
 The factor multiplies only the fresh cache-path time (timing.dt_ms); the composed backend part of a miss (lat_ms - dt_ms) and the
-DiskANN-alone mean (alone_ms) are not scaled. Without an applying factor the normalized values equal the raw ones."""
+DiskANN-alone mean (alone_ms) are not scaled. Without an applied factor the normalized values equal the raw ones."""
 import json
 import sys
 from pathlib import Path
@@ -27,7 +27,7 @@ def normalized(recording: dict, alone_ms: float, factor: float) -> dict:
 
 def main(recording: Path, alone_ms: float, factor_file: Path) -> int:
     spec = json.loads(factor_file.read_text())
-    factor = spec["factor"] if spec["applies"] else 1.0
+    factor = spec["factor"] if spec["applied"] else 1.0
     result = normalized(json.loads(recording.read_text()), alone_ms, factor)
     print(json.dumps(result, indent=1))
     return 0

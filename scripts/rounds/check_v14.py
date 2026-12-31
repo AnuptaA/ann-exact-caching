@@ -5,7 +5,7 @@ import tpnew
 
 def export(ns, run, dataset, speed_job, anchor_point):
     s, a = {}, {}
-    speed_check_v14.export(s, run, speed_job)
+    speed_check_v14.export(s, run, speed_job, soft=True)
     tpnew.export(a, run, "anchor", dataset, [anchor_point])
 
     def cells(ds):

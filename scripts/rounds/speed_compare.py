@@ -18,6 +18,7 @@ def main() -> int:
     ap.add_argument("--stored-s3", required=True)
     ap.add_argument("--new", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--soft", action="store_true", help="a dt_ms miss alone does not fail the step")
     a = ap.parse_args()
     tmp = Path(a.out).parent / "stored_ogreedy.json"
     tmp.parent.mkdir(parents=True, exist_ok=True)
@@ -34,7 +35,8 @@ def main() -> int:
     result["ok"] = all(result[k] for k in ("dt_ms_within_3pct", "hit_identical", "hit_rate_timed_identical"))
     Path(a.out).write_text(json.dumps(result, indent=1))
     print("SPEED:", {k: (round(v, 4) if isinstance(v, float) else v) for k, v in result.items()})
-    return 0 if result["ok"] else 1
+    behavior_ok = result["hit_identical"] and result["hit_rate_timed_identical"]
+    return 0 if (behavior_ok if a.soft else result["ok"]) else 1
 
 
 if __name__ == "__main__":

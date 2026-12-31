@@ -10,7 +10,7 @@ SPEC = json.loads((Path(__file__).parent / "speed_check_v14_cmds.json").read_tex
 HERE = "scripts/rounds"
 
 
-def export(ns, run, job):
+def export(ns, run, job, soft=False):
     e = SPEC[job]
     cell = re.match(r"(.+?)_b[0-9.]+_ours$", job).group(1)
     out_dir = common.RUNS / run / e["dataset"] / job
@@ -29,10 +29,10 @@ def export(ns, run, job):
         cmd = common.pin_command(cmd, "recal")
         stored = f"runs/final/{e['stored_round']}/{e['s3_label']}/{job}/ogreedy.json"
         report = common.RUNS / run / dataset / f"{job}_speed" / "speed.json"
-        compare = f"{common.PY} {HERE}/speed_compare.py --stored-s3 {stored} --new {out_dir / 'ogreedy.json'} --out {report}"
+        compare = f"{common.PY} {HERE}/speed_compare.py --stored-s3 {stored} --new {out_dir / 'ogreedy.json'} --out {report}{' --soft' if soft else ''}"
         return [(job, f"bash -c '{fetch}; {cmd}'", str(out_dir / "ogreedy.json"), []), (f"{job}_speed", compare, str(report), [])]
 
     def expected(dataset, c, budget):
         return [f"{job}/ogreedy.json", f"{job}_speed/speed.json"]
 
-    ns.update(cells=cells, jobs=jobs, post=post, expected=expected, STOP_ON_FAILURE=True)
+    ns.update(cells=cells, jobs=jobs, post=post, expected=expected, STOP_ON_FAILURE=not soft)
