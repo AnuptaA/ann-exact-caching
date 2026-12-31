@@ -41,6 +41,43 @@ def knn(X, q, k):
     return np.argsort(((X - q) ** 2).sum(1))[:k]
 
 
+CLEAR = 0.10      # no data vector within this distance of a query (a star marker covers about 0.08)
+SEP = 0.055       # the countable dots (both results and the K nearest vectors of q*) at least this far apart
+SEP_BALL = 0.035  # the vectors in the balls at least this far apart
+
+
+def declutter(X, qs3, rng, rounds=60):
+    """Move the few data vectors that would be hidden: out from under a query's star, and apart from each other where
+    two counted dots (or two vectors of the balls) would overlap. Recall is computed afterwards on the moved points."""
+    X = X.copy()
+    for _ in range(rounds):
+        moved = False
+        for q in qs3:
+            d = np.sqrt(((X - q) ** 2).sum(1))
+            for j in np.where(d < CLEAR)[0]:
+                u = (X[j] - q) / d[j] if d[j] > 1e-9 else np.array([1.0, 0.0])
+                X[j] = q + u * CLEAR * 1.03
+                moved = True
+        q1, q2, qs = qs3
+        groups = ((np.r_[knn(X, q1, K), knn(X, q2, K), knn(X, qs, K)], SEP),
+                  (np.r_[knn(X, q1, KP), knn(X, q2, KP), knn(X, qs, K)], SEP_BALL))
+        for idx, sep in groups:
+            idx = np.unique(idx)
+            for a in range(len(idx)):
+                for b in range(a + 1, len(idx)):
+                    i, j = idx[a], idx[b]
+                    v = X[j] - X[i]
+                    dd = np.linalg.norm(v)
+                    if dd < sep:
+                        u = v / dd if dd > 1e-9 else rng.normal(size=2) / np.sqrt(2)
+                        X[i] -= u * (sep - dd) / 2 * 1.05
+                        X[j] += u * (sep - dd) / 2 * 1.05
+                        moved = True
+        if not moved:
+            return X, True
+    return X, False
+
+
 def build(seed):
     X, rng = scene(seed)
     i1, i2 = rng.choice(len(X), 2, replace=False)
@@ -51,22 +88,38 @@ def build(seed):
     mid = (q1 + q2) / 2
     perp = np.array([-(q2 - q1)[1], (q2 - q1)[0]]) / d12
     qs = mid + perp * rng.choice([-1, 1]) * rng.uniform(0.15, 0.45)
+    X, settled = declutter(X, (q1, q2, qs), rng)
+    if not settled:
+        return None
     res1, res2 = knn(X, q1, K), knn(X, q2, K)
     big1, big2 = knn(X, q1, KP), knn(X, q2, KP)
     true = knn(X, qs, K)
     union = np.unique(np.r_[res1, res2])
     ball = np.unique(np.r_[big1, big2])
-    # (a) per-entry thresholds: half of the distance from the query to its k-th neighbor
-    t1 = 0.8 * np.linalg.norm(X[res1[-1]] - q1)
-    t2 = 0.8 * np.linalg.norm(X[res2[-1]] - q2)
-    miss_a = np.linalg.norm(qs - q1) > 1.5 * t1 and np.linalg.norm(qs - q2) > 1.5 * t2
+    # (a) per-entry thresholds, drawn so that each encloses its entry's cached result; q* clearly outside both
+    k1, k2 = np.linalg.norm(X[res1[-1]] - q1), np.linalg.norm(X[res2[-1]] - q2)
+    t1, t2 = 1.12 * k1, 1.12 * k2
+    miss_a = np.linalg.norm(qs - q1) > 1.5 * k1 and np.linalg.norm(qs - q2) > 1.5 * k2
     # (b) answer = k nearest cached vectors of the union of result sets
     ans_b = union[np.argsort(((X[union] - qs) ** 2).sum(1))[:K]]
     rec_b = len(set(ans_b) & set(true)) / K
     rec_c = len(set(true) & set(ball)) / K
     r1, r2 = np.linalg.norm(X[big1[-1]] - q1), np.linalg.norm(X[big2[-1]] - q2)
     # balls of similar size that fit the panel; q* clearly apart from both queries
-    ok = (miss_a and 0.4 <= rec_b <= 0.6 and rec_c == 1.0 and len(set(res1) & set(res2)) <= 1
+    # readable: every counted dot visible (none under a star, none on top of another), so that a reader can count
+    # the five cached vectors of each past query and the five nearest vectors of q*
+    def clear(q):
+        return np.sqrt(((X - q) ** 2).sum(1)).min() >= CLEAR
+
+    def spread(idx, sep):
+        P = X[np.unique(idx)]
+        D = np.sqrt(((P[:, None] - P[None]) ** 2).sum(-1))
+        np.fill_diagonal(D, 9.0)
+        return D.min() >= sep
+
+    readable = (clear(q1) and clear(q2) and clear(qs) and spread(np.r_[res1, res2, true], SEP)
+                and spread(np.r_[big1, big2, true], SEP_BALL))
+    ok = (readable and miss_a and rec_b == 0.4 and rec_c == 1.0 and not set(res1) & set(res2)
           and max(r1, r2) < 1.8 * min(r1, r2) and max(r1, r2) < 0.9
           and min(np.linalg.norm(qs - q1), np.linalg.norm(qs - q2)) > 0.22)
     # keep the picture readable: q* is not on top of a cached vector, balls overlap a little but are not nested
@@ -119,12 +172,21 @@ def main():
         ax.set_xlim(lo[0], hi[0])
         ax.set_ylim(lo[1], hi[1])
 
+    dots = X[np.unique(np.r_[s["res1"], s["res2"], s["true"], s["big1"], s["big2"]])]
+
+    def label_pos(q):
+        # the candidate spot next to the star that is farthest from every drawn dot
+        offs = ((0, 0.15), (0, -0.16), (-0.17, 0.02), (0.17, 0.02), (-0.13, 0.12), (0.13, 0.12))
+        cands = [q + np.array(o) for o in offs]
+        return max(cands, key=lambda c: np.sqrt(((dots - c) ** 2).sum(1)).min())
+
     def mark_queries(ax):
         ax.scatter(*q1, marker="*", s=70, c=BLUE, edgecolors="k", linewidths=0.4, zorder=6)
         ax.scatter(*q2, marker="*", s=70, c=BLUE, edgecolors="k", linewidths=0.4, zorder=6)
         ax.scatter(*qs, marker="*", s=95, c=ORANGE, edgecolors="k", linewidths=0.5, zorder=7)
-        ax.text(q1[0], q1[1] + 0.13, r"$q_1$", fontsize=7, ha="center", color=BLUE, zorder=8)
-        ax.text(q2[0], q2[1] + 0.13, r"$q_2$", fontsize=7, ha="center", color=BLUE, zorder=8)
+        for q, name in ((q1, r"$q_1$"), (q2, r"$q_2$")):
+            p = label_pos(q)
+            ax.text(p[0], p[1], name, fontsize=7, ha="center", va="center", color=BLUE, zorder=8)
         away = qs - X[s["true"]].mean(0)
         away = away / max(np.linalg.norm(away), 1e-9)
         ax.text(*(qs + away * 0.2), r"$q^*$", fontsize=8, ha="center", va="center", color=ORANGE, zorder=8)
