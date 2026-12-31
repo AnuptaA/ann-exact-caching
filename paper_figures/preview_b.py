@@ -5,6 +5,8 @@ from pathlib import Path
 import matplotlib
 import matplotlib.ticker
 import numpy as np
+from matplotlib.legend import Legend
+from matplotlib.legend_handler import HandlerBase
 
 from preview_common import *  # noqa: F403
 import paper_figs_ours_v2 as F  # noqa: E402
@@ -369,59 +371,41 @@ def scale_data():
     return out
 
 
-def fig_f6(version):
+class FilledHollow(Line2D):
+    """legend entry that shows a filled and a hollow marker"""
+
+
+class HandlerFilledHollow(HandlerBase):
+    def create_artists(self, legend, orig_handle, xdescent, ydescent, width, height, fontsize, trans):
+        ys = height / 2 - ydescent
+        return [Line2D([width * x], [ys], marker="o", ms=4, color="0.3", mfc=mfc, mew=1.0, ls="none", transform=trans)
+                for x, mfc in ((0.25, "0.3"), (0.75, "white"))]
+
+
+def fig_f6():
     data = scale_data()
-    ns = D.SCALE_NS[1:]
-    labels = [f"{n // 1_000_000}M" for n in ns]
-    hollow = False
-    if version == "a":
-        fig, axes = plt.subplots(2, 2, figsize=(COL_IN, 3.0), sharex=True)
-        fig.subplots_adjust(left=0.14, right=0.99, top=0.8, bottom=0.14, wspace=0.35, hspace=0.45)
-        panels = [(("0.6", "0.01"), axes[0, 0]), (("0.6", "0.1"), axes[0, 1]), (("0.99", "0.01"), axes[1, 0]), (("0.99", "0.1"), axes[1, 1])]
-        for (w, b), ax in panels:
-            for sk in ("recal", "aker", "prox"):
-                lab, col, mk, ls, lw = PS[sk]
+    labels = [f"{n // 1_000_000}M" for n in D.SCALE_NS[1:]]
+    fig, axes = plt.subplots(1, 2, figsize=(COL_IN, 1.7))
+    fig.subplots_adjust(left=0.14, right=0.99, top=0.6, bottom=0.25, wspace=0.3)
+    for ax, b in zip(axes, ("0.01", "0.1")):
+        for sk in ("recal", "aker", "prox"):
+            lab, col, mk, _, lw = PS[sk]
+            for w, ls, filled in (("0.99", "-", True), ("0.6", "--", False)):
                 pts = data[(w, b, sk)]
-                ax.plot([j for j, _ in pts], [100 * p[0] for _, p in pts], color=col, ls=ls, lw=lw, zorder=3 if sk == "recal" else 2)
-                for j, p in pts:
-                    okp = F.ok(sk, p[1])
-                    hollow = hollow or not okp
-                    ax.plot(j, 100 * p[0], marker=mk, ms=4, color=col, mfc=col if okp else "white", mew=1.0, ls="none")
-                say(f"F6a SPACEV {w} {float(b) * 100:g}% {sk}: " + " ".join(f"{labels[j]} {100 * p[0]:.2f}%/{p[1]:.3f}" for j, p in pts))
-            ax.set_title(f"SPACEV {w}, {float(b) * 100:g}%", loc="left", fontweight="bold")
-            figstyle.cat_x(ax, labels)
-            ax.set_ylim(bottom=0)
-            ax.grid(alpha=0.3)
-        for ax in axes[1]:
-            ax.set_xlabel("database size (vectors)")
-        for ax in axes[:, 0]:
-            ax.set_ylabel("hit rate (%)")
-        hs = [h(k) for k in ("recal", "aker", "prox")]
-    else:
-        fig, axes = plt.subplots(1, 2, figsize=(COL_IN, 1.8))
-        fig.subplots_adjust(left=0.14, right=0.99, top=0.6, bottom=0.25, wspace=0.35)
-        for ax, w in zip(axes, ("0.6", "0.99")):
-            for sk in ("recal", "aker", "prox"):
-                lab, col, mk, _, lw = PS[sk]
-                for b, ls in (("0.01", "-"), ("0.1", "--")):
-                    pts = data[(w, b, sk)]
-                    ax.plot([j for j, _ in pts], [100 * p[0] for _, p in pts], color=col, ls=ls, lw=lw, marker=mk, ms=3.6,
-                            zorder=3 if sk == "recal" else 2)
-                    hollow = hollow or any(not F.ok(sk, p[1]) for _, p in pts)
-            ax.set_title(f"SPACEV {w}", loc="left", fontweight="bold")
-            figstyle.cat_x(ax, labels)
-            ax.set_ylim(bottom=0)
-            ax.grid(alpha=0.3)
-            ax.set_xlabel("database size (vectors)")
-        axes[0].set_ylabel("hit rate (%)")
-        hs = [h(k, marker=False) for k in ("recal", "aker", "prox")] + [
-            Line2D([], [], color="0.3", ls="-", lw=1.1, label="1% memory budget"),
-            Line2D([], [], color="0.3", ls="--", lw=1.1, label="10% memory budget")]
-        say("F6b same values as F6a, two memory budgets as line styles")
-    if hollow:
-        hs.append(Line2D([], [], color="0.3", marker="o", ls="none", mfc="white", ms=4, label="recall of hits below the target"))
-    fit(fig, hs, ncol=3)
-    save_fixed(fig, "F6a-database-size" if version == "a" else "F6b-database-size", COL_IN, 3.0 if version == "a" else 1.8)
+                ax.plot([j for j, _ in pts], [100 * p[0] for _, p in pts], color=col, ls=ls, lw=lw, marker=mk, ms=4,
+                        mfc=col if filled else "white", mew=1.0, zorder=3 if sk == "recal" else 2)
+                say(f"F6 {float(b) * 100:g}% Zipf {w} {sk}: " + " ".join(f"{labels[j]} {100 * p[0]:.2f}%/{p[1]:.3f}" for j, p in pts))
+        ax.set_title(f"{float(b) * 100:g}%", loc="left", fontweight="bold")
+        figstyle.cat_x(ax, labels)
+        ax.set_ylim(bottom=0)
+        ax.grid(alpha=0.3)
+        ax.set_xlabel("database size (vectors)")
+    axes[0].set_ylabel("hit rate (%)")
+    Legend.update_default_handler_map({FilledHollow: HandlerFilledHollow()})
+    systems = [h(k) for k in ("recal", "aker", "prox")]
+    marks = FilledHollow([], [], label="filled: Zipf 0.99, hollow: Zipf 0.6")
+    fit(fig, [systems, [marks]])
+    save_fixed(fig, "F6a-database-size", COL_IN, 1.7)
 
 
 def drift_recall():
@@ -486,8 +470,7 @@ if __name__ == "__main__":
     if "f5" in which:
         fig_f5()
     if "f6" in which:
-        fig_f6("a")
-        fig_f6("b")
+        fig_f6()
     if "dr" in which:
         print(drift_recall())
     print("\n".join(PRINT))
