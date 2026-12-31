@@ -13,7 +13,7 @@ import preview_a as A  # noqa: E402
 import textcheck  # noqa: E402
 from matplotlib.ticker import FixedFormatter, FixedLocator, NullLocator  # noqa: E402
 
-H_IN = 3.8  # 12-31: was 4.1; still passes the text checks, and saves 0.3 in on two columns
+H_IN = 4.2  # 12-31: 3.8 in felt squeezed (Jialin); 4.1 in before that
 
 
 def log_ticks(ax, vals):
@@ -25,35 +25,39 @@ def log_ticks(ax, vals):
     ax.set_yscale("log")
     ax.set_ylim(lo, hi)
     ax.yaxis.set_major_locator(FixedLocator(ticks))
-    ax.yaxis.set_major_formatter(FixedFormatter([f"{t:g}x" for t in ticks]))
+    ax.yaxis.set_major_formatter(FixedFormatter([f"{t:g}\u00d7" for t in ticks]))   # 12-31: the same × as the ratio labels
     ax.yaxis.set_minor_locator(NullLocator())
 
 
 def ratio_labels(ax, cell, ds):
-    """ReCal's hit rate divided by the best baseline's, one number per memory budget in a band along the top of the panel"""
-    import matplotlib.transforms as mt
+    """ReCal's hit rate divided by the best baseline's ("3.4x"), at the smallest and largest memory budget, on one line along
+    the top of the panel (12-31, Jialin: the staggered band of all four looked misaligned and lacked the x; four "3.4x" labels
+    at 8 pt need 78 pt, a panel is 58 pt wide). The first label is left-aligned at the left frame and the last right-aligned
+    at the right frame, so that each sits over its budget without crossing the frame."""
     bs = D.BUDGETS[cell]
     top = 0.0
-    tr = mt.blended_transform_factory(ax.transData, ax.transAxes)
-    for j, b in enumerate(bs):
+    for b in bs:
         r = A.F.hit_ret(cell, ds, b)
+        if "recal" in r:
+            top = max(top, 100 * r["recal"][0])
+    out = []
+    for j, x, ha in ((0, 0.03, "left"), (len(bs) - 1, 0.97, "right")):
+        r = A.F.hit_ret(cell, ds, bs[j])
         bb = A.best_baseline(r)
         if bb is None or "recal" not in r:
             continue
         ratio = r["recal"][0] / bb[0] if bb[0] > 0 else float("inf")
-        txt = ">50" if ratio > 50 else (f"{ratio:.1f}" if ratio < 10 else f"{ratio:.0f}")
-        top = max(top, 100 * r["recal"][0])
-        # 12-31: neighboring labels alternate between two heights, so that at 8 pt they do not run together
-        ax.text(j, 0.965 if j % 2 == 0 else 0.86, txt, transform=tr, ha="center", va="top", fontsize=MIN_PT,
-                color=PS["recal"][1], zorder=7)
+        txt = ">50\u00d7" if ratio > 50 else (f"{ratio:.1f}\u00d7" if ratio < 10 else f"{ratio:.0f}\u00d7")
+        out.append(ax.text(x, 0.965, txt, transform=ax.transAxes, ha=ha, va="top", fontsize=MIN_PT,
+                           color=PS["recal"][1], zorder=7))
     lo, hi = ax.get_ylim()
-    ax.set_ylim(0, max(hi, top * 1.5))     # room for the band above ReCal's highest point
-    return [t for t in ax.texts]
+    ax.set_ylim(0, max(hi, top * 1.38))     # room for the labels above ReCal's highest point
+    return out
 
 
 def main():
     fig, axes = plt.subplots(3, 6, figsize=(FULL_IN, H_IN), gridspec_kw=dict(height_ratios=[1.25, 1, 1]))
-    fig.subplots_adjust(left=0.07, right=0.995, top=0.88, bottom=0.11, wspace=0.42, hspace=0.16)
+    fig.subplots_adjust(left=0.07, right=0.995, top=0.88, bottom=0.11, wspace=0.46, hspace=0.16)
     hollow = False
     band = []
     for c, (title, cell, ds) in enumerate(ORDER):
