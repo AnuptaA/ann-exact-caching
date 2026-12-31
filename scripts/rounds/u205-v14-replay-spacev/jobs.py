@@ -6,4 +6,4 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import tpnew
 
-tpnew.export(globals(), 'u205-v14-replay-spacev', 'replay', 'spacev', [('spacev-aker-0.99', '0.03')], anchor_run='u180-throughput-listcheck-spacev')
+tpnew.export(globals(), 'u205-v14-replay-spacev', 'replay', 'spacev', [('spacev-aker-0.99', '0.03')], anchor_run='u180-throughput-listcheck-spacev', only=('ours',))

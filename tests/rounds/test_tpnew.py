@@ -59,3 +59,13 @@ def test_anchor_and_summary_files(tmp_path):
     tpnew.summary(replay, "spacev-aker-0.6", "0.03", tmp_path / "summary.json")
     out = json.loads((tmp_path / "summary.json").read_text())
     assert out["recal_behind"] == ["aker@0.03"] and out["alone_source"] == "stored"
+
+
+def test_replay_with_only_ours_leaves_out_baselines_and_node_arm():
+    mod = load("u233-v14-replay-triviaqa2-b2")
+    for cell, budget in mod.cells("triviaqa"):
+        steps = {s[0]: s[1] for s in mod.post("triviaqa", cell, budget, 4)}
+        replay = next(v for k, v in steps.items() if k.endswith("_replay"))
+        assert "--arm ours@" in replay and "--node-budget" not in replay and "--arm none" not in replay
+        assert "aker@" not in replay and "proximity@" not in replay and "qvcache@" not in replay
+        assert "--retime" not in steps[f"{cell}_b{budget:g}_arms"]
