@@ -23,7 +23,8 @@ LAM = "\u03bb"
 ALLOWED = {
     "(a) Calibration", "(b) Counting hits", "(c) Exchange", LAM,
     f"mean {GE} T", "higher score", "lower score", "cache", "cache + X",
-    "+1 hit", "T", "A 0.8", "B 0.1", "C 0.5", "X 0.6", "1.0", "0.9", "0.7",
+    "+1 hit", "T", "A: utility = 0.8", "B: utility = 0.1", "C: utility = 0.5",
+    "X: utility = 0.6", "candidate entry", "1.0", "0.9", "0.7",
     "0.6", "0.5", "0.4", "0.3", "0.2", f"next {LAM} fails",
     f"candidates for {LAM} tried from high to low"}
 
@@ -122,14 +123,15 @@ def build():
     # (c) exchange
     txt(0.03, 2.82, "(c) Exchange", ha="left", fontweight="bold")
     y0, y1 = 3.24, 3.42
-    sw = 0.50
-    fx0 = 0.80
+    # wide enough for 'A: utility = 0.8' at the figure's font size, three across
+    sw = 0.93
+    fx0 = 0.42
     sx = [fx0 + 0.04 + i * sw for i in range(3)]
     ym = (y0 + y1) / 2
     txt(0.03, ym, "cache", ha="left")
     ax.add_patch(Rectangle((fx0, y0 - 0.04), 3 * sw + 0.08, y1 - y0 + 0.08,
                            ec=LINE, fc="#f6f6f6", lw=LW, zorder=1))
-    for xl, s, ok in zip(sx, ["A 0.8", "B 0.1", "C 0.5"], [1, 0, 1]):
+    for xl, s, ok in zip(sx, ["A: utility = 0.8", "B: utility = 0.1", "C: utility = 0.5"], [1, 0, 1]):
         ax.add_patch(Rectangle((xl + 0.02, y0), sw - 0.04, y1 - y0, lw=LW,
                                ec=GREEN if ok else ORANGE,
                                fc=GREEN_FC if ok else ORANGE_FC, zorder=3))
@@ -141,7 +143,8 @@ def build():
     bc = sx[1] + sw / 2
     ax.add_patch(Rectangle((bc - sw / 2 + 0.02, 2.93), sw - 0.04, y1 - y0,
                            ec=GRAY, fc="white", lw=LW, ls="--", zorder=3))
-    txt(bc, 2.93 + (y1 - y0) / 2, "X 0.6")
+    txt(bc, 2.93 + (y1 - y0) / 2, "X: utility = 0.6")
+    txt(0.03, 2.93 + (y1 - y0) / 2, "candidate entry", ha="left")
     ax.add_patch(FancyArrowPatch((bc, 2.93 + y1 - y0), (bc, y0),
                                  arrowstyle="->", mutation_scale=6, lw=LW,
                                  color=DARK, shrinkA=0, shrinkB=0, zorder=5))
