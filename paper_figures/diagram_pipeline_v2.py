@@ -89,7 +89,7 @@ def build():
     box(c1, R1, "fit")
     box(c2, R1, "query $q$", "query")
     box(c3, R1, "missing\nvectors")
-    box(c2, R2, "recall model:\nscore $s$")
+    box(c2, R2, "recall model:\nscore")
     arrow((c2 - BW / 2, R1), (c1 + BW / 2, R1))
     arrow((c2 + BW / 2, R1), (c3 - BW / 2, R1))
     # both features feed the recall model
@@ -100,7 +100,7 @@ def build():
     arrow((c2, R2 + BH / 2), (c2, R3 - DIA_H / 2))
     ax.add_patch(Polygon([(c2, R3 - DIA_H / 2), (c2 + DIA_W / 2, R3), (c2, R3 + DIA_H / 2),
                           (c2 - DIA_W / 2, R3)], closed=True, fc=GREEN_FC, ec=GREEN, lw=LW, zorder=3))
-    txt(c2, R3, "$s\\ \\geq\\ \\lambda$?")
+    txt(c2, R3, "score $\\geq$ $\\lambda$?")
     box(c1, R3, "serve from\ncache")
     box(c3, R3, "miss: ask\nbackend", "backend")
     arrow((c2 - DIA_W / 2, R3), (c1 + BW / 2, R3))
