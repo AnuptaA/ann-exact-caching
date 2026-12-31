@@ -13,7 +13,7 @@ import preview_a as A  # noqa: E402
 import textcheck  # noqa: E402
 from matplotlib.ticker import FixedFormatter, FixedLocator, NullLocator  # noqa: E402
 
-H_IN = 4.1
+H_IN = 3.8  # 12-31: was 4.1; still passes the text checks, and saves 0.3 in on two columns
 
 
 def log_ticks(ax, vals):
