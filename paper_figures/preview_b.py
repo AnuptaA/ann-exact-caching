@@ -397,12 +397,13 @@ def fig_f6():
                 say(f"F6 {float(b) * 100:g}% Zipf {w} {sk}: " + " ".join(f"{labels[j]} {100 * p[0]:.2f}%/{p[1]:.3f}" for j, p in pts))
         ax.set_title(f"{float(b) * 100:g}%", loc="left", fontweight="bold")
         figstyle.cat_x(ax, labels)
-        ax.set_ylim(bottom=0)
+        ax.set_ylim(0, 70)
         ax.grid(alpha=0.3)
         ax.set_xlabel("database size (vectors)")
     axes[0].set_ylabel("hit rate (%)")
     Legend.update_default_handler_map({FilledHollow: HandlerFilledHollow()})
-    systems = [h(k) for k in ("recal", "aker", "prox")]
+    systems = [Line2D([], [], color=PS[k][1], marker=PS[k][2], ls="-", lw=PS[k][4], ms=4, label=PS[k][0])
+               for k in ("recal", "aker", "prox")]
     marks = FilledHollow([], [], label="filled: Zipf 0.99, hollow: Zipf 0.6")
     fit(fig, [systems, [marks]])
     save_fixed(fig, "F6a-database-size", COL_IN, 1.7)
