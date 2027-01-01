@@ -810,6 +810,7 @@ U146, U131 = "u146-recal-state-timed-spacev", "u131-recal-state-timed-triviaqa"
 U213, U219B = "u213-v14-timed-laion", "u219b-v14-timed-triviaqa-b1-retry"
 U203, U209, U221, U230 = ("u203-v14-timed-spacev", "u209-v14-timed-medrag", "u221-v14-timed-triviaqa-b2",
                           "u230-v14-timed-triviaqa2-b2")
+U223 = "u223-v14-timed-triviaqa-b3"
 U157, U158, U159 = "u157-recal-state-timed-medrag4", "u158-recal-state-timed-laion4", "u159-qvcache-retime-medrag"
 LAT_STATE = {("spacev-aker-0.6", 0.003): (U146, "spacev", "recal"), ("spacev-aker-0.6", 0.01): (U146, "spacev", "recal"),
              ("spacev-aker-0.6", 0.03): (U146, "spacev", "recal"), ("spacev-aker-0.99", 0.003): (U146, "spacev", "recal"),
@@ -819,6 +820,9 @@ LAT_STATE = {("spacev-aker-0.6", 0.003): (U146, "spacev", "recal"), ("spacev-ake
              ("medrag-ip-100k", 0.003): (U209, "medrag", "recal"), ("rc-diffusiondb", 0.03): (U213, "laion", "recal"),
              ("rc-diffusiondb", 0.1): (U213, "laion", "recal"), ("triviaqa-ip-0.6", 0.1): (U221, "triviaqa", "recal"),
              ("triviaqa-ip-0.99", 0.03): (U230, "triviaqa2", "recal"), ("triviaqa-ip-0.99", 0.003): (U230, "triviaqa2", "recal"),
+             ("spacev-aker-0.99", 0.03): (U203, "spacev", "recal"), ("spacev-aker-0.99", 0.1): (U203, "spacev", "recal"),
+             ("triviaqa-ip-0.6", 0.03): ("u226-v14-timed-triviaqa2-b1", "triviaqa2", "recal"),
+             ("triviaqa-ip-0.99", 0.01): (U223, "triviaqa", "recal"), ("triviaqa-ip-0.99", 0.1): (U223, "triviaqa", "recal"),
              ("medrag-ip-100k", 0.0003): (U157, "medrag", "session"), ("medrag-ip-100k", 0.001): (U157, "medrag", "session")}
 LAT_QV_RETIME = {("medrag-ip-100k", 0.001): (U159, "medrag")}
 

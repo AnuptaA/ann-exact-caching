@@ -36,6 +36,7 @@ WORKLOAD_NAMES = {
 }
 DAGGER = "$\\dagger$"
 ROUND = {"mode": "twice"}
+RAW = {}
 
 
 def round_twice(x: float, first: int, second: int) -> str:
@@ -54,13 +55,16 @@ def ablation_cells() -> dict:
     """{row label: [cell per workload]}, first row is ReCal's hit rate"""
     full = {t: C.run_stats(D.ablation_run(ds, cell, "final")) for t, cell, ds in C.ABL_WORK}
     rows = {"ReCal's hit rate": [f"{100 * full[t]['hit']:.1f}\\%" for t, _, _ in C.ABL_WORK]}
+    RAW["ablation"] = {"ReCal's hit rate": [f"{100 * full[t]['hit']:.3f}" for t, _, _ in C.ABL_WORK]}
     for key in VARIANT_LABELS:
-        cells = []
+        cells, raw = [], []
         for t, cell, ds in C.ABL_WORK:
             r = C.run_stats(D.ablation_run(ds, cell, key))
+            raw.append(f"{100 * r['hit'] / full[t]['hit']:.3f}")
             share = round_twice(100 * r["hit"] / full[t]["hit"], 1, 0)
             cells.append(share + (DAGGER if abs(r["ret"] - full[t]["ret"]) > 0.01 else ""))
         rows[VARIANT_LABELS[key]] = cells
+        RAW["ablation"][VARIANT_LABELS[key]] = raw
     return rows
 
 
@@ -68,22 +72,26 @@ def print_ablation() -> None:
     rows = ablation_cells()
     for label, cells in rows.items():
         print(f"{label} & " + " & ".join(cells) + " \\\\")
+        print("% raw " + " ".join(RAW["ablation"][label]))
 
 
 def t_row(ds: str, cell: str) -> list:
-    out = []
+    out, raw = [], []
     for x in D.TS:
         recal = F.sweep_point("t", ds, cell, "recal", x)
         base = C.best_base("t", ds, cell, [x]).get(x)
         out.append(ratio_cell(recal[0] / base[0]))
+        raw.append(f"{recal[0] / base[0]:.3f}")
+    RAW.setdefault("t", {})[cell] = raw
     return out
 
 
 def k_row(ds: str, cell: str) -> list:
-    out = []
+    out, raw = [], []
     for x in D.KS:
         if (cell, x) in F.K_STATE_OVER:
             out.append("$*$")
+            raw.append("*")
             continue
         recal = F.sweep_point("k", ds, cell, "recal", x)
         hits = []
@@ -92,6 +100,8 @@ def k_row(ds: str, cell: str) -> list:
             if p and p[1] >= T - TOL - 1e-9:
                 hits.append(p[0])
         out.append(ratio_cell(recal[0] / max(hits)))
+        raw.append(f"{recal[0] / max(hits):.3f}")
+    RAW.setdefault("k", {})[ds + cell] = raw
     return out
 
 
@@ -103,30 +113,35 @@ def tk_cells() -> dict:
 
 def print_tk() -> None:
     cells = tk_cells()
-    for name, row in cells["t"].items():
+    for (_, cell, _), (name, row) in zip(ORDER, cells["t"].items()):
         print(f"{name} & " + " & ".join(row) + " \\\\")
+        print("% raw " + " ".join(RAW["t"][cell]))
     print("-- K block")
-    for name, row in cells["k"].items():
+    for (_, cell, ds), (name, row) in zip(C.KCELLS, cells["k"].items()):
         print(f"{name} & " + " & ".join(row) + " \\\\")
+        print("% raw " + " ".join(RAW["k"][ds + cell]))
 
 
 def lance_cells() -> list:
     rows = json.loads((HERE / "data" / "table_lance.json").read_text())["rows"]
     out = []
     for _, cell, _ in ORDER:
-        parts = []
+        parts, raw = [], []
         for r in sorted((r for r in rows if r["cell"] == cell), key=lambda r: r["budget"]):
             normal = r["normal_ms"]
             best = [normal / (b["cache_ms"] + (1 - b["hit"]) * normal)
                     for b in r["baselines"].values() if b["recall"] >= T - TOL - 1e-9]
             parts += [f"{r['recal_speedup']:.2f}$\\times$", f"{max(best):.2f}$\\times$" if best else "--"]
+            raw += [f"{r['recal_speedup']:.3f}", f"{max(best):.3f}" if best else "--"]
+        RAW.setdefault("lance", {})[cell] = raw
         out.append((WORKLOAD_NAMES[cell], parts))
     return out
 
 
 def print_lance() -> None:
-    for name, parts in lance_cells():
+    for (_, cell, _), (name, parts) in zip(ORDER, lance_cells()):
         print(f"{name} & " + " & ".join(parts) + " \\\\")
+        print("% raw " + " ".join(RAW["lance"][cell]))
     rows = json.loads((HERE / "data" / "table_lance.json").read_text())["rows"]
     recalls = [r["recal_recall"] for r in rows]
     print(f"-- recall of hits {min(recalls):.3f} to {max(recalls):.3f}")

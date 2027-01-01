@@ -190,8 +190,13 @@
    "cell": "triviaqa-ip-0.99",
    "budget": 0.01,
    "share": 0.25,
-   "status": "waiting",
-   "note": "no value yet"
+   "status": "final",
+   "seed": 0,
+   "source": "u252-v14-timed-triviaqa2-b4/triviaqa2/triviaqa-ip-0.99_b0.01_phi0.25_ours",
+   "hit": 0.5744188374246177,
+   "cache_path_ms": 2.512590772073242,
+   "latency_ms": 45.50597049980007,
+   "speedup": 2.204684022639595
   },
   {
    "workload": "TriviaQA 0.99",
@@ -211,23 +216,26 @@
    "cell": "triviaqa-ip-0.99",
    "budget": 0.01,
    "share": 0.75,
-   "status": "waiting",
-   "note": "no value yet"
+   "status": "final",
+   "seed": 0,
+   "source": "u252-v14-timed-triviaqa2-b4/triviaqa2/triviaqa-ip-0.99_b0.01_phi0.75_ours",
+   "hit": 0.6541175587418362,
+   "cache_path_ms": 3.181377404017491,
+   "latency_ms": 38.12337306984163,
+   "speedup": 2.6316214441943853
   },
   {
    "workload": "TriviaQA 0.99",
    "cell": "triviaqa-ip-0.99",
    "budget": 0.01,
    "share": 1.0,
-   "status": "old",
+   "status": "final",
    "seed": 0,
-   "source": "p9zi-latency-v6-tq/triviaqa/triviaqa-ip-0.99_b0.01_ours",
+   "source": "u223-v14-timed-triviaqa-b3/triviaqa/triviaqa-ip-0.99_b0.01_ours",
    "hit": 0.6728974301228636,
-   "cache_path_ms": 3.7645326153786023,
-   "latency_ms": 36.699370056665614,
-   "speedup": 2.733733193259429,
-   "hit_source": "u246b-v14-untimed-triviaqa3/triviaqa3/triviaqa-ip-0.99_b0.01_s0",
-   "note": "hit from the counted headline run; latency from the previous timed run"
+   "cache_path_ms": 3.6325167004509864,
+   "latency_ms": 36.677318099883294,
+   "speedup": 2.7353768294181027
   },
   {
    "workload": "LAION",
@@ -380,36 +388,39 @@
    "cell": "rc-diffusiondb",
    "budget": 0.1,
    "share": 0.25,
-   "status": "old",
+   "status": "final",
    "seed": 0,
-   "source": "data/laion_split.csv",
-   "latency_ms": 17.495,
-   "speedup": 1.5773078022292082,
-   "hit": 0.5278
+   "source": "u253-v14-timed-laion-split10/laion/rc-diffusiondb_b0.1_phi0.25_ours",
+   "hit": 0.5227125,
+   "cache_path_ms": 4.321905634377617,
+   "latency_ms": 18.387193978602784,
+   "speedup": 1.5877509294535452
   },
   {
    "workload": "LAION",
    "cell": "rc-diffusiondb",
    "budget": 0.1,
    "share": 0.5,
-   "status": "old",
+   "status": "final",
    "seed": 0,
-   "source": "data/laion_split.csv",
-   "latency_ms": 15.677,
-   "speedup": 1.760221981246412,
-   "hit": 0.6517
+   "source": "u253-v14-timed-laion-split10/laion/rc-diffusiondb_b0.1_phi0.5_ours",
+   "hit": 0.6435125,
+   "cache_path_ms": 6.060626267173211,
+   "latency_ms": 16.56603334071268,
+   "speedup": 1.7622978131899165
   },
   {
    "workload": "LAION",
    "cell": "rc-diffusiondb",
    "budget": 0.1,
    "share": 0.75,
-   "status": "old",
+   "status": "final",
    "seed": 0,
-   "source": "data/laion_split.csv",
-   "latency_ms": 13.489,
-   "speedup": 2.0457409741270665,
-   "hit": 0.7464
+   "source": "u253-v14-timed-laion-split10/laion/rc-diffusiondb_b0.1_phi0.75_ours",
+   "hit": 0.7464,
+   "cache_path_ms": 6.405004556948552,
+   "latency_ms": 13.878397688123165,
+   "speedup": 2.1035774435656243
   },
   {
    "workload": "LAION",

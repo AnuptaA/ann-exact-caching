@@ -1,0 +1,131 @@
+{
+ "medrag-ip-100k|0.0003": {
+  "source": "u170-throughput-replay003-medrag",
+  "alone_qps": 76.214,
+  "qps": {
+   "recal": 144.915,
+   "aker": 76.26,
+   "prox": 76.252,
+   "node": 76.407
+  }
+ },
+ "rc-diffusiondb|0.03": {
+  "source": "u169-throughput-replay3-laion",
+  "alone_qps": 29.264,
+  "qps": {
+   "recal": 56.703,
+   "prox": 37.445,
+   "aker": 36.731,
+   "qvcache": 33.289,
+   "node": 30.227
+  }
+ },
+ "rc-diffusiondb|0.003": {
+  "source": "u170-throughput-replay03-laion",
+  "alone_qps": 29.264,
+  "qps": {
+   "recal": 38.484,
+   "prox": 30.195,
+   "aker": 30.192,
+   "qvcache": 29.114,
+   "node": 29.18
+  }
+ },
+ "spacev-aker-0.6|0.03": {
+  "source": "u169-throughput-replay3-spacev",
+  "alone_qps": 89.459,
+  "qps": {
+   "recal": 104.694,
+   "prox": 94.71,
+   "aker": 94.31,
+   "qvcache": 86.703,
+   "node": 93.195
+  }
+ },
+ "spacev-aker-0.6|0.003": {
+  "source": "u170-throughput-replay03-spacev",
+  "alone_qps": 89.459,
+  "qps": {
+   "recal": 89.932,
+   "prox": 90.369,
+   "aker": 90.169,
+   "qvcache": 84.946,
+   "node": 89.814
+  }
+ },
+ "spacev-aker-0.99|0.03": {
+  "source": "u183-throughput-row099-3pct-5k-spacev",
+  "alone_qps": 103.335,
+  "qps": {
+   "recal": 200.711,
+   "aker": 166.418,
+   "prox": 161.664,
+   "qvcache": 140.836,
+   "node": 107.995
+  }
+ },
+ "spacev-aker-0.99|0.003": {
+  "source": "u184-throughput-row099-03pct-5k-spacev",
+  "alone_qps": 103.335,
+  "qps": {
+   "recal": 154.745,
+   "prox": 127.504,
+   "aker": 126.0,
+   "qvcache": 110.288,
+   "node": 103.753
+  }
+ },
+ "triviaqa-ip-0.99|0.03": {
+  "source": "u169-throughput-replay3-triviaqa",
+  "alone_qps": 12.209,
+  "qps": {
+   "recal": 38.572,
+   "prox": 30.363,
+   "aker": 29.969,
+   "qvcache": 29.136,
+   "node": 12.582
+  }
+ },
+ "triviaqa-ip-0.99|0.003": {
+  "source": "u170-throughput-replay03-triviaqa",
+  "alone_qps": 12.209,
+  "qps": {
+   "recal": 25.869,
+   "aker": 17.691,
+   "prox": 17.624,
+   "qvcache": 14.562,
+   "node": 12.267
+  }
+ },
+ "triviaqa-ip-0.6|0.03": {
+  "source": "u169-throughput-replay3-triviaqa2",
+  "alone_qps": 12.203,
+  "qps": {
+   "recal": 20.717,
+   "prox": 15.477,
+   "aker": 15.383,
+   "qvcache": 13.904,
+   "node": 12.574
+  }
+ },
+ "triviaqa-ip-0.6|0.003": {
+  "source": "u179-throughput-replay03-tq06-medrag",
+  "alone_qps": 12.203,
+  "qps": {
+   "recal": 14.235,
+   "prox": 12.548,
+   "aker": 12.546,
+   "qvcache": 12.249,
+   "node": 12.26
+  }
+ },
+ "triviaqa-ip-0.6|0.1": {
+  "source": "u221-v14-timed-triviaqa-b2",
+  "qps": {
+   "recal": 37.143
+  },
+  "hit": {
+   "recal": 0.7511626162616262
+  }
+ }
+}

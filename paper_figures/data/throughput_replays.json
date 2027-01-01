@@ -101,12 +101,13 @@
   "source": "u169-throughput-replay3-triviaqa2",
   "alone_qps": 12.203,
   "qps": {
-   "recal": 20.717,
+   "recal": 20.613,
    "prox": 15.477,
    "aker": 15.383,
    "qvcache": 13.904,
    "node": 12.574
-  }
+  },
+  "recal_source": "u228c-v14-replay-ours-triviaqa2-b1"
  },
  "triviaqa-ip-0.6|0.003": {
   "source": "u179-throughput-replay03-tq06-medrag",
@@ -126,6 +127,24 @@
   },
   "hit": {
    "recal": 0.7511626162616262
+  }
+ },
+ "triviaqa-ip-0.99|0.01": {
+  "source": "u223-v14-timed-triviaqa-b3",
+  "qps": {
+   "recal": 30.772
+  },
+  "hit": {
+   "recal": 0.6728974301228636
+  }
+ },
+ "triviaqa-ip-0.99|0.1": {
+  "source": "u223-v14-timed-triviaqa-b3",
+  "qps": {
+   "recal": 51.558
+  },
+  "hit": {
+   "recal": 0.8517128343717939
   }
  }
 }

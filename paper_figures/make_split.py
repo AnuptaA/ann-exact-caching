@@ -19,6 +19,7 @@ LAION_SPLIT = HERE / "data" / "laion_split.csv"
 SHARES = (0.25, 0.5, 0.75, 1.0)
 U146, U163, U213 = "u146-recal-state-timed-spacev", "u163-recal-state-timed-laion-split", "u213-v14-timed-laion"
 U235, U219B = "u235-v14-timed-triviaqa2-b3", "u219b-v14-timed-triviaqa-b1-retry"
+U252, U253 = "u252-v14-timed-triviaqa2-b4", "u253-v14-timed-laion-split10"
 U251M, U250M = "u251m-v14-timed-medrag-ruleb-shares", "u250m-v14-timed-medrag-shares"
 DS_DIR = {"spacev": "spacev", "triviaqa": "triviaqa", "laion": "laion", "medrag": "medrag"}
 
@@ -28,7 +29,7 @@ def run_name(cell, share, budget=None):
     return f"{cell}_b{budget:g}_ours" if share == 1.0 else f"{cell}_b{budget:g}_phi{share:g}_ours"
 
 
-def new_source(cell, share):
+def new_source(cell, share, budget=None):
     """(round, instance) of the new run of a point, None when there is none"""
     if cell in ("spacev-aker-0.6", "spacev-aker-0.99"):
         if cell == "spacev-aker-0.6" and share == 0.25:
@@ -37,8 +38,12 @@ def new_source(cell, share):
     if cell == "triviaqa-ip-0.6":
         return (U219B, "triviaqa") if share == 1.0 else (U235, "triviaqa2")
     if cell == "triviaqa-ip-0.99":
-        return (U235, "triviaqa2") if share == 0.5 else None
+        if share == 1.0:
+            return D.U223, "triviaqa"
+        return (U235 if share == 0.5 else U252), "triviaqa2"
     if cell == "rc-diffusiondb":
+        if budget == 0.1 and share < 1.0:
+            return U253, "laion"
         return (U163, "laion") if share == 0.25 else (U213, "laion")
     if cell == "medrag-ip-100k":
         return (D.U157, "medrag") if share == 1.0 else (U251M, "medrag")
@@ -63,7 +68,7 @@ def timed_point(rnd, inst, run, bas, status):
 
 
 def new_point(ds, cell, share, bas, budget=None):
-    rnd, inst = new_source(cell, share)
+    rnd, inst = new_source(cell, share, budget)
     return timed_point(rnd, inst, run_name(cell, share, budget), bas, "final")
 
 
@@ -119,16 +124,9 @@ def points_1pct():
                         pt["node_arm_speedup"] = bas["alone_top10_ms"] / node
             elif cell == "spacev-aker-0.6" and share == 0.25:
                 pt.update(status="marker", note="ReCal's state exceeds the share")
-            elif cell == "triviaqa-ip-0.99" and share != 1.0:
-                pt.update(status="waiting", note="no value yet")
             else:
                 old = old_point(ds, cell, share, bas)
                 pt.update(old if old else dict(status="waiting", note="no value yet"))
-            if cell == "triviaqa-ip-0.99" and share == 1.0:
-                head = D.jget(D.head_key(cell, D.SWEEP_B[cell], 0)[0])
-                pt["hit"] = D.log_stats(head["log"])["hit"]
-                pt["hit_source"] = D.head_key(cell, D.SWEEP_B[cell], 0)[0].replace(D.P, "").rsplit("/", 1)[0]
-                pt["note"] = "hit from the counted headline run; latency from the previous timed run"
             if pt.get("status") == "old" and ds != "spacev" and 0.0 < share < 1.0:
                 fr = B.state_fraction(cell, share)
                 pt["state_not_counted"] = bool(fr is not None and fr > 0.05)
@@ -164,7 +162,7 @@ def laion_csv_points():
             ms = float(r["node_ms"]) if share == 0.0 else float(r["recal_ms"])
             if budget == 0.01 and share != 0.0:
                 continue
-            if budget == 0.1 and share == 1.0:
+            if budget == 0.1 and share > 0.0:
                 out.append(dict(workload="LAION", cell="rc-diffusiondb", budget=budget, share=share,
                                 **new_point("laion", "rc-diffusiondb", share, basis("laion", "rc-diffusiondb"), budget)))
                 continue

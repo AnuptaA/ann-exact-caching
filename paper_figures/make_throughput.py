@@ -22,7 +22,12 @@ SUMMARY = [
     ("triviaqa-ip-0.6", 0.03, "u169-throughput-replay3-triviaqa2", "triviaqa2"),
     ("triviaqa-ip-0.6", 0.003, "u179-throughput-replay03-tq06-medrag", "triviaqa-medrag"),
 ]
-REPLAY = [("triviaqa-ip-0.6", 0.1, "u221-v14-timed-triviaqa-b2", "triviaqa", "ours")]
+REPLAY = [
+    ("triviaqa-ip-0.6", 0.1, "u221-v14-timed-triviaqa-b2", "triviaqa", "ours"),
+    ("triviaqa-ip-0.99", 0.01, D.U223, "triviaqa", "ours"),
+    ("triviaqa-ip-0.99", 0.1, D.U223, "triviaqa", "ours"),
+]
+RECAL_OVERRIDE = [("triviaqa-ip-0.6", 0.03, "u228c-v14-replay-ours-triviaqa2-b1", "triviaqa2")]
 
 
 def main():
@@ -32,6 +37,11 @@ def main():
         d = D.jget(key)
         out[f"{cell}|{b:g}"] = dict(source=rnd, alone_qps=d["alone_qps"],
                                     qps={ARMS[a.split("@")[0]]: round(v["qps"], 3) for a, v in d["arms"].items()})
+    for cell, b, rnd, inst in RECAL_OVERRIDE:
+        d = D.jget(f"{D.P}{rnd}/{inst}/{cell}_b{b:g}_summary/summary.json")
+        row = out[f"{cell}|{b:g}"]
+        row["qps"]["recal"] = round(d["arms"][f"ours@{b:g}"]["qps"], 3)
+        row["recal_source"] = rnd
     for cell, b, rnd, inst, arm in REPLAY:
         d = D.jget(f"{D.P}{rnd}/{inst}/{cell}_b{b:g}_replay/replay.json")
         row = next(x for x in d if x["arm"].startswith(arm))

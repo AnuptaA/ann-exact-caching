@@ -37,6 +37,7 @@ time from the p01e base run, one pair of times per workload.
 `figures/` holds the PDFs drawn from the current snapshots (the command of each figure
 writes `out/<name>.pdf`). `figures_old/` holds the previous PDFs and the previous snapshots of the
 figures that changed, before the state-counted runs replaced the older ones.
+Files with the suffix `_9cc862b` are the versions before the last latency, throughput and split updates.
 
 ## Tables
 
@@ -44,6 +45,7 @@ figures that changed, before the state-counted runs replaced the older ones.
 tab:eval-ablation, tab:eval-tk, tab:lance and tab:workloads. Ablation and tk read the
 `data/results_eval-*.json` snapshots; lance and workloads read `data/table_lance.json` and
 `data/table_workloads.json`, which hold every cell with its source run.
+Each ablation, tk and lance row is followed by a `% raw` line with the unrounded ratios (3 decimals).
 `make_tables.py` rewrites those two files from the bucket
 (`RECAL_SOURCE=bucket`, `RECAL_BUCKET`, AWS credentials).
 
