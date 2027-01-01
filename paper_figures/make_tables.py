@@ -24,8 +24,6 @@ TEX_WORKLOADS = {
 }
 LABELS = {cell: name for name, cell, _ in ORDER}
 EARLY_STATE = (D.U098, D.U100)
-U217 = "u217-v14-untimed-laion"
-PENDING = {("rc-diffusiondb", b): (U217, "laion") for b in (0.01, 0.03, 0.1)}
 
 
 def run_row(key):
@@ -56,13 +54,6 @@ def early_keys(cell, b, seed):
     return old_keys(cell, b, seed)
 
 
-def pending_key(cell, b, seed):
-    if (cell, b) not in PENDING:
-        return []
-    rnd, inst = PENDING[(cell, b)]
-    return [f"{D.P}{rnd}/{inst}/{cell}_b{b:g}_s{seed}/ogreedy.json"]
-
-
 def workload_runs():
     rows = []
     for _, cell, _ in ORDER:
@@ -71,8 +62,7 @@ def workload_runs():
                 rows.append(dict(cell=cell, budget=b, seed=seed,
                                  older=pick(old_keys(cell, b, seed)),
                                  early_state=pick(early_keys(cell, b, seed)),
-                                 final=pick(D.head_key(cell, b, seed)),
-                                 pending=pick(pending_key(cell, b, seed))))
+                                 final=pick(D.head_key(cell, b, seed))))
     return rows
 
 

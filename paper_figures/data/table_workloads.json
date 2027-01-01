@@ -72,8 +72,7 @@
     "recall": 0.9444365948428116,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.6",
@@ -105,8 +104,7 @@
     "recall": 0.950108538350217,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.6",
@@ -138,8 +136,7 @@
     "recall": 0.9493305144467935,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.6",
@@ -171,8 +168,7 @@
     "recall": 0.9245625972006221,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.6",
@@ -204,8 +200,7 @@
     "recall": 0.9234952221456014,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.6",
@@ -237,8 +232,7 @@
     "recall": 0.9187176348743055,
     "below": 1,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.6",
@@ -270,8 +264,7 @@
     "recall": 0.9218307210031345,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.6",
@@ -303,8 +296,7 @@
     "recall": 0.9209087527894867,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.6",
@@ -336,8 +328,7 @@
     "recall": 0.9223589361173254,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.6",
@@ -369,8 +360,7 @@
     "recall": 0.9231175749376404,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.6",
@@ -402,8 +392,7 @@
     "recall": 0.9173158358140118,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.6",
@@ -435,8 +424,7 @@
     "recall": 0.9204999361240053,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.99",
@@ -468,8 +456,7 @@
     "recall": 0.9208405952540557,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.99",
@@ -501,8 +488,7 @@
     "recall": 0.9185736755798001,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.99",
@@ -534,8 +520,7 @@
     "recall": 0.9239442840156278,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.99",
@@ -567,8 +552,7 @@
     "recall": 0.9229008990704525,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.99",
@@ -600,8 +584,7 @@
     "recall": 0.916642908945407,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.99",
@@ -633,8 +616,7 @@
     "recall": 0.9189981287614419,
     "below": 1,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.99",
@@ -666,8 +648,7 @@
     "recall": 0.92258137432188,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.99",
@@ -699,8 +680,7 @@
     "recall": 0.9159650021150125,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.99",
@@ -732,8 +712,7 @@
     "recall": 0.9140452685876912,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.99",
@@ -765,8 +744,7 @@
     "recall": 0.9200649165067568,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.99",
@@ -798,8 +776,7 @@
     "recall": 0.9139484155036256,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "spacev-aker-0.99",
@@ -831,8 +808,7 @@
     "recall": 0.9134382249117501,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.6",
@@ -864,8 +840,7 @@
     "recall": 0.9206299212598427,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.6",
@@ -897,8 +872,7 @@
     "recall": 0.9172949946751864,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.6",
@@ -930,8 +904,7 @@
     "recall": 0.9185401776045052,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.6",
@@ -963,8 +936,7 @@
     "recall": 0.9186387390066707,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.6",
@@ -996,8 +968,7 @@
     "recall": 0.9185665268776212,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.6",
@@ -1029,8 +1000,7 @@
     "recall": 0.9175935760717167,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.6",
@@ -1062,8 +1032,7 @@
     "recall": 0.9182837041884817,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.6",
@@ -1095,8 +1064,7 @@
     "recall": 0.920733249051833,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.6",
@@ -1128,8 +1096,7 @@
     "recall": 0.9174437561134661,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.6",
@@ -1161,8 +1128,7 @@
     "recall": 0.9173431857140479,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.6",
@@ -1194,8 +1160,7 @@
     "recall": 0.9186120667953345,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.6",
@@ -1227,8 +1192,7 @@
     "recall": 0.9157066039321122,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.99",
@@ -1260,8 +1224,7 @@
     "recall": 0.9200986252241485,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.99",
@@ -1293,8 +1256,7 @@
     "recall": 0.9185312606184164,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.99",
@@ -1326,8 +1288,7 @@
     "recall": 0.9168726114649681,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.99",
@@ -1359,8 +1320,7 @@
     "recall": 0.9201573016994534,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.99",
@@ -1392,8 +1352,7 @@
     "recall": 0.9165139981937813,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.99",
@@ -1425,8 +1384,7 @@
     "recall": 0.9179439633592313,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.99",
@@ -1458,8 +1416,7 @@
     "recall": 0.9172815851961028,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.99",
@@ -1491,8 +1448,7 @@
     "recall": 0.9148763297004505,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.99",
@@ -1524,8 +1480,7 @@
     "recall": 0.9185820158102769,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.99",
@@ -1557,8 +1512,7 @@
     "recall": 0.914957252401798,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.99",
@@ -1590,8 +1544,7 @@
     "recall": 0.9158350005884431,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "triviaqa-ip-0.99",
@@ -1623,8 +1576,7 @@
     "recall": 0.9180119548372813,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "rc-diffusiondb",
@@ -1656,8 +1608,7 @@
     "recall": 0.9225917379304106,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "rc-diffusiondb",
@@ -1689,8 +1640,7 @@
     "recall": 0.9157394668959589,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "rc-diffusiondb",
@@ -1722,8 +1672,7 @@
     "recall": 0.9205428910264856,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "rc-diffusiondb",
@@ -1748,15 +1697,6 @@
     "windows": 16
    },
    "final": {
-    "file": "pb1-v6-headline/laion/rc-diffusiondb_b0.01_s0/ogreedy.json",
-    "round": "pb1-v6-headline",
-    "state_counted": false,
-    "hit": 0.4361875,
-    "recall": 0.9190972918756269,
-    "below": 0,
-    "windows": 16
-   },
-   "pending": {
     "file": "u217-v14-untimed-laion/laion/rc-diffusiondb_b0.01_s0/ogreedy.json",
     "round": "u217-v14-untimed-laion",
     "state_counted": true,
@@ -1789,15 +1729,6 @@
     "windows": 16
    },
    "final": {
-    "file": "pb1-v6-headline/laion/rc-diffusiondb_b0.01_s1/ogreedy.json",
-    "round": "pb1-v6-headline",
-    "state_counted": false,
-    "hit": 0.4473375,
-    "recall": 0.9152261994579041,
-    "below": 0,
-    "windows": 16
-   },
-   "pending": {
     "file": "u217-v14-untimed-laion/laion/rc-diffusiondb_b0.01_s1/ogreedy.json",
     "round": "u217-v14-untimed-laion",
     "state_counted": true,
@@ -1830,15 +1761,6 @@
     "windows": 16
    },
    "final": {
-    "file": "pb1-v6-headline/laion/rc-diffusiondb_b0.01_s2/ogreedy.json",
-    "round": "pb1-v6-headline",
-    "state_counted": false,
-    "hit": 0.431275,
-    "recall": 0.9195901686858734,
-    "below": 0,
-    "windows": 16
-   },
-   "pending": {
     "file": "u217-v14-untimed-laion/laion/rc-diffusiondb_b0.01_s2/ogreedy.json",
     "round": "u217-v14-untimed-laion",
     "state_counted": true,
@@ -1871,15 +1793,6 @@
     "windows": 16
    },
    "final": {
-    "file": "pb1-v6-headline/laion/rc-diffusiondb_b0.03_s0/ogreedy.json",
-    "round": "pb1-v6-headline",
-    "state_counted": false,
-    "hit": 0.5498375,
-    "recall": 0.9208425216541254,
-    "below": 0,
-    "windows": 16
-   },
-   "pending": {
     "file": "u217-v14-untimed-laion/laion/rc-diffusiondb_b0.03_s0/ogreedy.json",
     "round": "u217-v14-untimed-laion",
     "state_counted": true,
@@ -1912,15 +1825,6 @@
     "windows": 16
    },
    "final": {
-    "file": "pb1-v6-headline/laion/rc-diffusiondb_b0.03_s1/ogreedy.json",
-    "round": "pb1-v6-headline",
-    "state_counted": false,
-    "hit": 0.551625,
-    "recall": 0.9172059823249491,
-    "below": 1,
-    "windows": 16
-   },
-   "pending": {
     "file": "u217-v14-untimed-laion/laion/rc-diffusiondb_b0.03_s1/ogreedy.json",
     "round": "u217-v14-untimed-laion",
     "state_counted": true,
@@ -1953,15 +1857,6 @@
     "windows": 16
    },
    "final": {
-    "file": "pb1-v6-headline/laion/rc-diffusiondb_b0.03_s2/ogreedy.json",
-    "round": "pb1-v6-headline",
-    "state_counted": false,
-    "hit": 0.526275,
-    "recall": 0.9198921666429148,
-    "below": 0,
-    "windows": 16
-   },
-   "pending": {
     "file": "u217-v14-untimed-laion/laion/rc-diffusiondb_b0.03_s2/ogreedy.json",
     "round": "u217-v14-untimed-laion",
     "state_counted": true,
@@ -1994,15 +1889,6 @@
     "windows": 16
    },
    "final": {
-    "file": "pb1-v6-headline/laion/rc-diffusiondb_b0.1_s0/ogreedy.json",
-    "round": "pb1-v6-headline",
-    "state_counted": false,
-    "hit": 0.7464,
-    "recall": 0.9214646972132904,
-    "below": 0,
-    "windows": 16
-   },
-   "pending": {
     "file": "u217-v14-untimed-laion/laion/rc-diffusiondb_b0.1_s0/ogreedy.json",
     "round": "u217-v14-untimed-laion",
     "state_counted": true,
@@ -2035,15 +1921,6 @@
     "windows": 16
    },
    "final": {
-    "file": "pb1-v6-headline/laion/rc-diffusiondb_b0.1_s1/ogreedy.json",
-    "round": "pb1-v6-headline",
-    "state_counted": false,
-    "hit": 0.74625,
-    "recall": 0.9204271356783919,
-    "below": 0,
-    "windows": 16
-   },
-   "pending": {
     "file": "u217-v14-untimed-laion/laion/rc-diffusiondb_b0.1_s1/ogreedy.json",
     "round": "u217-v14-untimed-laion",
     "state_counted": true,
@@ -2076,15 +1953,6 @@
     "windows": 16
    },
    "final": {
-    "file": "pb1-v6-headline/laion/rc-diffusiondb_b0.1_s2/ogreedy.json",
-    "round": "pb1-v6-headline",
-    "state_counted": false,
-    "hit": 0.7513875,
-    "recall": 0.9195355259436704,
-    "below": 0,
-    "windows": 16
-   },
-   "pending": {
     "file": "u217-v14-untimed-laion/laion/rc-diffusiondb_b0.1_s2/ogreedy.json",
     "round": "u217-v14-untimed-laion",
     "state_counted": true,
@@ -2124,8 +1992,7 @@
     "recall": 0.9175228081755815,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "medrag-ip-100k",
@@ -2157,8 +2024,7 @@
     "recall": 0.9165188391399984,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "medrag-ip-100k",
@@ -2190,8 +2056,7 @@
     "recall": 0.9174833936127462,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "medrag-ip-100k",
@@ -2223,8 +2088,7 @@
     "recall": 0.9157539409432047,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "medrag-ip-100k",
@@ -2256,8 +2120,7 @@
     "recall": 0.9162132477188238,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "medrag-ip-100k",
@@ -2289,8 +2152,7 @@
     "recall": 0.9150380128457204,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "medrag-ip-100k",
@@ -2322,8 +2184,7 @@
     "recall": 0.9167983034488383,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "medrag-ip-100k",
@@ -2355,8 +2216,7 @@
     "recall": 0.9140288061395446,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   },
   {
    "cell": "medrag-ip-100k",
@@ -2388,8 +2248,7 @@
     "recall": 0.9154586213338315,
     "below": 0,
     "windows": 16
-   },
-   "pending": null
+   }
   }
  ],
  "repeats": {

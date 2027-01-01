@@ -1,6 +1,6 @@
 """Prints the LaTeX rows of tab:eval-ablation, tab:eval-tk, tab:lance and tab:workloads.
 
-Usage: python tables_tex.py {ablation,tk,lance,workloads,all} [--set final|early_state|older|pending]
+Usage: python tables_tex.py {ablation,tk,lance,workloads,all} [--set final|early_state|older]
                                                               [--streams DIR]
                                                               [--round twice|once]
 Ablation and tk read the figure snapshots (data/results_eval-*.json); lance and workloads read
@@ -138,8 +138,7 @@ def workload_cells(run_set: str, streams: Path | None) -> list:
     out = []
     for _, cell, _ in ORDER:
         runs = []
-        for r in (r for r in data["runs"] if r["cell"] == cell):
-            runs.append(r[run_set] or r["final"] if run_set == "pending" else r[run_set])
+        runs = [r[run_set] for r in data["runs"] if r["cell"] == cell]
         rec = [r["recall"] for r in runs]
         below = sum(r["below"] for r in runs)
         windows = sum(r["windows"] for r in runs)
@@ -157,7 +156,7 @@ def print_workloads(run_set: str, streams: Path | None) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("table", choices=["ablation", "tk", "lance", "workloads", "all"])
-    ap.add_argument("--set", default="final", choices=["final", "early_state", "older", "pending"])
+    ap.add_argument("--set", default="final", choices=["final", "early_state", "older"])
     ap.add_argument("--streams", type=Path)
     ap.add_argument("--round", default="twice", choices=["twice", "once"])
     a = ap.parse_args()

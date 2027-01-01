@@ -227,7 +227,17 @@ def _keys():
 def _exists(key):
     if SOURCE == "snapshot":
         return snap()["exists"].get(key, False)
-    return (CACHE / key).exists() or key in _keys()
+    if (CACHE / key).exists():
+        return True
+    if (CACHE.parent / "keys.pkl").exists():
+        return key in _keys()
+    try:
+        s3().head_object(Bucket=BUCKET, Key=key)
+    except Exception as err:
+        if getattr(err, "response", {}).get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound"):
+            return False
+        raise
+    return True
 
 
 def alone_latency(ds, cell):
@@ -576,8 +586,11 @@ STATE_HEAD.update({(TQ099, b): (U246B, "triviaqa3") for b in (0.003, 0.01, 0.03,
 STATE_HEAD[(MEDRAG, 0.003)] = (U211, "medrag")
 STATE_SCALE[(30_000_000, "0.1")] = (U237, "spacev-on-spacev")
 U207 = "u207-v14-untimed-spacev"
+U217, U242, U244 = "u217-v14-untimed-laion", "u242-pin-ablation-1d44fbc-laion", "u244-pin-ablation-d970629-laion"
+LAION = "rc-diffusiondb"
 STATE_HEAD.update({("spacev-aker-0.6", 0.1): (U207, "spacev"), ("spacev-aker-0.99", 0.03): (U207, "spacev"),
                    ("spacev-aker-0.99", 0.1): (U207, "spacev")})
+STATE_HEAD.update({(LAION, b): (U217, "laion") for b in (0.01, 0.03, 0.1)})
 
 
 def state_seeds(tag, rnd, inst, stem):
@@ -621,6 +634,8 @@ def v14_t(cell, t):
     inst = V14_INST.get(cell)
     if cell in (TQ06, TQ099, MEDRAG) and t in (0.8, 0.85):
         return [(U211, inst, f"{cell}_T{t:g}_s0")]
+    if cell == LAION and t in (0.8, 0.85, 0.95):
+        return [(U217, "laion", f"{cell}_T{t:g}_s0")]
     if cell == TQ06 and t == 0.95:
         return [(U211, inst, f"{cell}_T0.95_s0"), (U247M, inst, f"{cell}_T0.95_s1"), (U247M, inst, f"{cell}_T0.95_s2")]
     if cell == TQ099 and t == 0.95:
@@ -686,6 +701,11 @@ def ablation_run(ds, cell, arm):
     if cell == "medrag-ip-100k":
         r = U165 if arm == "bestball" else U164
         return _run(f"ablation {cell} {arm}", f"{P}{r}/medrag/{cell}_{arm}_s0/ogreedy.json")
+    if cell == LAION and arm in ("noshell", "exact"):
+        r = U244 if arm == "noshell" else U242
+        return _run(f"ablation {cell} {arm}", f"{P}{r}/laion/{cell}_b{SWEEP_B[cell]:g}_{arm}_s0/ogreedy.json")
+    if cell == LAION and arm != "noshell_f1":
+        return _run(f"ablation {cell} {arm}", f"{P}{U217}/laion/{cell}_{arm}_s0/ogreedy.json")
     if cell in (TQ06, TQ099) and arm in ("noshell", "exact"):
         r = U245 if arm == "noshell" else U243
         return _run(f"ablation {cell} {arm}", f"{P}{r}/triviaqa-medrag/{cell}_b{SWEEP_B[cell]:g}_{arm}_s0/ogreedy.json")
@@ -722,6 +742,8 @@ def sens_run(ds, cell, const, side):
             return v14_runs(name, [(U211, inst, f"{cell}_batch_double_s0"), (extra, inst, f"{cell}_batch_double_s1"),
                                    (extra, inst, f"{cell}_batch_double_s2")])
         return _run(name, f"{P}{U211}/{inst}/{cell}_{const}_{side}_s0/ogreedy.json")
+    if cell == LAION and (const, side) != ("centers", "double"):
+        return _run(f"sensitivity {cell} {const} {side}", f"{P}{U217}/laion/{cell}_{const}_{side}_s0/ogreedy.json")
     r, i = SENS13[cell]
     return _run(f"sensitivity {cell} {const} {side}", f"{P}{r}/{i}/{cell}_{const}_{side}_s0/ogreedy.json")
 
@@ -781,11 +803,18 @@ def _timed_key(cell, b, kind="ours"):
 # state-charged timed reruns (Set B). "recal": ReCal timing replaced, alone and baselines as in the original timing
 # (the reruns' DiskANN reference is within 3% of it); "session": every method from the rerun session
 U146, U131 = "u146-recal-state-timed-spacev", "u131-recal-state-timed-triviaqa"
+U213, U219B = "u213-v14-timed-laion", "u219b-v14-timed-triviaqa-b1-retry"
+U203, U209, U221, U230 = ("u203-v14-timed-spacev", "u209-v14-timed-medrag", "u221-v14-timed-triviaqa-b2",
+                          "u230-v14-timed-triviaqa2-b2")
 U157, U158, U159 = "u157-recal-state-timed-medrag4", "u158-recal-state-timed-laion4", "u159-qvcache-retime-medrag"
 LAT_STATE = {("spacev-aker-0.6", 0.003): (U146, "spacev", "recal"), ("spacev-aker-0.6", 0.01): (U146, "spacev", "recal"),
              ("spacev-aker-0.6", 0.03): (U146, "spacev", "recal"), ("spacev-aker-0.99", 0.003): (U146, "spacev", "recal"),
              ("spacev-aker-0.99", 0.01): (U146, "spacev", "recal"), ("triviaqa-ip-0.6", 0.003): (U131, "triviaqa", "recal"),
-             ("rc-diffusiondb", 0.003): (U158, "laion", "session"),
+             ("rc-diffusiondb", 0.003): (U158, "laion", "session"), ("rc-diffusiondb", 0.01): (U213, "laion", "recal"),
+             ("triviaqa-ip-0.6", 0.01): (U219B, "triviaqa", "recal"), ("spacev-aker-0.6", 0.1): (U203, "spacev", "recal"),
+             ("medrag-ip-100k", 0.003): (U209, "medrag", "recal"), ("rc-diffusiondb", 0.03): (U213, "laion", "recal"),
+             ("rc-diffusiondb", 0.1): (U213, "laion", "recal"), ("triviaqa-ip-0.6", 0.1): (U221, "triviaqa", "recal"),
+             ("triviaqa-ip-0.99", 0.03): (U230, "triviaqa2", "recal"), ("triviaqa-ip-0.99", 0.003): (U230, "triviaqa2", "recal"),
              ("medrag-ip-100k", 0.0003): (U157, "medrag", "session"), ("medrag-ip-100k", 0.001): (U157, "medrag", "session")}
 LAT_QV_RETIME = {("medrag-ip-100k", 0.001): (U159, "medrag")}
 

@@ -33,7 +33,7 @@ CONSTS = [("window", "half", "label window 10,000"), ("window", "double", "label
 def orig_head(cell):
     """seed-0 headline run at the original budget (state outside), the reference of the constants runs"""
     b = D.SWEEP_B[cell]
-    if cell in (D.TQ06, D.TQ099):
+    if cell in (D.TQ06, D.TQ099, D.LAION):
         return D.headline_s0(cell, b)
     for r, i in D.HEAD13[cell]:
         d = D.jget(f"{D.P}{r}/{i}/{cell}_b{b:g}_s0/ogreedy.json")
@@ -385,7 +385,7 @@ def table_sens():
                 r2.append("pending")
         rows += [r1, r2]
     draw_table("table_sensitivity", "Constants varied one at a time (hit change against ReCal, recall of hits range)",
-               header, rows, [1.9, 0.9] + [0.68] * 6, note="Hit change = variant run against the ReCal run of seed 0 with the same accounting: state counted for TriviaQA and MedRAG, original memory budget with state outside for LAION.")
+               header, rows, [1.9, 0.9] + [0.68] * 6, note="Hit change = variant run against the ReCal run of seed 0 with the same accounting: state counted for TriviaQA, LAION and MedRAG.")
 
 
 def table_target():

@@ -47,8 +47,8 @@ tab:eval-ablation, tab:eval-tk, tab:lance and tab:workloads. Ablation and tk rea
 `make_tables.py` rewrites those two files from the bucket
 (`RECAL_SOURCE=bucket`, `RECAL_BUCKET`, AWS credentials).
 
-`workloads --set` picks the run set: `final` (default, state-counted runs), `early_state`,
-`older`, or `pending` (final plus the rounds not yet final).
+`workloads --set` picks the run set: `final` (default, state-counted runs), `early_state`
+or `older`.
 
 The Repeats column is the share of scored requests (after the first 20,000) that exactly repeat an
 earlier request, warm-up included. It is stored in `data/table_workloads.json`. To recompute it,

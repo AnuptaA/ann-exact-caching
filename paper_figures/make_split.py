@@ -22,8 +22,8 @@ U235, U219B = "u235-v14-timed-triviaqa2-b3", "u219b-v14-timed-triviaqa-b1-retry"
 DS_DIR = {"spacev": "spacev", "triviaqa": "triviaqa", "laion": "laion", "medrag": "medrag"}
 
 
-def run_name(cell, share):
-    return f"{cell}_b0.01_ours" if share == 1.0 else f"{cell}_b0.01_phi{share:g}_ours"
+def run_name(cell, share, budget=0.01):
+    return f"{cell}_b{budget:g}_ours" if share == 1.0 else f"{cell}_b{budget:g}_phi{share:g}_ours"
 
 
 def new_source(cell, share):
@@ -46,9 +46,9 @@ def basis(ds, cell):
     return dict(alone_top10_ms=L, deep_list_ms=Ld, source=f"p01e-latency/{ds}/{cell}_base")
 
 
-def new_point(ds, cell, share, bas):
+def new_point(ds, cell, share, bas, budget=0.01):
     rnd, inst = new_source(cell, share)
-    run = run_name(cell, share)
+    run = run_name(cell, share, budget)
     d = D.jget(f"{D.P}{rnd}/{inst}/{run}/ogreedy.json")
     dt, hit = D.timing_means(d["timing"])
     latency = dt + (1 - hit) * bas["deep_list_ms"]
@@ -135,7 +135,11 @@ def laion_csv_points():
         for r in sub:
             share = float(r["share"])
             ms = float(r["node_ms"]) if share == 0.0 else float(r["recal_ms"])
-            if budget == 0.01 and share not in (0.0,):
+            if budget == 0.01 and share != 0.0:
+                continue
+            if budget == 0.1 and share == 1.0:
+                out.append(dict(workload="LAION", cell="rc-diffusiondb", budget=budget, share=share,
+                                **new_point("laion", "rc-diffusiondb", share, basis("laion", "rc-diffusiondb"), budget)))
                 continue
             out.append(dict(workload="LAION", cell="rc-diffusiondb", budget=budget, share=share, status="old", seed=0,
                             source="data/laion_split.csv", latency_ms=ms, speedup=alone / ms,
