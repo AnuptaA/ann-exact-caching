@@ -28,3 +28,14 @@ To read the results bucket instead, set `RECAL_SOURCE=bucket`,
 `RECAL_BUCKET=<bucket name>` and AWS credentials (boto3 also needed); objects are
 cached under `cache/obj` (override with `RECAL_CACHE`). `make_data.py <figure>`
 rewrites `data/results_<figure>.json` from the bucket.
+
+## Tables
+
+| table | command | needs |
+|---|---|---|
+| ablation | `python preview_c.py f7a` (printed shares) | data set |
+| recall target and K | `python preview_c.py tc` and `python preview_c.py f8b` | data set |
+| LanceDB | `python preview_c.py ta` | data set (`results_eval-lance.json`, `lance_baselines_final.csv`) |
+| workloads | `python guarantee_table_v2.py` | results bucket |
+
+Tables are written to `tables/`.

@@ -25,6 +25,7 @@ COMMANDS = {
     "eval-scaling": ["preview_b.py", "f6"],
     "eval-ablation": ["preview_c.py", "f7a"],
     "eval-tk": ["preview_c.py", "f8b"],
+    "eval-lance": ["preview_c.py", "ta"],
 }
 
 

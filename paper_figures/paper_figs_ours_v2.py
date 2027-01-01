@@ -325,7 +325,7 @@ def lance_baselines():
     """{(cell, budget): row} of Aker / Proximity+ / QVCache composed in front of LanceDB, scored against LanceDB's answers
     (lance_baselines_final.csv)"""
     import csv
-    path = Path(__file__).resolve().parent / "lance_baselines_final.csv"
+    path = Path(__file__).resolve().parent / "data" / "lance_baselines_final.csv"
     rows = {}
     with open(path) as f:
         for r in csv.DictReader(f):
