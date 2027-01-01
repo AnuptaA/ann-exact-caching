@@ -27,7 +27,13 @@ REPLAY = [
     ("triviaqa-ip-0.99", 0.01, D.U223, "triviaqa", "ours"),
     ("triviaqa-ip-0.99", 0.1, D.U223, "triviaqa", "ours"),
 ]
-RECAL_OVERRIDE = [("triviaqa-ip-0.6", 0.03, "u228c-v14-replay-ours-triviaqa2-b1", "triviaqa2")]
+RECAL_OVERRIDE = [
+    ("triviaqa-ip-0.6", 0.03, "u228c-v14-replay-ours-triviaqa2-b1", "triviaqa2"),
+    ("spacev-aker-0.99", 0.03, "u202a-v14-anchor-replay-spacev", "spacev"),
+    ("rc-diffusiondb", 0.03, "u215-v14-replay-laion", "laion"),
+    ("triviaqa-ip-0.99", 0.03, "u233-v14-replay-triviaqa2-b2", "triviaqa2"),
+    ("triviaqa-ip-0.99", 0.003, "u233-v14-replay-triviaqa2-b2", "triviaqa2"),
+]
 
 
 def main():
