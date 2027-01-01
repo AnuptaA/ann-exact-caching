@@ -156,8 +156,7 @@ def f2_data(cell, ds):
         n = D.node_latency(ds, cell, b)
         A = r["alone"]["mean"]
         lat[b] = {k: A / v["mean"] for k, v in r.items() if isinstance(v, dict) and k != "alone"}
-        if n:
-            lat[b]["node"] = A / n
+        lat[b]["node"] = A / n
         lat[b]["free"] = 1.0 / (1.0 - r["recal"]["hit"])
         hr = F.hit_ret(cell, ds, b)
         t = {}
@@ -171,9 +170,24 @@ def f2_data(cell, ds):
                     t[sk] = q / base
                 else:
                     say(f"F2 throughput {NAME[cell]} {pct(b)}: {PS[sk][0]} left out (no setting meets the target)")
-        if t:
-            thr[b] = t
+        thr[b] = t
+        for sk in ("recal", "aker", "prox", "qvcache", "node"):
+            for name, got in (("latency", lat[b]), ("throughput", t)):
+                if sk not in got and not D.absent(cell, b, sk):
+                    raise KeyError(f"{name} of {sk} at {cell} {b:g} is missing and not in ABSENT_ON_PURPOSE")
     return lat, thr
+
+
+def points(cell, bs, data, sk):
+    """(x, value) of one system over the budgets; the points in ABSENT_ON_PURPOSE are skipped, any other missing one raises"""
+    out = []
+    for j, b in enumerate(bs):
+        if D.absent(cell, b, sk):
+            continue
+        if sk not in data[b]:
+            raise KeyError(f"{sk} at {cell} {b:g} is missing")
+        out.append((j, data[b][sk]))
+    return out
 
 
 def fig_f2():
@@ -190,19 +204,19 @@ def fig_f2():
             ax.axhline(1.0, color="0.45", ls="--", lw=0.8)
         for sk in SYSKEYS:
             lab, col, mk, ls, lw = PS[sk]
-            pts = [(j, lat[b][sk]) for j, b in enumerate(bs) if sk in lat[b]]
+            pts = points(cell, bs, lat, sk)
             if pts:
                 axl.plot([p[0] for p in pts], [p[1] for p in pts], color=col, marker=mk, ms=3.4, ls=ls, lw=lw * 0.9,
                          zorder=3 if sk == "recal" else 2)
                 allv += [p[1] for p in pts]
-            tp = [(j, thr[b][sk]) for j, b in enumerate(bs) if b in thr and sk in thr[b]]
+            tp = points(cell, bs, thr, sk)
             if tp:
                 axt.plot([p[0] for p in tp], [p[1] for p in tp], color=col, marker=mk, ms=4.5, ls=":", lw=0.7,
                          zorder=3 if sk == "recal" else 2)
                 allv += [p[1] for p in tp]
-        nodes = [(j, lat[b]["node"]) for j, b in enumerate(bs) if "node" in lat[b]]
+        nodes = points(cell, bs, lat, "node")
         axl.plot([p[0] for p in nodes], [p[1] for p in nodes], color=NODE[1], marker=NODE[2], ms=3.4, lw=NODE[4], zorder=2)
-        tn = [(j, thr[b]["node"]) for j, b in enumerate(bs) if b in thr and "node" in thr[b]]
+        tn = points(cell, bs, thr, "node")
         axt.plot([p[0] for p in tn], [p[1] for p in tn], color=NODE[1], marker=NODE[2], ms=4.5, ls=":", lw=0.7, zorder=2)
         allv += [p[1] for p in tn]
         free = [(j, lat[b]["free"]) for j, b in enumerate(bs)]
@@ -210,7 +224,7 @@ def fig_f2():
         allv += [p[1] for p in free]
         for b in bs:
             say(f"F2 {title} {pct(b)} latency: " + " ".join(f"{k} {v:.3f}" for k, v in lat[b].items() if k != "free") +
-                (" | throughput: " + " ".join(f"{k} {v:.3f}" for k, v in thr[b].items()) if b in thr else " | throughput: not measured"))
+                " | throughput: " + " ".join(f"{k} {v:.3f}" for k, v in thr[b].items()))
         axl.set_title(title, loc="left", fontweight="bold")
         colv.append(allv[v0:])
         for ax in (axl, axt):

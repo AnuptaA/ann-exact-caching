@@ -151,20 +151,34 @@ T12D = f"{P}t12d-spacev-aker003-ext-confirm/spacev/spacev-aker-0.6_b0.003_aker_e
 BASE_PICK = {("spacev-aker-0.6", 0.003, "aker"): T12D}
 
 
-def baseline_timed(ds, cell, b, mode):
-    """timed Aker / Proximity+ run; the four cells over the memory budget are read from the pbc7b rerun"""
+def baseline_timed(ds, cell, b, mode, strict=False):
+    """timed Aker / Proximity+ run; the four cells over the memory budget are read from the pbc7b rerun.
+    With strict, a missing file raises"""
     if (cell, b, mode) in BASE_PICK:
-        d = jget(BASE_PICK[(cell, b, mode)])
-        USED[f"baseline {cell} {b:g} {mode}"] = BASE_PICK[(cell, b, mode)]
-        return (d, log_stats(d["log"])) if d else (None, None)
-    if (cell, b) in RERUN_CELLS and not (mode == "prox" and (cell, b) in PROX_OLD):
-        key = f"{P}{RERUN_ROUND}/{ds}/{cell}_b{b:g}_rerun_timed/{mode}/out/aker.json"
-        d = jget(key)
+        key = BASE_PICK[(cell, b, mode)]
         USED[f"baseline {cell} {b:g} {mode}"] = key
-        return (d, log_stats(d["log"])) if d else (None, None)
-    rnd = "p62-aker-newbudgets" if is_newb(ds, b) else AKER_ROUND[ds]
-    d = jget(f"{P}{rnd}/{ds}/{cell}_b{b:g}_{mode}_timed/out/aker.json")
+    elif (cell, b) in RERUN_CELLS and not (mode == "prox" and (cell, b) in PROX_OLD):
+        key = f"{P}{RERUN_ROUND}/{ds}/{cell}_b{b:g}_rerun_timed/{mode}/out/aker.json"
+        USED[f"baseline {cell} {b:g} {mode}"] = key
+    else:
+        rnd = "p62-aker-newbudgets" if is_newb(ds, b) else AKER_ROUND[ds]
+        key = f"{P}{rnd}/{ds}/{cell}_b{b:g}_{mode}_timed/out/aker.json"
+    d = jget(key)
+    if not d and strict:
+        missing_file(f"{mode} timed run of {cell} at {b:g}", key)
     return (d, log_stats(d["log"])) if d else (None, None)
+
+
+# points that the figures leave out on purpose: (cell, budget, system) -> reason
+ABSENT_ON_PURPOSE = {("medrag-ip-100k", 0.0003, "qvcache"): "no QVCache setting meets the target"}
+
+
+def absent(cell, b, system):
+    return (cell, b, system) in ABSENT_ON_PURPOSE
+
+
+def missing_file(what, *keys):
+    raise FileNotFoundError(f"missing data file for {what}: {', '.join(keys)}")
 
 
 QV_FINAL = {}
@@ -270,7 +284,8 @@ def node_latency(ds, cell, b):
                         if m is not None), None)
             scale = alone_latency(ds, cell)[0] / own if own else 1.0
             return float(np.mean(x)) * 1e3 * scale
-    return None
+    missing_file(f"node cache run of {cell} at {b:g}",
+                 *(f"{P}{r}/{ds}/{cell}_b{b:g}_node/backend_s50_lat.npy" for r in (head,) + NODE_ROUNDS))
 
 
 def timing_means(t):
@@ -286,10 +301,10 @@ def _timing_stats(d, miss_ms):
 
 
 def qv_timed_file(ds, cell, b):
-    """timed run of the reported setting; None when no timed run exists for that setting"""
+    """timed run of the reported setting; raises when there is none"""
     q = qv_final(cell, b)
     if q is None:
-        return None
+        missing_file(f"QVCache final selection of {cell} at {b:g}", f"{QV_FINAL.get((cell, b))}")
     pre = f"{P}qvcache-timed/{ds}/{cell}_b{b:g}/"
     want = f"{pre}timed_{q['setting']}.json"
     if _exists(want):
@@ -298,17 +313,25 @@ def qv_timed_file(ds, cell, b):
         live = next((k for k in _live(pre) if k == want), None)
         if live:
             return live
-    return _t02_timed(cell, b, q["setting"])
+    key = _t02_timed(ds, cell, b, q["setting"])
+    if key is None:
+        missing_file(f"QVCache timed run of {cell} at {b:g}", want,
+                     *(f"{T02}{ds}/baseline_runs_copy/files/{s}/{cell}/b{b:g}/runs/timed_{q['setting']}.json" for s in T02_STORES))
+    return key
 
 
-def _t02_timed(cell, b, setting):
-    """timed run of the same setting in the t02 copy of the tuning store"""
+T02_STORES = ("qvcache_det_diskann_pbcc2", "qvcache_det_diskann")
+
+
+def _t02_timed(ds, cell, b, setting):
+    """key of the timed run of the same setting in the t02 copy of the tuning store; None if there is none"""
     if SOURCE == "snapshot":
         return snap()["t02"].get(f"{cell}|{b:g}|{setting}")
-    root = CACHE / T02
-    hits = sorted(root.glob(f"*/baseline_runs_copy/files/qvcache_det_diskann*/{cell}/b{b:g}/runs/timed_{setting}.json")) \
-        if root.exists() else []
-    return str(hits[0].relative_to(CACHE)) if hits else None
+    for store in T02_STORES:
+        key = f"{T02}{ds}/baseline_runs_copy/files/{store}/{cell}/b{b:g}/runs/timed_{setting}.json"
+        if _exists(key):
+            return key
+    return None
 
 
 P07_DIR = {"spacev": "spacev", "laion": "laion", "medrag": "medrag", "triviaqa": "triviaqa-spacev"}
@@ -850,31 +873,39 @@ def _session_latency(cell, b, st):
     L, Ld = alone_latency(i, cell)
     res = {"alone": dict(mean=L)}
     d = jget(f"{pre}{cell}_b{b:g}_ours/ogreedy.json")
+    if not d:
+        missing_file(f"ReCal timed run of {cell} at {b:g}", f"{pre}{cell}_b{b:g}_ours/ogreedy.json")
     USED[f"latency {cell} {b:g}"] = f"{pre}{cell}_b{b:g}_ours/ogreedy.json"
     res["recal"] = _timing_stats(d, Ld)
     res["recal"]["ret"] = log_stats(d["log"])["ret"]
     for key in ("aker", "prox"):
         k = f"{pre}{cell}_b{b:g}_{key}_timed/out/aker.json"
         d = jget(k)
+        if not d:
+            missing_file(f"{key} timed run of {cell} at {b:g}", k)
         USED[f"latency {key} {cell} {b:g}"] = k
         lg = d["log"]
         ret = sum(e.get("served_retention_backend_sum", e["served_retention_sum"]) for e in lg) / sum(e["served"] for e in lg)
         if unmet(ret):
+            _check_absent(cell, b, key)
             res[key + "_unmet"] = ret
         else:
             res[key] = _timing_stats(d, L)
             res[key]["ret"] = ret
+    if absent(cell, b, "qvcache"):
+        return res
     qr = LAT_QV_RETIME.get((cell, b))
     qpre = f"{P}{qr[0]}/{qr[1]}/" if qr else pre
     k = f"{qpre}{cell}_b{b:g}_qvcache_timed/timed.json"
     d, f = jget(k), jget(f"{qpre}{cell}_b{b:g}_qvcache_timed/final.json")
-    if d and f:
-        USED[f"latency qvcache {cell} {b:g}"] = k
-        Lq = _mean_ms(f"{qpre}{cell}_base_ref/backend_s50_lat.npy") if qr else L
-        res["qvcache"] = _timing_stats(d, Lq)
-        res["qvcache"]["ret"] = f["retention_mean"]
-        # keep the ratio to the session's own alone-latency when the retime is from another session
-        res["qvcache"]["mean"] *= L / Lq
+    if not (d and f):
+        missing_file(f"QVCache timed run of {cell} at {b:g}", k, f"{qpre}{cell}_b{b:g}_qvcache_timed/final.json")
+    USED[f"latency qvcache {cell} {b:g}"] = k
+    Lq = _mean_ms(f"{qpre}{cell}_base_ref/backend_s50_lat.npy") if qr else L
+    res["qvcache"] = _timing_stats(d, Lq)
+    res["qvcache"]["ret"] = f["retention_mean"]
+    # keep the ratio to the session's own alone-latency when the retime is from another session
+    res["qvcache"]["mean"] *= L / Lq
     return res
 
 
@@ -887,25 +918,34 @@ def latency_cell(ds, cell, b):
     res = {"alone": dict(mean=L)}
     new = [f"{P}{st[0]}/{st[1]}/{cell}_b{b:g}_ours/ogreedy.json"] if st else []
     d = _rj(f"latency {cell} {b:g}", *new, *_timed_key(cell, b))
-    if d:
-        res["recal"] = _timing_stats(d, Ld)
-        res["recal"]["ret"] = log_stats(d["log"])["ret"]
+    if not d:
+        missing_file(f"ReCal timed run of {cell} at {b:g}", *new, *_timed_key(cell, b))
+    res["recal"] = _timing_stats(d, Ld)
+    res["recal"]["ret"] = log_stats(d["log"])["ret"]
     for key in ("aker", "prox"):
-        d, s = baseline_timed(ds, cell, b, key)
-        if d and unmet(s["ret"]):
+        d, s = baseline_timed(ds, cell, b, key, strict=True)
+        if unmet(s["ret"]):
+            _check_absent(cell, b, key)
             res[key + "_unmet"] = s["ret"]
-        elif d:
+        else:
             res[key] = _timing_stats(d, L)
             res[key]["ret"] = s["ret"]
     q = qv_final(cell, b)
-    if q and not q["meets"]:
+    if q is None:
+        missing_file(f"QVCache final selection of {cell} at {b:g}", f"{QV_FINAL.get((cell, b))}")
+    if not q["meets"]:
+        _check_absent(cell, b, "qvcache")
         res["qvcache_unmet"] = q["ret"]
-    k = qv_timed_file(ds, cell, b) if (q is None or q["meets"]) else None
-    if k:
-        d = jget(k)
+    else:
+        d = jget(qv_timed_file(ds, cell, b))
         res["qvcache"] = _timing_stats(d, L)
         res["qvcache"]["ret"] = float(np.mean(d["retention"]))
     return res
+
+
+def _check_absent(cell, b, system):
+    if not absent(cell, b, system):
+        raise ValueError(f"{system} at {cell} {b:g} does not meet the target and is not in ABSENT_ON_PURPOSE")
 
 
 def replay_cell(cell, ds):
@@ -917,24 +957,37 @@ def replay_cell(cell, ds):
            "triviaqa": f"{P}p06e-tq-replay/triviaqa/{cell}_replay_all/replay.json"}[ds]
     out = {}
     r, i, nm = REPLAY13[cell]
-    for x in _rj(f"replay {cell}", f"{P}{r}/{i}/{cell}_{nm}/replay.json") or []:
+    main_key = f"{P}{r}/{i}/{cell}_{nm}/replay.json"
+    USED[f"replay {cell}"] = main_key
+    for x in _replay_file(f"replay {cell}", main_key):
         out[x["arm"]] = (x["n"] / x["wall_s"], x["hit_rate"])
     best = QV_REPLAY_BEST.get(cell)
-    srcs = ([jget(best)] if best else []) + [jget(old)] + (
-        [jget(f"{P}p40-qv-replay-10pct/spacev/{cell}_replay_qv10/replay.json")] if ds == "spacev" else []) + (
-        [jget(f"{P}p01e-latency/triviaqa/{cell}_replay_ours/replay.json")] if ds == "triviaqa" else []) + (
-        [jget(f"{P}p9zza-latency-v6/medrag/{cell}_replay_ours/replay.json")] if ds == "medrag" else [])
-    for rep in srcs:
-        for x in rep or []:
+    files = ([best] if best else []) + [old]
+    if ds == "spacev":
+        files.append(f"{P}p40-qv-replay-10pct/spacev/{cell}_replay_qv10/replay.json")
+    if ds == "triviaqa":
+        files.append(f"{P}p01e-latency/triviaqa/{cell}_replay_ours/replay.json")
+    if ds == "medrag":
+        files.append(f"{P}p9zza-latency-v6/medrag/{cell}_replay_ours/replay.json")
+    for rep in (_replay_file(f"replay {cell}", k) for k in files):
+        for x in rep:
             if x["arm"].startswith("qvcache@") and not _qv_arm_current(cell, x):
                 REPLAY_MISSING.add((cell, x["arm"]))
                 continue
             out.setdefault(x["arm"], (x["n"] / x["wall_s"], x["hit_rate"]))
     REPLAY_MISSING.difference_update({(cell, a) for a in out})
-    for x in _rj(f"replay state {cell}", *REPLAY_STATE.get(cell, [])) or []:
-        if x["arm"].startswith("ours@"):
-            out[x["arm"]] = (x["n"] / x["wall_s"], x["hit_rate"])
+    for key in REPLAY_STATE.get(cell, []):
+        for x in _replay_file(f"replay state {cell}", key):
+            if x["arm"].startswith("ours@"):
+                out[x["arm"]] = (x["n"] / x["wall_s"], x["hit_rate"])
     return out
+
+
+def _replay_file(what, key):
+    d = jget(key)
+    if not d:
+        missing_file(what, key)
+    return d
 
 
 REPLAY_MISSING = set()

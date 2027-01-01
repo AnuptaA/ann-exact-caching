@@ -211,8 +211,8 @@ def live(prefix):
     return r
 
 
-def t02(cell, b, setting):
-    rec["t02"][f"{cell}|{b:g}|{setting}"] = r = orig["t02"](cell, b, setting)
+def t02(ds, cell, b, setting):
+    rec["t02"][f"{cell}|{b:g}|{setting}"] = r = orig["t02"](ds, cell, b, setting)
     return r
 
 

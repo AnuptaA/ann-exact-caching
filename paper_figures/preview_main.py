@@ -88,18 +88,18 @@ def main():
             ax.axhline(1.0, color="0.45", ls="--", lw=0.8)
         for sk in SYSKEYS:
             lab, col, mk, ls, lw = PS[sk]
-            pts = [(j, lat[b][sk]) for j, b in enumerate(bs) if sk in lat[b]]
+            pts = A.points(cell, bs, lat, sk)
             if pts:
                 axl.plot([p[0] for p in pts], [p[1] for p in pts], color=col, marker=mk, ms=3.4, ls=ls, lw=lw * 0.9,
                          zorder=3 if sk == "recal" else 2)
                 lv += [p[1] for p in pts]
-            tp = [(j, thr[b][sk]) for j, b in enumerate(bs) if b in thr and sk in thr[b]]
+            tp = A.points(cell, bs, thr, sk)
             if tp:
                 axt.plot([p[0] for p in tp], [p[1] for p in tp], color=col, marker=mk, ms=3.4, ls=ls, lw=lw * 0.9,
                          zorder=3 if sk == "recal" else 2)
                 tv += [p[1] for p in tp]
         for ax, src, vals in ((axl, lat, lv), (axt, thr, tv)):
-            nodes = [(j, src[b]["node"]) for j, b in enumerate(bs) if b in src and "node" in src[b]]
+            nodes = A.points(cell, bs, src, "node")
             ax.plot([p[0] for p in nodes], [p[1] for p in nodes], color=NODE[1], marker=NODE[2], ms=3.4, lw=NODE[4], zorder=2)
             vals += [p[1] for p in nodes]
         free = [(j, lat[b]["free"]) for j, b in enumerate(bs)]
@@ -110,6 +110,12 @@ def main():
         for ax in (axl, axt):
             log_ticks(ax, both)
             ax.grid(alpha=0.3)
+            # a point left out on purpose gets the cross of the hit-rate row, on the bottom axis line (outside the y range)
+            for j, b in enumerate(bs):
+                for sk in SYSKEYS:
+                    if A.D.absent(cell, b, sk):
+                        ax.plot(j, ax.get_ylim()[0], marker="x", ms=A.CROSS_MS, mec=PS[sk][1], mew=1.4, ls="none",
+                                zorder=6, clip_on=False)
         for ax in (axh, axl, axt):
             figstyle.cat_x(ax, [f"{100 * b:g}" for b in bs])
             ax.set_xlim(-0.5, len(bs) - 0.5)    # 12-31: room at both ends, so that the band's labels stay inside the frame
