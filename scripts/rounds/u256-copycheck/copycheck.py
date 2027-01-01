@@ -14,6 +14,7 @@ from pathlib import Path
 RUNS = Path(os.environ.get("RECAL_RUNS", "/data/runs/final"))
 BUCKET = os.environ["RECAL_BUCKET"]
 MD5_LIMIT = 256 * 1024 * 1024
+DRY = os.environ.get("RECAL_COPYCHECK_DRY") == "1"
 LABEL_FALLBACK = {"spacev": "spacev-on-spacev", "triviaqa": "triviaqa", "laion": "laion", "medrag": "medrag",
                   "triviaqa2": "triviaqa2", "triviaqa3": "triviaqa3"}
 
@@ -105,7 +106,8 @@ def main(machine: str) -> int:
                 continue
             missing += 1
             key = f"runs/final/{rnd}/{label}/{rest}"
-            aws("s3", "cp", str(p), f"s3://{BUCKET}/{key}", "--only-show-errors")
+            if not DRY:
+                aws("s3", "cp", str(p), f"s3://{BUCKET}/{key}", "--only-show-errors")
             copied += 1
             rows.append((rnd, rel, size, sumtxt, "UPLOADED"))
     folders = other_folders(machine)
@@ -114,7 +116,7 @@ def main(machine: str) -> int:
     out = Path(f"/tmp/copycheck-{machine}.tsv")
     out.write_text("".join("\t".join(str(c) for c in r) + "\n" for r in rows))
     (Path("/tmp") / f"copycheck-{machine}.json").write_text(json.dumps(summary, indent=1))
-    for name in (out.name, f"copycheck-{machine}.json"):
+    for name in () if DRY else (out.name, f"copycheck-{machine}.json"):
         aws("s3", "cp", f"/tmp/{name}", f"s3://{BUCKET}/ops/status/copycheck/{name}", "--only-show-errors")
     print(f"COPY CHECK {machine}: {json.dumps({k: v for k, v in summary.items() if k != 'other_folders'})}", flush=True)
     return 0
