@@ -1,6 +1,6 @@
 {
  "seed": 0,
- "note": "Misses are charged DiskANN's own time (deep-list mean, p01e base run), one pair per workload. Latency = cache-path mean + (1 - hit) x deep-list mean; speedup = top-10 mean / latency. Status: final = new seed-0 run, old = previous value, waiting = no value, marker = state exceeds the share, record = kept for reference, not plotted. MedRAG shares 1/4, 1/2, 3/4 (u251m) count ReCal's state by the worst-case-batch rule (B); the MedRAG full share (u157) uses the logged-state rule (A). node_arm_speedup is DiskANN with the node cache of the same share (u250m), on the same basis.",
+ "note": "Misses are charged DiskANN's own time (deep-list mean, p01e base run; MedRAG: the u157 base_ref run), one pair per workload. Latency = cache-path mean + (1 - hit) x deep-list mean; speedup = top-10 mean / latency. Status: final = new seed-0 run, old = previous value, waiting = no value, marker = state exceeds the share, record = kept for reference, not plotted. MedRAG budgets (shares and full share) count ReCal's state by the worst-case batch: per-part maximum plus one worst-case batch, floored, margin 0.10 (rule B); the records (u209, u250m 3/4) use the logged-state rule (A). node_arm_speedup is DiskANN with the node cache of the same share (u250m), on the same basis.",
  "basis": {
   "spacev-aker-0.6": {
    "alone_top10_ms": 10.658486734391772,
@@ -338,7 +338,7 @@
    "cache_path_ms": 1.131228752512834,
    "latency_ms": 4.134126881828456,
    "speedup": 3.084674714783899,
-   "state_rule": "A"
+   "state_rule": "B"
   },
   {
    "workload": "MedRAG",

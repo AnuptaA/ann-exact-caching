@@ -113,7 +113,7 @@ def points_1pct():
             if new_source(cell, share):
                 pt.update(new_point(ds, cell, share, bas))
                 if cell == "medrag-ip-100k":
-                    pt["state_rule"] = "A" if share == 1.0 else "B"
+                    pt["state_rule"] = "B"
                     if share < 1.0:
                         node = D._mean_ms(f"{D.P}{U250M}/medrag/{cell}_b0.001_phi{share:g}_node/backend_s50_lat.npy")
                         pt["node_arm_speedup"] = bas["alone_top10_ms"] / node
@@ -178,12 +178,13 @@ def main():
     pts, bases = points_1pct()
     pts += laion_csv_points()
     records = medrag_records(bases["medrag-ip-100k"])
-    doc = dict(seed=0, note=("Misses are charged DiskANN's own time (deep-list mean, p01e base run), one pair per workload. "
+    doc = dict(seed=0, note=("Misses are charged DiskANN's own time (deep-list mean, p01e base run; MedRAG: the u157 base_ref run), one pair per workload. "
                              "Latency = cache-path mean + (1 - hit) x deep-list mean; speedup = top-10 mean / latency. "
                              "Status: final = new seed-0 run, old = previous value, waiting = no value, "
                              "marker = state exceeds the share, record = kept for reference, not plotted. "
-                             "MedRAG shares 1/4, 1/2, 3/4 (u251m) count ReCal's state by the worst-case-batch rule (B); "
-                             "the MedRAG full share (u157) uses the logged-state rule (A). node_arm_speedup is DiskANN "
+                             "MedRAG budgets (shares and full share) count ReCal's state by the worst-case batch: per-part "
+                             "maximum plus one worst-case batch, floored, margin 0.10 (rule B); the records (u209, u250m 3/4) "
+                             "use the logged-state rule (A). node_arm_speedup is DiskANN "
                              "with the node cache of the same share (u250m), on the same basis."),
                basis=bases, points=pts, records=records)
     (HERE / "data" / "split_seed0.json").write_text(json.dumps(doc, indent=1) + "\n")
