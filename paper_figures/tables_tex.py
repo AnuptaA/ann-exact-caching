@@ -6,8 +6,8 @@ Usage: python tables_tex.py {ablation,tk,lance,workloads,all} [--set final|early
 Ablation and tk read the figure snapshots (data/results_eval-*.json); lance and workloads read
 data/table_lance.json and data/table_workloads.json (recorded by make_tables.py). --streams
 recomputes the Repeats column from the workload streams (see repeats.py) instead of the recorded one.
---round twice (default) rounds ratios and shares in two steps, as the published cells were;
---round once rounds the unrounded value a single time.
+--round once (default) rounds the unrounded value a single time, half up;
+--round twice rounds ratios and shares in two steps, as the earlier published cells were.
 """
 import argparse
 import json
@@ -35,33 +35,37 @@ WORKLOAD_NAMES = {
     "triviaqa-ip-0.99": "TriviaQA 0.99", "rc-diffusiondb": "LAION", "medrag-ip-100k": "MedRAG",
 }
 DAGGER = "$\\dagger$"
-ROUND = {"mode": "twice"}
+ROUND = {"mode": "once"}
 RAW = {}
 
 
-def round_twice(x: float, first: int, second: int) -> str:
-    """Half-up rounding in two steps (the published cells) or, with --round once, in one"""
+def round_half_up(x: float, digits: int) -> str:
+    return str(Decimal(repr(x)).quantize(Decimal(1).scaleb(-digits), ROUND_HALF_UP))
+
+
+def round_cell(x: float, first: int, second: int) -> str:
+    """Half-up rounding in one step (default) or, with --round twice, in two"""
     if ROUND["mode"] == "once":
-        return str(Decimal(repr(x)).quantize(Decimal(1).scaleb(-second), ROUND_HALF_UP))
+        return round_half_up(x, second)
     step = Decimal(repr(x)).quantize(Decimal(1).scaleb(-first), ROUND_HALF_UP)
     return str(step.quantize(Decimal(1).scaleb(-second), ROUND_HALF_UP))
 
 
 def ratio_cell(ratio: float) -> str:
-    return "$>$50" if ratio > 50 else round_twice(ratio, 2, 1)
+    return "$>$50" if ratio > 50 else round_cell(ratio, 2, 1)
 
 
 def ablation_cells() -> dict:
     """{row label: [cell per workload]}, first row is ReCal's hit rate"""
     full = {t: C.run_stats(D.ablation_run(ds, cell, "final")) for t, cell, ds in C.ABL_WORK}
-    rows = {"ReCal's hit rate": [f"{100 * full[t]['hit']:.1f}\\%" for t, _, _ in C.ABL_WORK]}
+    rows = {"ReCal's hit rate": [f"{round_half_up(100 * full[t]['hit'], 1)}\\%" for t, _, _ in C.ABL_WORK]}
     RAW["ablation"] = {"ReCal's hit rate": [f"{100 * full[t]['hit']:.3f}" for t, _, _ in C.ABL_WORK]}
     for key in VARIANT_LABELS:
         cells, raw = [], []
         for t, cell, ds in C.ABL_WORK:
             r = C.run_stats(D.ablation_run(ds, cell, key))
             raw.append(f"{100 * r['hit'] / full[t]['hit']:.3f}")
-            share = round_twice(100 * r["hit"] / full[t]["hit"], 1, 0)
+            share = round_cell(100 * r["hit"] / full[t]["hit"], 1, 0)
             cells.append(share + (DAGGER if abs(r["ret"] - full[t]["ret"]) > 0.01 else ""))
         rows[VARIANT_LABELS[key]] = cells
         RAW["ablation"][VARIANT_LABELS[key]] = raw
@@ -131,7 +135,8 @@ def lance_cells() -> list:
             normal = r["normal_ms"]
             best = [normal / (b["cache_ms"] + (1 - b["hit"]) * normal)
                     for b in r["baselines"].values() if b["recall"] >= T - TOL - 1e-9]
-            parts += [f"{r['recal_speedup']:.2f}$\\times$", f"{max(best):.2f}$\\times$" if best else "--"]
+            parts += [f"{round_half_up(r['recal_speedup'], 2)}$\\times$",
+                      f"{round_half_up(max(best), 2)}$\\times$" if best else "--"]
             raw += [f"{r['recal_speedup']:.3f}", f"{max(best):.3f}" if best else "--"]
         RAW.setdefault("lance", {})[cell] = raw
         out.append((WORKLOAD_NAMES[cell], parts))
@@ -144,7 +149,7 @@ def print_lance() -> None:
         print("% raw " + " ".join(RAW["lance"][cell]))
     rows = json.loads((HERE / "data" / "table_lance.json").read_text())["rows"]
     recalls = [r["recal_recall"] for r in rows]
-    print(f"-- recall of hits {min(recalls):.3f} to {max(recalls):.3f}")
+    print(f"-- recall of hits {round_half_up(min(recalls), 3)} to {round_half_up(max(recalls), 3)}")
 
 
 def workload_cells(run_set: str, streams: Path | None) -> list:
@@ -157,8 +162,8 @@ def workload_cells(run_set: str, streams: Path | None) -> list:
         rec = [r["recall"] for r in runs]
         below = sum(r["below"] for r in runs)
         windows = sum(r["windows"] for r in runs)
-        share = "--" if shares is None else ("0" if shares[cell] == 0 else f"{100 * shares[cell]:.1f}")
-        out.append((WORKLOAD_NAMES[cell], VECTORS[cell], share, f"{min(rec):.3f}--{max(rec):.3f}",
+        share = "--" if shares is None else ("0" if shares[cell] == 0 else round_half_up(100 * shares[cell], 1))
+        out.append((WORKLOAD_NAMES[cell], VECTORS[cell], share, f"{round_half_up(min(rec), 3)}--{round_half_up(max(rec), 3)}",
                     f"{below} of {windows}", len(runs)))
     return out
 
@@ -173,7 +178,7 @@ def main() -> None:
     ap.add_argument("table", choices=["ablation", "tk", "lance", "workloads", "all"])
     ap.add_argument("--set", default="final", choices=["final", "early_state", "older"])
     ap.add_argument("--streams", type=Path)
-    ap.add_argument("--round", default="twice", choices=["twice", "once"])
+    ap.add_argument("--round", default="once", choices=["once", "twice"])
     a = ap.parse_args()
     ROUND["mode"] = a.round
     for name, fn in [("ablation", print_ablation), ("tk", print_tk), ("lance", print_lance),

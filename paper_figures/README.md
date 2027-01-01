@@ -46,6 +46,7 @@ tab:eval-ablation, tab:eval-tk, tab:lance and tab:workloads. Ablation and tk rea
 `data/results_eval-*.json` snapshots; lance and workloads read `data/table_lance.json` and
 `data/table_workloads.json`, which hold every cell with its source run.
 Each ablation, tk and lance row is followed by a `% raw` line with the unrounded ratios (3 decimals).
+Cells are rounded once, half up, from the unrounded value. `--round twice` rounds in two steps (ratios to 2 decimals, then 1; shares to 1, then 0), as the earlier published cells were.
 `make_tables.py` rewrites those two files from the bucket
 (`RECAL_SOURCE=bucket`, `RECAL_BUCKET`, AWS credentials).
 
