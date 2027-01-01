@@ -150,5 +150,59 @@
   "hit": {
    "recal": 0.8517128343717939
   }
+ },
+ "spacev-aker-0.6|0.1": {
+  "source": "u203-v14-timed-spacev",
+  "qps": {
+   "recal": 115.353
+  },
+  "hit": {
+   "recal": 0.2957142499937489
+  }
+ },
+ "spacev-aker-0.99|0.1": {
+  "source": "u203-v14-timed-spacev",
+  "qps": {
+   "recal": 217.225
+  },
+  "hit": {
+   "recal": 0.6132295135324604
+  }
+ },
+ "rc-diffusiondb|0.01": {
+  "source": "u213-v14-timed-laion",
+  "qps": {
+   "recal": 47.894
+  },
+  "hit": {
+   "recal": 0.4354375
+  }
+ },
+ "rc-diffusiondb|0.1": {
+  "source": "u213-v14-timed-laion",
+  "qps": {
+   "recal": 85.901
+  },
+  "hit": {
+   "recal": 0.7464
+  }
+ },
+ "triviaqa-ip-0.6|0.01": {
+  "source": "u219b-v14-timed-triviaqa-b1-retry",
+  "qps": {
+   "recal": 16.496
+  },
+  "hit": {
+   "recal": 0.29424192419241924
+  }
+ },
+ "medrag-ip-100k|0.003": {
+  "source": "u209-v14-timed-medrag",
+  "qps": {
+   "recal": 406.696
+  },
+  "hit": {
+   "recal": 0.9195125
+  }
  }
 }

@@ -26,6 +26,12 @@ REPLAY = [
     ("triviaqa-ip-0.6", 0.1, "u221-v14-timed-triviaqa-b2", "triviaqa", "ours"),
     ("triviaqa-ip-0.99", 0.01, D.U223, "triviaqa", "ours"),
     ("triviaqa-ip-0.99", 0.1, D.U223, "triviaqa", "ours"),
+    ("spacev-aker-0.6", 0.1, D.U203, "spacev", "ours"),
+    ("spacev-aker-0.99", 0.1, D.U203, "spacev", "ours"),
+    ("rc-diffusiondb", 0.01, D.U213, "laion", "ours"),
+    ("rc-diffusiondb", 0.1, D.U213, "laion", "ours"),
+    ("triviaqa-ip-0.6", 0.01, D.U219B, "triviaqa", "ours"),
+    ("medrag-ip-100k", 0.003, D.U209, "medrag", "ours"),
 ]
 RECAL_OVERRIDE = [
     ("triviaqa-ip-0.6", 0.03, "u228c-v14-replay-ours-triviaqa2-b1", "triviaqa2"),

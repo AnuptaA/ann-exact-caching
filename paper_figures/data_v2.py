@@ -240,9 +240,16 @@ def _exists(key):
     return True
 
 
+HEAD_PAIR_ROUND = {"medrag-ip-100k": "u157-recal-state-timed-medrag4"}
+
+
 def alone_latency(ds, cell):
-    """(top-10 alone latency, deep-list alone latency) in ms from the p01e base step"""
-    pre = f"{P}p01e-latency/{ds}/{cell}_base/"
+    """(top-10 alone latency, deep-list alone latency) in ms: the headline pair of the workload.
+    p01e base step; MedRAG: u157 base_ref"""
+    if cell in HEAD_PAIR_ROUND:
+        pre = f"{P}{HEAD_PAIR_ROUND[cell]}/{ds}/{cell}_base_ref/"
+    else:
+        pre = f"{P}p01e-latency/{ds}/{cell}_base/"
     return (float(np.mean(npget(pre + "backend_s50_lat.npy"))) * 1e3,
             float(np.mean(npget(pre + "backend_deep_lat.npy"))) * 1e3)
 
@@ -251,14 +258,18 @@ NODE_ROUNDS = ("p01e-latency", "p63-latency-newbudgets", "p9zj-newbudgets-v6-tq"
 
 
 def node_latency(ds, cell, b):
-    """mean top-10 latency (ms) of DiskANN with the whole budget b as node cache (timed on a 1,600-query sample)"""
-    st = LAT_STATE.get((cell, b))
-    for r in ((st[0],) if st and st[2] == "session" else ()) + NODE_ROUNDS:
+    """mean top-10 latency (ms) of DiskANN with the whole budget b as node cache (timed on a 1,600-query sample),
+    on the headline pair: a run from another session is scaled by headline alone / alone of its own session"""
+    head = HEAD_PAIR_ROUND.get(cell, "p01e-latency")
+    for r in (head,) + NODE_ROUNDS:
         key = f"{P}{r}/{ds}/{cell}_b{b:g}_node/backend_s50_lat.npy"
         x = npget(key)
         if x is not None:
             USED[f"node {cell} {b:g}"] = key
-            return float(np.mean(x)) * 1e3
+            own = next((m for m in (_mean_ms(f"{P}{r}/{ds}/{cell}_{n}/backend_s50_lat.npy") for n in ("base_ref", "base"))
+                        if m is not None), None)
+            scale = alone_latency(ds, cell)[0] / own if own else 1.0
+            return float(np.mean(x)) * 1e3 * scale
     return None
 
 
@@ -833,10 +844,10 @@ def _mean_ms(key):
 
 
 def _session_latency(cell, b, st):
-    """every system from one rerun session: alone from its base_ref, composed with that session's alone-latency"""
+    """every system from one rerun session, composed with the headline alone-latency pair"""
     r, i, _ = st
     pre = f"{P}{r}/{i}/"
-    L, Ld = (_mean_ms(f"{pre}{cell}_base_ref/backend_{n}_lat.npy") for n in ("s50", "deep"))
+    L, Ld = alone_latency(i, cell)
     res = {"alone": dict(mean=L)}
     d = jget(f"{pre}{cell}_b{b:g}_ours/ogreedy.json")
     USED[f"latency {cell} {b:g}"] = f"{pre}{cell}_b{b:g}_ours/ogreedy.json"
@@ -978,7 +989,12 @@ def lance_reports():
                 add_normal_only_rule(r)
                 out.append(r)
     out = [r for r in out if not (r["cell"] in LANCE_STATE and r["budget"] in (None, SWEEP_B[r["cell"]]))]
-    return out + [state_lance_report(c) for c in LANCE_STATE]
+    out += [state_lance_report(c) for c in LANCE_STATE]
+    for r in out:
+        b = r["budget"] if r["budget"] is not None else SWEEP_B[r["cell"]]
+        if (r["cell"], b) in LANCE_V14:
+            v14_lance_report(r, *LANCE_V14[(r["cell"], b)])
+    return out
 
 
 def add_normal_only_rule(r):
@@ -1011,6 +1027,28 @@ def state_lance_report(cell):
              normal_ms=alone["normal"]["mean_ms"], deep_ms=alone["deep_R100"]["mean_ms"])
     add_normal_only_rule(r)
     return r
+
+
+U203_LANCE, U213_LANCE = "u203-v14-timed-spacev", "u213-v14-timed-laion"
+# state-counted v14 timed runs: ReCal's hit and cache-path time; LanceDB alone (normal_ms) stays with the report replaced
+LANCE_V14 = {}
+for _c, _i in (("spacev-aker-0.6", "spacev"), ("spacev-aker-0.99", "spacev"), ("triviaqa-ip-0.6", "triviaqa-spacev"),
+               ("triviaqa-ip-0.99", "triviaqa-spacev")):
+    LANCE_V14[(_c, 0.01)] = (U203_LANCE, _i, f"{_c}_R100_lancepq_timed_s0")
+    LANCE_V14[(_c, 0.1)] = (U203_LANCE, _i, f"{_c}_b0.1_R100_lancepq_timed_s0")
+LANCE_V14[("rc-diffusiondb", 0.01)] = (U213_LANCE, "laion", "rc-diffusiondb_R100_lancepq_timed_s0")
+LANCE_V14[("rc-diffusiondb", 0.1)] = (U213_LANCE, "laion", "rc-diffusiondb_b0.1_R100_lancepq_timed_s0")
+
+
+def v14_lance_report(r, rnd, inst, run):
+    k = f"{P}{rnd}/{inst}/{run}/ogreedy.json"
+    d = jget(k)
+    t = d["timing"]
+    st = log_stats(d["log"])
+    USED[f"lance {run}"] = k
+    r.update(round=rnd, sub=inst, key=k.replace(P, ""), hit_rate=t["hit_rate_timed"], cache_ms=timing_means(t)[0],
+             seeds={"0": dict(hit=st["hit"], recall_of_hits=st["ret"])})
+    add_normal_only_rule(r)
 
 
 SCALE13 = {("0.6", "0.01"): ["p99zzs5-v13-scaling06-small", "p99-v6-scaling"], ("0.6", "0.1"): ["p99zzs5-v13-scaling06-small", "p99zzsi-v13-scaling06-100m10-30m10"],

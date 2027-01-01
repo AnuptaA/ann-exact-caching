@@ -77,8 +77,7 @@ def held_full(ds, cell, b):
     st = D.LAT_STATE.get((cell, b))
     if st and st[2] == "session":
         pre = f"{D.P}{st[0]}/{st[1]}/"
-        alone = D._mean_ms(f"{pre}{cell}_base_ref/backend_s50_lat.npy")
-        deep = D._mean_ms(f"{pre}{cell}_base_ref/backend_deep_lat.npy")
+        alone, deep = D.alone_latency(ds, cell)
         key = f"{pre}{cell}_b{b:g}_ours/ogreedy.json"
         d = D.jget(key)
     else:
@@ -134,7 +133,7 @@ def points_1pct():
         node = D.node_latency(ds, cell, D.SWEEP_B[cell])
         st = D.LAT_STATE.get((cell, D.SWEEP_B[cell]))
         if st and st[2] == "session" and cell != "rc-diffusiondb":
-            alone = D._mean_ms(f"{D.P}{st[0]}/{st[1]}/{cell}_base_ref/backend_s50_lat.npy")
+            alone = D.alone_latency(ds, cell)[0]
             out.append(dict(workload=name, cell=cell, budget=D.SWEEP_B[cell], share=0.0, status="old", seed=0,
                             source="node cache only", speedup=alone / node, latency_ms=node))
     return out, bases
