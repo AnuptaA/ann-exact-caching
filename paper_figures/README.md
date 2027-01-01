@@ -38,6 +38,9 @@ time from the p01e base run, one pair of times per workload.
 writes `out/<name>.pdf`). `figures_old/` holds the previous PDFs and the previous snapshots of the
 figures that changed, before the state-counted runs replaced the older ones.
 Files with the suffix `_9cc862b` are the versions before the last latency, throughput and split updates.
+A missing data file stops the figure scripts and the snapshot builder with an error that names the file. The only points left out
+on purpose are listed in `ABSENT_ON_PURPOSE` in `data_v2.py` (QVCache at MedRAG 0.03%, where no setting meets the target); eval-main draws a cross
+for them.
 
 ## Tables
 
