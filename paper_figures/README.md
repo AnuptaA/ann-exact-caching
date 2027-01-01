@@ -16,6 +16,7 @@ Scripts for the figures of the paper. Run each command from this folder.
 | eval-scaling | `python preview_b.py f6` | yes |
 | eval-ablation | `python preview_c.py f7a` | yes |
 | eval-tk | `python preview_c.py f8b` | yes |
+| eval-split | `python preview_b.py f3` | yes (`data/split_seed0.json`) |
 
 The diagrams need only numpy and matplotlib. Each also accepts a second
 argument `OUT.png`.
@@ -28,6 +29,10 @@ To read the results bucket instead, set `RECAL_SOURCE=bucket`,
 `RECAL_BUCKET=<bucket name>` and AWS credentials (boto3 also needed); objects are
 cached under `cache/obj` (override with `RECAL_CACHE`). `make_data.py <figure>`
 rewrites `data/results_<figure>.json` from the bucket.
+
+`data/split_seed0.json` holds every memory-split point (hit rate, latency, speedup) of seed 0 with its source run and
+status (final, old, waiting, marker); `make_split.py` rewrites it from the bucket. Misses are charged DiskANN's own
+time from the p01e base run, one pair of times per workload.
 
 `figures/` holds the PDFs drawn from the current snapshots (the command of each figure
 writes `out/<name>.pdf`). `figures_old/` holds the previous PDFs and the previous snapshots of the

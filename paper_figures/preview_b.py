@@ -1,5 +1,6 @@
 """Previews F3 (memory split), F4 (workload shift), F5 (data updates), F6 (database size)."""
 import csv
+import json
 from pathlib import Path
 
 import matplotlib
@@ -11,7 +12,6 @@ import paper_figs_ours_v2 as F  # noqa: E402
 import drift_v2  # noqa: E402
 
 PRINT = []
-LAION_SPLIT = Path(__file__).resolve().parent / "data" / "laion_split.csv"
 
 
 def say(*a):
@@ -44,59 +44,40 @@ SPLIT_STYLE = {"SPACEV 0.6": ("#D55E00", "o", "-"), "SPACEV 0.99": ("#0072B2", "
                "TriviaQA 0.99": ("#CC79A7", "^", ":"), "LAION": ("#E69F00", "v", "-"), "MedRAG": ("#000000", "P", "--")}
 
 
-def laion_split_points(budget):
-    rows = [r for r in csv.DictReader(open(LAION_SPLIT)) if float(r["budget"]) == budget]
-    alone = next(float(r["node_ms"]) for r in rows if float(r["share"]) == 1.0)
+SPLIT_H = 3.3
+SPLIT_FILE = Path(__file__).resolve().parent / "data" / "split_seed0.json"
+
+
+def split_points(budget_panel):
+    """{workload: {share: point}} from data/split_seed0.json; budget_panel is "1%" (each workload's split budget) or "10%" (LAION)"""
+    pts = json.loads(SPLIT_FILE.read_text())["points"]
     out = {}
-    for r in rows:
-        s = float(r["share"])
-        if s == 0.0 and r["node_ms"]:
-            out[s] = alone / float(r["node_ms"])
-        elif r["recal_ms"]:
-            out[s] = alone / float(r["recal_ms"])
-    return out, alone
-
-
-SPLIT_H = 3.3  # 2.4 in leaves 0.9 in for the panels; see SIZE report
+    for p in pts:
+        if (p["workload"] == "LAION" and p["budget"] == 0.1) != (budget_panel == "10%"):
+            continue
+        out.setdefault(p["workload"], {})[p["share"]] = p
+    return out
 
 
 def fig_f3():
     fig, (ax, axp) = plt.subplots(1, 2, figsize=(COL_IN, SPLIT_H), gridspec_kw={"width_ratios": [1.9, 1]})
     fig.subplots_adjust(left=0.14, right=0.99, top=0.55, bottom=0.17, wspace=0.3)
     state_marks, light = [], []
+    main = split_points("1%")
     for title, cell, ds in ORDER:
         col, mk, ls = SPLIT_STYLE[title]
-        notcounted = set()
-        if cell == "rc-diffusiondb":
-            pts, alone = laion_split_points(0.01)
-            say(f"F3 LAION 1% (u163, R=250, DiskANN alone {alone:.3f} ms): " + " ".join(f"phi {k:g} {v:.3f}" for k, v in sorted(pts.items())))
-        else:
-            sp = F.split_points(ds, cell, D.SWEEP_B[cell])
-            pts = {}
-            for phi, v in sp.items():
-                if v[0] is None or np.isnan(v[0]):
-                    continue
-                if ds == "spacev" and v[3][0]:
-                    state_marks.append((title, phi, v[0]))
-                    continue
-                pts[phi] = v[0]
-                if ds != "spacev" and 0.0 < phi < 1.0:
-                    fr = state_fraction(cell, phi)
-                    say(f"F3 state / (share x budget) {title} phi {phi:g}: {100 * fr:.1f}%")
-                    if fr > 0.05:
-                        notcounted.add(phi)
-            r = D.latency_cell(ds, cell, D.SWEEP_B[cell])
-            pts[1.0] = r["alone"]["mean"] / r["recal"]["mean"]
-            st = D.LAT_STATE.get((cell, D.SWEEP_B[cell]))
-            if st and st[2] == "session":
-                node = D.node_latency(ds, cell, D.SWEEP_B[cell])
-                pts[0.0] = r["alone"]["mean"] / node
-                say(f"F3 {title} share 0, one session {st[0]}/{st[1]}: DiskANN alone {r['alone']['mean']:.3f} ms, "
-                    f"node cache {node:.3f} ms, ratio {pts[0.0]:.4f}x")
-            say(f"F3 {title} {pct(D.SWEEP_B[cell])}: " + " ".join(f"phi {k:g} {v:.3f}" for k, v in sorted(pts.items())) +
-                (f" | state exceeds the share at phi {[m[1] for m in state_marks if m[0] == title]}, marker only"
-                 if any(m[0] == title for m in state_marks) else "") +
-                (f" | state not counted at phi {sorted(notcounted)}" if notcounted else ""))
+        pts, notcounted = {}, set()
+        for share, p in sorted(main[title].items()):
+            if p["status"] == "marker":
+                state_marks.append((title, share))
+            elif p["status"] in ("final", "old"):
+                pts[share] = p["speedup"]
+                if p.get("state_not_counted"):
+                    notcounted.add(share)
+        say(f"F3 {title} {pct(main[title][0.25]['budget'])}: " + " ".join(
+            f"phi {k:g} {v['speedup']:.3f} (hit {100 * v['hit']:.1f}%, {v['status']})" if v.get("hit") is not None and "speedup" in v
+            else f"phi {k:g} {v['speedup']:.3f} ({v['status']})" if "speedup" in v else f"phi {k:g} {v['status']}"
+            for k, v in sorted(main[title].items())))
         xs = sorted(pts)
         ax.plot(xs, [pts[x] for x in xs], color=col, ls=ls, lw=1.2, alpha=1.0)
         for x in xs:
@@ -105,7 +86,7 @@ def fig_f3():
                 light.append((title, x))
             else:
                 ax.plot(x, pts[x], marker=mk, ms=4, color=col, ls="none", zorder=4)
-    for title, phi, _ in state_marks:
+    for title, phi in state_marks:
         ax.plot(phi, 1.0, marker="D", ms=5, mfc="none", mec="black", mew=0.9, ls="none", zorder=6, clip_on=False)
     ax.axhline(1.0, color="0.45", ls="--", lw=0.8)
     ax.set_xticks([0, 0.25, 0.5, 0.75, 1])
@@ -121,27 +102,18 @@ def fig_f3():
     axp.set_xlim(-0.1, 1.1)
     axp.set_xlabel("share given to ReCal")
     axp.grid(alpha=0.3)
-    pts10, _ = laion_split_points(0.1)
-    pend = [x for x in (0.0, 0.25, 0.5, 0.75, 1.0) if x not in pts10]
-    if pts10:
-        xs10 = sorted(pts10)
-        axp.plot(xs10, [pts10[x] for x in xs10], color=SPLIT_STYLE["LAION"][0], marker="v", ms=4, lw=1.2)
-        axp.axhline(1.0, color="0.45", ls="--", lw=0.8)
-        axp.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}x"))
-    if pend:
-        lo, hi = axp.get_ylim() if pts10 else (0.0, 1.0)
-        yp = [(lo + hi) / 2] * len(pend)
-        axp.plot(pend, yp, color="0.5", ls="--", lw=1.0, marker="o", ms=4, mfc="white", mec="0.5", mew=1.0)
-    if not pts10:
-        axp.set_yticks([])
+    pts10 = {k: v["speedup"] for k, v in split_points("10%")["LAION"].items()}
+    xs10 = sorted(pts10)
+    axp.plot(xs10, [pts10[x] for x in xs10], color=SPLIT_STYLE["LAION"][0], marker="v", ms=4, lw=1.2)
+    axp.axhline(1.0, color="0.45", ls="--", lw=0.8)
+    axp.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}x"))
+    say("F3 LAION 10%: " + " ".join(f"phi {k:g} {v:.3f}" for k, v in sorted(pts10.items())))
     hs = [Line2D([], [], color=SPLIT_STYLE[t][0], marker=SPLIT_STYLE[t][1], ls=SPLIT_STYLE[t][2], lw=1.2, ms=4, label=t) for t, _, _ in ORDER]
     hs.append(Line2D([], [], color="0.45", ls="--", lw=0.8, label="DiskANN alone"))
     if state_marks:
         hs.append(Line2D([], [], marker="D", ms=5, mfc="none", mec="black", ls="none", label="state exceeds budget"))
     if light:
         hs.append(Line2D([], [], marker="o", ms=5, mfc="white", mec="0.5", ls="none", label="state not counted"))
-    if pend:
-        hs.append(Line2D([], [], color="0.5", ls="--", lw=1.0, marker="o", ms=4, mfc="white", mec="0.5", label="pending (data still running)"))
     with plt.rc_context({"legend.handlelength": 1.2, "legend.columnspacing": 0.7, "legend.handletextpad": 0.3}):
         fit(fig, hs, ncol=3)
     say("F3 lighter style (state not counted): " + ", ".join(f"{t} phi {x:g}" for t, x in light))

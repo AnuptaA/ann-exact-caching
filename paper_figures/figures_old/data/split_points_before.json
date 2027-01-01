@@ -1,0 +1,131 @@
+{
+ "note": "latency speedup of each split point before the seed-0 state-counted runs (one figure basis: misses charged the node cache of the remaining share)",
+ "points": [
+  {
+   "workload": "SPACEV 0.6",
+   "budget": 0.01,
+   "share": 0.25,
+   "speedup": 1.1114169002622538,
+   "source_commit": "578774b"
+  },
+  {
+   "workload": "SPACEV 0.6",
+   "budget": 0.01,
+   "share": 0.5,
+   "speedup": 1.107962615550261,
+   "source_commit": "1537159"
+  },
+  {
+   "workload": "SPACEV 0.6",
+   "budget": 0.01,
+   "share": 0.75,
+   "speedup": 1.040184192602502,
+   "source_commit": "1537159"
+  },
+  {
+   "workload": "SPACEV 0.6",
+   "budget": 0.01,
+   "share": 1.0,
+   "speedup": 1.1199332206673698,
+   "source_commit": "1537159"
+  },
+  {
+   "workload": "SPACEV 0.99",
+   "budget": 0.01,
+   "share": 0.25,
+   "speedup": 1.5449339058285598,
+   "source_commit": "1537159"
+  },
+  {
+   "workload": "SPACEV 0.99",
+   "budget": 0.01,
+   "share": 0.5,
+   "speedup": 1.8044374966735324,
+   "source_commit": "1537159"
+  },
+  {
+   "workload": "SPACEV 0.99",
+   "budget": 0.01,
+   "share": 0.75,
+   "speedup": 1.8591891129788325,
+   "source_commit": "1537159"
+  },
+  {
+   "workload": "SPACEV 0.99",
+   "budget": 0.01,
+   "share": 1.0,
+   "speedup": 1.9034674428260667,
+   "source_commit": "1537159"
+  },
+  {
+   "workload": "TriviaQA 0.6",
+   "budget": 0.01,
+   "share": 0.25,
+   "speedup": 1.1474966712419867,
+   "source_commit": "a09923d"
+  },
+  {
+   "workload": "TriviaQA 0.6",
+   "budget": 0.01,
+   "share": 0.5,
+   "speedup": 1.235483221401572,
+   "source_commit": "a09923d"
+  },
+  {
+   "workload": "TriviaQA 0.6",
+   "budget": 0.01,
+   "share": 0.75,
+   "speedup": 1.2634247488270487,
+   "source_commit": "a09923d"
+  },
+  {
+   "workload": "TriviaQA 0.6",
+   "budget": 0.01,
+   "share": 1.0,
+   "speedup": 1.328009534975588,
+   "source_commit": "a09923d"
+  },
+  {
+   "workload": "TriviaQA 0.99",
+   "budget": 0.01,
+   "share": 0.5,
+   "speedup": 2.465674074474873,
+   "source_commit": "a09923d"
+  },
+  {
+   "workload": "TriviaQA 0.99",
+   "budget": 0.01,
+   "share": 1.0,
+   "speedup": 2.733733193259429,
+   "source_commit": "a09923d"
+  },
+  {
+   "workload": "LAION",
+   "budget": 0.01,
+   "share": 0.25,
+   "speedup": 1.247231638418079,
+   "source_commit": "data/laion_split.csv"
+  },
+  {
+   "workload": "LAION",
+   "budget": 0.01,
+   "share": 0.5,
+   "speedup": 1.37975,
+   "source_commit": "data/laion_split.csv"
+  },
+  {
+   "workload": "LAION",
+   "budget": 0.01,
+   "share": 0.75,
+   "speedup": 1.4400146114908938,
+   "source_commit": "data/laion_split.csv"
+  },
+  {
+   "workload": "LAION",
+   "budget": 0.01,
+   "share": 1.0,
+   "speedup": 1.483841479808571,
+   "source_commit": "data/laion_split.csv"
+  }
+ ]
+}
