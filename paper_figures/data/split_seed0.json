@@ -1,6 +1,6 @@
 {
  "seed": 0,
- "note": "Misses are charged DiskANN's own time (deep-list mean, p01e base run), one pair per workload. Latency = cache-path mean + (1 - hit) x deep-list mean; speedup = top-10 mean / latency. Status: final = new seed-0 run, old = previous value, waiting = no value, marker = state exceeds the share.",
+ "note": "Misses are charged DiskANN's own time (deep-list mean, p01e base run), one pair per workload. Latency = cache-path mean + (1 - hit) x deep-list mean; speedup = top-10 mean / latency. Status: final = new seed-0 run, old = previous value, waiting = no value, marker = state exceeds the share, record = kept for reference, not plotted. MedRAG shares 1/4, 1/2, 3/4 (u251m) count ReCal's state by the worst-case-batch rule (B); the MedRAG full share (u157) uses the logged-state rule (A). node_arm_speedup is DiskANN with the node cache of the same share (u250m), on the same basis.",
  "basis": {
   "spacev-aker-0.6": {
    "alone_top10_ms": 10.658486734391772,
@@ -28,9 +28,9 @@
    "source": "p01e-latency/laion/rc-diffusiondb_base"
   },
   "medrag-ip-100k": {
-   "alone_top10_ms": 12.199119133729255,
-   "deep_list_ms": 12.124237317984807,
-   "source": "p01e-latency/medrag/medrag-ip-100k_base"
+   "alone_top10_ms": 12.75243666008464,
+   "deep_list_ms": 12.661107322928729,
+   "source": "u157-recal-state-timed-medrag4/medrag/medrag-ip-100k_base_ref"
   }
  },
  "points": [
@@ -286,55 +286,59 @@
    "cell": "medrag-ip-100k",
    "budget": 0.001,
    "share": 0.25,
-   "status": "old",
+   "status": "final",
    "seed": 0,
-   "source": "p9zza-latency-v6/medrag/medrag-ip-100k_b0.001_phi0.25_ours",
-   "hit": 0.52895,
-   "cache_path_ms": 0.9880365059769247,
-   "latency_ms": 6.834289978629709,
-   "speedup": 1.7849870537941686,
-   "state_not_counted": true
+   "source": "u251m-v14-timed-medrag-ruleb-shares/medrag/medrag-ip-100k_b0.001_phi0.25_ours",
+   "hit": 0.4701,
+   "cache_path_ms": 0.8376037145673763,
+   "latency_ms": 7.54672448498731,
+   "speedup": 1.6897975652156174,
+   "state_rule": "B",
+   "node_arm_speedup": 1.003821619054465
   },
   {
    "workload": "MedRAG",
    "cell": "medrag-ip-100k",
    "budget": 0.001,
    "share": 0.5,
-   "status": "old",
+   "status": "final",
    "seed": 0,
-   "source": "p9zza-latency-v6/medrag/medrag-ip-100k_b0.001_phi0.5_ours",
-   "hit": 0.6479625,
-   "cache_path_ms": 3.0316769471130103,
-   "latency_ms": 7.4152466451385,
-   "speedup": 1.645140036134483,
-   "state_not_counted": true
+   "source": "u251m-v14-timed-medrag-ruleb-shares/medrag/medrag-ip-100k_b0.001_phi0.5_ours",
+   "hit": 0.6246625,
+   "cache_path_ms": 1.0130721182911657,
+   "latency_ms": 5.765260488110927,
+   "speedup": 2.211944574990603,
+   "state_rule": "B",
+   "node_arm_speedup": 0.9975494765373064
   },
   {
    "workload": "MedRAG",
    "cell": "medrag-ip-100k",
    "budget": 0.001,
    "share": 0.75,
-   "status": "old",
+   "status": "final",
    "seed": 0,
-   "source": "p9zza-latency-v6/medrag/medrag-ip-100k_b0.001_phi0.75_ours",
-   "hit": 0.72315,
-   "cache_path_ms": 3.1911426928665607,
-   "latency_ms": 6.617404756215086,
-   "speedup": 1.8434899455518128,
-   "state_not_counted": true
+   "source": "u251m-v14-timed-medrag-ruleb-shares/medrag/medrag-ip-100k_b0.001_phi0.75_ours",
+   "hit": 0.702275,
+   "cache_path_ms": 1.1413697649055394,
+   "latency_ms": 4.910897942624495,
+   "speedup": 2.5967627120488377,
+   "state_rule": "B",
+   "node_arm_speedup": 1.0158568465591635
   },
   {
    "workload": "MedRAG",
    "cell": "medrag-ip-100k",
    "budget": 0.001,
    "share": 1.0,
-   "status": "old",
+   "status": "final",
    "seed": 0,
    "source": "u157-recal-state-timed-medrag4/medrag/medrag-ip-100k_b0.001_ours",
    "hit": 0.762825,
    "cache_path_ms": 1.131228752512834,
    "latency_ms": 4.134126881828456,
-   "speedup": 3.084674714783899
+   "speedup": 3.084674714783899,
+   "state_rule": "A"
   },
   {
    "workload": "MedRAG",
@@ -419,6 +423,64 @@
    "cache_path_ms": 6.486527311152895,
    "latency_ms": 13.959920442327508,
    "speedup": 2.0912930306572504
+  }
+ ],
+ "records": [
+  {
+   "workload": "MedRAG",
+   "cell": "medrag-ip-100k",
+   "budget": 0.001,
+   "share": 0.25,
+   "state_rule": "A",
+   "status": "record",
+   "seed": 0,
+   "source": "u209-v14-timed-medrag/medrag/medrag-ip-100k_b0.001_phi0.25_ours",
+   "hit": 0.4957875,
+   "cache_path_ms": 0.7245262587093748,
+   "latency_ms": 7.108414834771576,
+   "speedup": 1.793991622113094
+  },
+  {
+   "workload": "MedRAG",
+   "cell": "medrag-ip-100k",
+   "budget": 0.001,
+   "share": 0.5,
+   "state_rule": "A",
+   "status": "record",
+   "seed": 0,
+   "source": "u209-v14-timed-medrag/medrag/medrag-ip-100k_b0.001_phi0.5_ours",
+   "hit": 0.6328375,
+   "cache_path_ms": 0.9590763091429835,
+   "latency_ms": 5.607760126597802,
+   "speedup": 2.27406957005871
+  },
+  {
+   "workload": "MedRAG",
+   "cell": "medrag-ip-100k",
+   "budget": 0.001,
+   "share": 0.75,
+   "state_rule": "A",
+   "status": "record",
+   "seed": 0,
+   "source": "u209-v14-timed-medrag/medrag/medrag-ip-100k_b0.001_phi0.75_ours",
+   "hit": 0.7138125,
+   "cache_path_ms": 0.9290444438403938,
+   "latency_ms": 4.55249509582106,
+   "speedup": 2.801197231775313
+  },
+  {
+   "workload": "MedRAG",
+   "cell": "medrag-ip-100k",
+   "budget": 0.001,
+   "share": 0.75,
+   "state_rule": "A",
+   "status": "record",
+   "seed": 0,
+   "source": "u250m-v14-timed-medrag-shares/medrag/medrag-ip-100k_b0.001_phi0.75_ours",
+   "hit": 0.7122875,
+   "cache_path_ms": 1.1214720128540647,
+   "latency_ms": 4.764230853502196,
+   "speedup": 2.6767041842043184
   }
  ]
 }

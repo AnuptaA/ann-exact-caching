@@ -412,12 +412,13 @@
    "cell": "rc-diffusiondb",
    "budget": 0.1,
    "share": 1.0,
-   "status": "old",
+   "status": "final",
    "seed": 0,
-   "source": "data/laion_split.csv",
-   "latency_ms": 13.538,
-   "speedup": 2.0383365342000292,
-   "hit": 0.7464
+   "source": "u213-v14-timed-laion/laion/rc-diffusiondb_b0.1_ours",
+   "hit": 0.7464,
+   "cache_path_ms": 6.486527311152895,
+   "latency_ms": 13.959920442327508,
+   "speedup": 2.0912930306572504
   }
  ]
 }

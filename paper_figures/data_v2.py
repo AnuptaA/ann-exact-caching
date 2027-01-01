@@ -577,6 +577,7 @@ STATE_SCALE_EXTRA = {(3_000_000, "0.1", "0.6"): ("u109-recal-state-laion-scale",
 U211, U246B = "u211-v14-untimed-medrag", "u246b-v14-untimed-triviaqa3"
 U247M, U248M, U249M = "u247m-v14-untimed-seeds-medrag", "u248m-v14-untimed-batchdouble-medrag", "u249m-v14-untimed-sens-rule-b-medrag"
 U237 = "u237-pin-scaling-6b275ca-spacev"
+U237B, U239 = "u237b-pin-scaling-9689449-par2-spacev", "u239-pin-scaling-898edb5-spacev"
 U240, U241A, U241B = "u240-pin-updates-6fff2a6-triviaqa3", "u241a-pin-updates-28ff21c-one-triviaqa3", "u241b-pin-updates-28ff21c-three-triviaqa3"
 U243, U245 = "u243-pin-ablation-1d44fbc-triviaqa3", "u245-pin-ablation-d970629-triviaqa3"
 TQ06, TQ099, MEDRAG = "triviaqa-ip-0.6", "triviaqa-ip-0.99", "medrag-ip-100k"
@@ -585,6 +586,9 @@ STATE_HEAD.update({(TQ06, b): (U246B, "triviaqa3") for b in (0.01, 0.03, 0.1)})
 STATE_HEAD.update({(TQ099, b): (U246B, "triviaqa3") for b in (0.003, 0.01, 0.03, 0.1)})
 STATE_HEAD[(MEDRAG, 0.003)] = (U211, "medrag")
 STATE_SCALE[(30_000_000, "0.1")] = (U237, "spacev-on-spacev")
+# 100M, Zipf 0.99, 1% stays on the older runs until its second pass
+STATE_SCALE_EXTRA.update({(100_000_000, "0.01", "0.6"): (U237B, "spacev-on-spacev"), (100_000_000, "0.1", "0.6"): (U237B, "spacev-on-spacev"),
+                          (100_000_000, "0.1", "0.99"): (U237B, "spacev-on-spacev"), (3_000_000, "0.1", "0.99"): (U239, "spacev-on-laion")})
 U207 = "u207-v14-untimed-spacev"
 U217, U242, U244 = "u217-v14-untimed-laion", "u242-pin-ablation-1d44fbc-laion", "u244-pin-ablation-d970629-laion"
 LAION = "rc-diffusiondb"

@@ -19,10 +19,12 @@ LAION_SPLIT = HERE / "data" / "laion_split.csv"
 SHARES = (0.25, 0.5, 0.75, 1.0)
 U146, U163, U213 = "u146-recal-state-timed-spacev", "u163-recal-state-timed-laion-split", "u213-v14-timed-laion"
 U235, U219B = "u235-v14-timed-triviaqa2-b3", "u219b-v14-timed-triviaqa-b1-retry"
+U251M, U250M = "u251m-v14-timed-medrag-ruleb-shares", "u250m-v14-timed-medrag-shares"
 DS_DIR = {"spacev": "spacev", "triviaqa": "triviaqa", "laion": "laion", "medrag": "medrag"}
 
 
-def run_name(cell, share, budget=0.01):
+def run_name(cell, share, budget=None):
+    budget = D.SWEEP_B[cell] if budget is None else budget
     return f"{cell}_b{budget:g}_ours" if share == 1.0 else f"{cell}_b{budget:g}_phi{share:g}_ours"
 
 
@@ -38,22 +40,31 @@ def new_source(cell, share):
         return (U235, "triviaqa2") if share == 0.5 else None
     if cell == "rc-diffusiondb":
         return (U163, "laion") if share == 0.25 else (U213, "laion")
+    if cell == "medrag-ip-100k":
+        return (D.U157, "medrag") if share == 1.0 else (U251M, "medrag")
     return None
 
 
 def basis(ds, cell):
+    if cell == "medrag-ip-100k":
+        pre = f"{D.P}{D.U157}/medrag/{cell}_base_ref/"
+        return dict(alone_top10_ms=D._mean_ms(pre + "backend_s50_lat.npy"), deep_list_ms=D._mean_ms(pre + "backend_deep_lat.npy"),
+                    source=f"{D.U157}/medrag/{cell}_base_ref")
     L, Ld = D.alone_latency(ds, cell)
     return dict(alone_top10_ms=L, deep_list_ms=Ld, source=f"p01e-latency/{ds}/{cell}_base")
 
 
-def new_point(ds, cell, share, bas, budget=0.01):
-    rnd, inst = new_source(cell, share)
-    run = run_name(cell, share, budget)
+def timed_point(rnd, inst, run, bas, status):
     d = D.jget(f"{D.P}{rnd}/{inst}/{run}/ogreedy.json")
     dt, hit = D.timing_means(d["timing"])
     latency = dt + (1 - hit) * bas["deep_list_ms"]
-    return dict(status="final", seed=d["args"].get("seed"), source=f"{rnd}/{inst}/{run}", hit=hit, cache_path_ms=dt,
+    return dict(status=status, seed=d["args"].get("seed"), source=f"{rnd}/{inst}/{run}", hit=hit, cache_path_ms=dt,
                 latency_ms=latency, speedup=bas["alone_top10_ms"] / latency)
+
+
+def new_point(ds, cell, share, bas, budget=None):
+    rnd, inst = new_source(cell, share)
+    return timed_point(rnd, inst, run_name(cell, share, budget), bas, "final")
 
 
 def held_full(ds, cell, b):
@@ -101,6 +112,11 @@ def points_1pct():
             pt = dict(workload=name, cell=cell, budget=D.SWEEP_B[cell], share=share)
             if new_source(cell, share):
                 pt.update(new_point(ds, cell, share, bas))
+                if cell == "medrag-ip-100k":
+                    pt["state_rule"] = "A" if share == 1.0 else "B"
+                    if share < 1.0:
+                        node = D._mean_ms(f"{D.P}{U250M}/medrag/{cell}_b0.001_phi{share:g}_node/backend_s50_lat.npy")
+                        pt["node_arm_speedup"] = bas["alone_top10_ms"] / node
             elif cell == "spacev-aker-0.6" and share == 0.25:
                 pt.update(status="marker", note="ReCal's state exceeds the share")
             elif cell == "triviaqa-ip-0.99" and share != 1.0:
@@ -124,6 +140,17 @@ def points_1pct():
             out.append(dict(workload=name, cell=cell, budget=D.SWEEP_B[cell], share=0.0, status="old", seed=0,
                             source="node cache only", speedup=alone / node, latency_ms=node))
     return out, bases
+
+
+def medrag_records(bas):
+    """earlier timed ReCal points at the MedRAG shares (state rule A), kept as records"""
+    cell = "medrag-ip-100k"
+    out = []
+    for rnd, shares in ((D.U209, (0.25, 0.5, 0.75)), (U250M, (0.75,))):
+        for share in shares:
+            pt = timed_point(rnd, "medrag", run_name(cell, share), bas, "record")
+            out.append(dict(workload="MedRAG", cell=cell, budget=D.SWEEP_B[cell], share=share, state_rule="A", **pt))
+    return out
 
 
 def laion_csv_points():
@@ -150,11 +177,15 @@ def laion_csv_points():
 def main():
     pts, bases = points_1pct()
     pts += laion_csv_points()
+    records = medrag_records(bases["medrag-ip-100k"])
     doc = dict(seed=0, note=("Misses are charged DiskANN's own time (deep-list mean, p01e base run), one pair per workload. "
                              "Latency = cache-path mean + (1 - hit) x deep-list mean; speedup = top-10 mean / latency. "
                              "Status: final = new seed-0 run, old = previous value, waiting = no value, "
-                             "marker = state exceeds the share."),
-               basis=bases, points=pts)
+                             "marker = state exceeds the share, record = kept for reference, not plotted. "
+                             "MedRAG shares 1/4, 1/2, 3/4 (u251m) count ReCal's state by the worst-case-batch rule (B); "
+                             "the MedRAG full share (u157) uses the logged-state rule (A). node_arm_speedup is DiskANN "
+                             "with the node cache of the same share (u250m), on the same basis."),
+               basis=bases, points=pts, records=records)
     (HERE / "data" / "split_seed0.json").write_text(json.dumps(doc, indent=1) + "\n")
     for p in pts:
         print(p["workload"], p["budget"], p["share"], p["status"], f"{p.get('speedup') or 0:.3f}", p.get("hit"))
