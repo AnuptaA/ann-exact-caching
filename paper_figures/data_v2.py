@@ -586,9 +586,9 @@ STATE_HEAD.update({(TQ06, b): (U246B, "triviaqa3") for b in (0.01, 0.03, 0.1)})
 STATE_HEAD.update({(TQ099, b): (U246B, "triviaqa3") for b in (0.003, 0.01, 0.03, 0.1)})
 STATE_HEAD[(MEDRAG, 0.003)] = (U211, "medrag")
 STATE_SCALE[(30_000_000, "0.1")] = (U237, "spacev-on-spacev")
-# 100M, Zipf 0.99, 1% stays on the older runs until its second pass
 STATE_SCALE_EXTRA.update({(100_000_000, "0.01", "0.6"): (U237B, "spacev-on-spacev"), (100_000_000, "0.1", "0.6"): (U237B, "spacev-on-spacev"),
-                          (100_000_000, "0.1", "0.99"): (U237B, "spacev-on-spacev"), (3_000_000, "0.1", "0.99"): (U239, "spacev-on-laion")})
+                          (100_000_000, "0.1", "0.99"): (U237B, "spacev-on-spacev"),
+                          (100_000_000, "0.01", "0.99"): (U237B, "spacev-on-spacev"), (3_000_000, "0.1", "0.99"): (U239, "spacev-on-laion")})
 U207 = "u207-v14-untimed-spacev"
 U217, U242, U244 = "u217-v14-untimed-laion", "u242-pin-ablation-1d44fbc-laion", "u244-pin-ablation-d970629-laion"
 LAION = "rc-diffusiondb"
