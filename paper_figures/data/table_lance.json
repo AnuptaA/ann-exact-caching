@@ -1,0 +1,330 @@
+{
+ "target": 0.9,
+ "tolerance": 0.01,
+ "rows": [
+  {
+   "cell": "spacev-aker-0.6",
+   "workload": "SPACEV 0.6",
+   "budget": 0.01,
+   "source": "u161-recal-state-spacev-lance-retry/spacev/spacev-aker-0.6_R100_lancepq_timed_s0/ogreedy.json",
+   "normal_ms": 87.20681164020789,
+   "recal_speedup": 1.1497903476349147,
+   "recal_hit": 0.1325606981221714,
+   "recal_recall": 0.9189191738187308,
+   "baselines": {
+    "aker": {
+     "hit": 0.021666,
+     "cache_ms": 0.0145,
+     "recall": 0.89279
+    },
+    "prox": {
+     "hit": 0.026117,
+     "cache_ms": 0.01907,
+     "recall": 0.89569
+    },
+    "qvcache": {
+     "hit": 0.0084265,
+     "cache_ms": 0.4271,
+     "recall": 0.90208
+    }
+   }
+  },
+  {
+   "cell": "spacev-aker-0.6",
+   "workload": "SPACEV 0.6",
+   "budget": 0.1,
+   "source": "t13c-lance-spacev-rerun/spacev/spacev-aker-0.6_b0.1_report/report.json",
+   "normal_ms": 83.42892469504477,
+   "recal_speedup": 1.428295663711791,
+   "recal_hit": 0.3061535768759533,
+   "recal_recall": 0.9193237504083633,
+   "baselines": {
+    "aker": {
+     "hit": 0.11159,
+     "cache_ms": 0.01959,
+     "recall": 0.90484
+    },
+    "prox": {
+     "hit": 0.11871,
+     "cache_ms": 0.01922,
+     "recall": 0.90317
+    },
+    "qvcache": {
+     "hit": 0.051522,
+     "cache_ms": 0.614,
+     "recall": 0.89998
+    }
+   }
+  },
+  {
+   "cell": "spacev-aker-0.99",
+   "workload": "SPACEV 0.99",
+   "budget": 0.01,
+   "source": "u161-recal-state-spacev-lance-retry/spacev/spacev-aker-0.99_R100_lancepq_timed_s0/ogreedy.json",
+   "normal_ms": 86.22613225702794,
+   "recal_speedup": 1.9701702822999987,
+   "recal_hit": 0.49491750331739315,
+   "recal_recall": 0.9216567598330591,
+   "baselines": {
+    "aker": {
+     "hit": 0.27788,
+     "cache_ms": 0.04408,
+     "recall": 0.90039
+    },
+    "prox": {
+     "hit": 0.28209,
+     "cache_ms": 0.01453,
+     "recall": 0.89489
+    },
+    "qvcache": {
+     "hit": 0.19953,
+     "cache_ms": 0.2551,
+     "recall": 0.92183
+    }
+   }
+  },
+  {
+   "cell": "spacev-aker-0.99",
+   "workload": "SPACEV 0.99",
+   "budget": 0.1,
+   "source": "p99zzs7-v13-lance-spacev/spacev/spacev-aker-0.99_b0.1_report/report.json",
+   "normal_ms": 117.51760198316883,
+   "recal_speedup": 2.560149096710425,
+   "recal_hit": 0.6147317293007185,
+   "recal_recall": 0.9184987577892721,
+   "baselines": {
+    "aker": {
+     "hit": 0.47335,
+     "cache_ms": 0.02213,
+     "recall": 0.90197
+    },
+    "prox": {
+     "hit": 0.45379,
+     "cache_ms": 0.01428,
+     "recall": 0.91373
+    },
+    "qvcache": {
+     "hit": 0.43798,
+     "cache_ms": 0.5134,
+     "recall": 0.92198
+    }
+   }
+  },
+  {
+   "cell": "triviaqa-ip-0.6",
+   "workload": "TriviaQA 0.6",
+   "budget": 0.01,
+   "source": "p99zzs8-v13-tq-lance-spacev/triviaqa-spacev/triviaqa-ip-0.6_report/report.json",
+   "normal_ms": 100.99607295866008,
+   "recal_speedup": 1.363528621940365,
+   "recal_hit": 0.29242924292429245,
+   "recal_recall": 0.9180446306429549,
+   "baselines": {
+    "aker": {
+     "hit": 0.084946,
+     "cache_ms": 0.04165,
+     "recall": 0.8938
+    },
+    "prox": {
+     "hit": 0.088896,
+     "cache_ms": 0.1457,
+     "recall": 0.89672
+    },
+    "qvcache": {
+     "hit": 0.044079,
+     "cache_ms": 3.038,
+     "recall": 0.91049
+    }
+   }
+  },
+  {
+   "cell": "triviaqa-ip-0.6",
+   "workload": "TriviaQA 0.6",
+   "budget": 0.1,
+   "source": "p99zzs8-v13-tq-lance-spacev/triviaqa-spacev/triviaqa-ip-0.6_b0.1_report/report.json",
+   "normal_ms": 100.99607295866008,
+   "recal_speedup": 2.167018779738684,
+   "recal_hit": 0.596959695969597,
+   "recal_recall": 0.918587703132853,
+   "baselines": {
+    "aker": {
+     "hit": 0.26476,
+     "cache_ms": 0.03307,
+     "recall": 0.91932
+    },
+    "prox": {
+     "hit": 0.26675,
+     "cache_ms": 0.03486,
+     "recall": 0.92242
+    },
+    "qvcache": {
+     "hit": 0.26044,
+     "cache_ms": 18.07,
+     "recall": 0.94104
+    }
+   }
+  },
+  {
+   "cell": "triviaqa-ip-0.99",
+   "workload": "TriviaQA 0.99",
+   "budget": 0.01,
+   "source": "p99zzs8-v13-tq-lance-spacev/triviaqa-spacev/triviaqa-ip-0.99_report/report.json",
+   "normal_ms": 94.03728154827762,
+   "recal_speedup": 2.896845287144841,
+   "recal_hit": 0.6815179040612567,
+   "recal_recall": 0.9178737309761159,
+   "baselines": {
+    "aker": {
+     "hit": 0.45631,
+     "cache_ms": 0.03083,
+     "recall": 0.89035
+    },
+    "prox": {
+     "hit": 0.46323,
+     "cache_ms": 0.03298,
+     "recall": 0.89133
+    },
+    "qvcache": {
+     "hit": 0.42897,
+     "cache_ms": 2.204,
+     "recall": 0.95824
+    }
+   }
+  },
+  {
+   "cell": "triviaqa-ip-0.99",
+   "workload": "TriviaQA 0.99",
+   "budget": 0.1,
+   "source": "p99zzs8-v13-tq-lance-spacev/triviaqa-spacev/triviaqa-ip-0.99_b0.1_report/report.json",
+   "normal_ms": 94.03728154827762,
+   "recal_speedup": 3.9129872405824693,
+   "recal_hit": 0.788179065635713,
+   "recal_recall": 0.9136881706775032,
+   "baselines": {
+    "aker": {
+     "hit": 0.59922,
+     "cache_ms": 0.02389,
+     "recall": 0.90472
+    },
+    "prox": {
+     "hit": 0.60402,
+     "cache_ms": 0.02471,
+     "recall": 0.93448
+    },
+    "qvcache": {
+     "hit": 0.58517,
+     "cache_ms": 5.552,
+     "recall": 0.96692
+    }
+   }
+  },
+  {
+   "cell": "rc-diffusiondb",
+   "workload": "LAION",
+   "budget": 0.01,
+   "source": "pb7-v13-lance/laion/rc-diffusiondb_report/report.json",
+   "normal_ms": 225.19905311439743,
+   "recal_speedup": 1.644266259349164,
+   "recal_hit": 0.4027875,
+   "recal_recall": 0.9164447754709366,
+   "baselines": {
+    "aker": {
+     "hit": 0.10129,
+     "cache_ms": 0.03187,
+     "recall": 0.89579
+    },
+    "prox": {
+     "hit": 0.10197,
+     "cache_ms": 0.10294,
+     "recall": 0.91424
+    },
+    "qvcache": {
+     "hit": 0.052338,
+     "cache_ms": 1.7564,
+     "recall": 0.91784
+    }
+   }
+  },
+  {
+   "cell": "rc-diffusiondb",
+   "workload": "LAION",
+   "budget": 0.1,
+   "source": "pb7-v13-lance/laion/rc-diffusiondb_b0.1_report/report.json",
+   "normal_ms": 225.19905311439743,
+   "recal_speedup": 2.4473331073539066,
+   "recal_hit": 0.6117125,
+   "recal_recall": 0.9201892228783949,
+   "baselines": {
+    "aker": {
+     "hit": 0.25004,
+     "cache_ms": 0.02739,
+     "recall": 0.90065
+    },
+    "prox": {
+     "hit": 0.27087,
+     "cache_ms": 0.08932,
+     "recall": 0.9059
+    },
+    "qvcache": {
+     "hit": 0.20627,
+     "cache_ms": 5.14,
+     "recall": 0.97037
+    }
+   }
+  },
+  {
+   "cell": "medrag-ip-100k",
+   "workload": "MedRAG",
+   "budget": 0.001,
+   "source": "u166-recal-state-medrag-lance/medrag/medrag-ip-100k_R100_lancepq_timed_s0/ogreedy.json",
+   "normal_ms": 169.8892417627212,
+   "recal_speedup": 3.573975861471352,
+   "recal_hit": 0.724125,
+   "recal_recall": 0.9146210944243054,
+   "baselines": {
+    "aker": {
+     "hit": 0.00445,
+     "cache_ms": 0.06046,
+     "recall": 0.89017
+    },
+    "prox": {
+     "hit": 0.002675,
+     "cache_ms": 0.08591,
+     "recall": 0.8986
+    },
+    "qvcache": {
+     "hit": 0.0117,
+     "cache_ms": 0.7608,
+     "recall": 0.90812
+    }
+   }
+  },
+  {
+   "cell": "medrag-ip-100k",
+   "workload": "MedRAG",
+   "budget": 0.003,
+   "source": "p9zzm9-lance-v13/medrag/medrag-ip-100k_b0.003_report/report.json",
+   "normal_ms": 153.19991856562183,
+   "recal_speedup": 10.825607799641512,
+   "recal_hit": 0.9128375,
+   "recal_recall": 0.9151286510468729,
+   "baselines": {
+    "aker": {
+     "hit": 0.015038,
+     "cache_ms": 0.10565,
+     "recall": 0.89127
+    },
+    "prox": {
+     "hit": 0.0123,
+     "cache_ms": 0.10569,
+     "recall": 0.89278
+    },
+    "qvcache": {
+     "hit": 0.15953,
+     "cache_ms": 1.391,
+     "recall": 0.89513
+    }
+   }
+  }
+ ]
+}

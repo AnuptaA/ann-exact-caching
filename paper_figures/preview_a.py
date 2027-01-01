@@ -1,4 +1,6 @@
 """Previews F1 (hit rate), F2 (latency and throughput)."""
+import json
+
 import matplotlib
 import numpy as np
 
@@ -30,17 +32,8 @@ def aker_default(cell, b):
 
 
 # throughput (q/s) of the finished replays: 16 clients, ReCal state counted, audits as backend work
-NEW_THR = {("medrag-ip-100k", 0.0003): dict(recal=144.915, aker=76.260, prox=76.252, node=76.407),
-           ("rc-diffusiondb", 0.03): dict(recal=56.703, prox=37.445, aker=36.731, qvcache=33.289, node=30.227),
-           ("rc-diffusiondb", 0.003): dict(recal=38.484, prox=30.195, aker=30.192, qvcache=29.114, node=29.180),
-           ("spacev-aker-0.6", 0.03): dict(recal=104.694, prox=94.710, aker=94.310, node=93.195, qvcache=86.703),
-           ("spacev-aker-0.6", 0.003): dict(recal=89.932, prox=90.369, aker=90.169, node=89.814, qvcache=84.946),
-           ("triviaqa-ip-0.99", 0.03): dict(recal=38.572, prox=30.363, aker=29.969, qvcache=29.136, node=12.582),
-           ("triviaqa-ip-0.6", 0.03): dict(recal=20.717, prox=15.477, aker=15.383, qvcache=13.904, node=12.574),
-           ("triviaqa-ip-0.99", 0.003): dict(recal=25.869, aker=17.691, prox=17.624, qvcache=14.562, node=12.267),
-           ("triviaqa-ip-0.6", 0.003): dict(recal=14.235, prox=12.548, aker=12.546, qvcache=12.249, node=12.260),
-           ("spacev-aker-0.99", 0.03): dict(recal=200.711, aker=166.418, prox=161.664, qvcache=140.836, node=107.995),
-           ("spacev-aker-0.99", 0.003): dict(recal=154.745, prox=127.504, aker=126.000, qvcache=110.288, node=103.753)}
+THR_FILE = HERE / "data" / "throughput_replays.json"
+NEW_THR = {(k.split("|")[0], float(k.split("|")[1])): v["qps"] for k, v in json.loads(THR_FILE.read_text()).items()}
 ALONE_QPS = {"medrag-ip-100k": 76.214, "rc-diffusiondb": 29.264, "spacev-aker-0.6": 89.459, "triviaqa-ip-0.99": 12.209, "triviaqa-ip-0.6": 12.203,
               "spacev-aker-0.99": 103.335}
 

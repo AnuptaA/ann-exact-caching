@@ -33,6 +33,8 @@ CONSTS = [("window", "half", "label window 10,000"), ("window", "double", "label
 def orig_head(cell):
     """seed-0 headline run at the original budget (state outside), the reference of the constants runs"""
     b = D.SWEEP_B[cell]
+    if cell in (D.TQ06, D.TQ099):
+        return D.headline_s0(cell, b)
     for r, i in D.HEAD13[cell]:
         d = D.jget(f"{D.P}{r}/{i}/{cell}_b{b:g}_s0/ogreedy.json")
         if d:
@@ -59,7 +61,7 @@ def draw_ablation(ax, allrows, version, full, ref):
             if kind == "c":
                 c, side = key.split("/")
                 r = run_stats(D.sens_run(ds, cell, c, side))
-                base = ref[t]
+                base = full[t] if cell == D.MEDRAG else ref[t]
             else:
                 r = run_stats(D.ablation_run(ds, cell, key))
                 base = full[t]
@@ -361,8 +363,8 @@ def table_sens():
     rows = []
     groups = [("label window (10,000 / 40,000)", "window"), ("batch (500 / 2,000)", "batch"), ("centers probed (32 / 128)", "centers"),
               ("score balls (2 / 6)", "scoreballs"), ("free-memory ball (10 / 40)", "freeball")]
-    ref = {c: orig_head(c) for _, c, _ in ABL_WORK}
-    rows.append(["reference run (seed 0, original memory budget)", "hit rate"] + [f"{100 * ref[c]['hit']:.2f}%" for _, c, _ in ABL_WORK])
+    ref = {c: D.headline_s0(c, D.SWEEP_B[c]) if c == D.MEDRAG else orig_head(c) for _, c, _ in ABL_WORK}
+    rows.append(["reference run (seed 0)", "hit rate"] + [f"{100 * ref[c]['hit']:.2f}%" for _, c, _ in ABL_WORK])
     rows.append(["", "recall of hits"] + [f"{ref[c]['ret']:.3f}" for _, c, _ in ABL_WORK])
     for gname, const in groups:
         r1, r2 = [gname, "hit change"], ["", "recall of hits"]
@@ -383,7 +385,7 @@ def table_sens():
                 r2.append("pending")
         rows += [r1, r2]
     draw_table("table_sensitivity", "Constants varied one at a time (hit change against ReCal, recall of hits range)",
-               header, rows, [1.9, 0.9] + [0.68] * 6, note="Hit change = variant run against the ReCal run of the same seed (0) and the same accounting: original memory budget, state outside, for all four workloads including MedRAG (its state-counted run, 76.28%, is not the reference here).")
+               header, rows, [1.9, 0.9] + [0.68] * 6, note="Hit change = variant run against the ReCal run of seed 0 with the same accounting: state counted for TriviaQA and MedRAG, original memory budget with state outside for LAION.")
 
 
 def table_target():

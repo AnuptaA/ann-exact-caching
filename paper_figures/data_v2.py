@@ -563,6 +563,19 @@ STATE_SCALE = {(1_000_000, "0.1"): ("u122-recal-state-triviaqa-scale", "spacev-o
                (30_000_000, "0.01"): ("u113-recal-state-spacev-scale", "spacev-on-spacev")}
 STATE_SCALE_EXTRA = {(3_000_000, "0.1", "0.6"): ("u109-recal-state-laion-scale", "spacev-on-laion")}
 
+# v14 untimed runs (state counted in the budget)
+U211, U246B = "u211-v14-untimed-medrag", "u246b-v14-untimed-triviaqa3"
+U247M, U248M, U249M = "u247m-v14-untimed-seeds-medrag", "u248m-v14-untimed-batchdouble-medrag", "u249m-v14-untimed-sens-rule-b-medrag"
+U237 = "u237-pin-scaling-6b275ca-spacev"
+U240, U241A, U241B = "u240-pin-updates-6fff2a6-triviaqa3", "u241a-pin-updates-28ff21c-one-triviaqa3", "u241b-pin-updates-28ff21c-three-triviaqa3"
+U243, U245 = "u243-pin-ablation-1d44fbc-triviaqa3", "u245-pin-ablation-d970629-triviaqa3"
+TQ06, TQ099, MEDRAG = "triviaqa-ip-0.6", "triviaqa-ip-0.99", "medrag-ip-100k"
+V14_INST = {TQ06: "triviaqa-medrag", TQ099: "triviaqa-medrag", MEDRAG: "medrag"}
+STATE_HEAD.update({(TQ06, b): (U246B, "triviaqa3") for b in (0.01, 0.03, 0.1)})
+STATE_HEAD.update({(TQ099, b): (U246B, "triviaqa3") for b in (0.003, 0.01, 0.03, 0.1)})
+STATE_HEAD[(MEDRAG, 0.003)] = (U211, "medrag")
+STATE_SCALE[(30_000_000, "0.1")] = (U237, "spacev-on-spacev")
+
 
 def state_seeds(tag, rnd, inst, stem):
     runs = [_run(f"{tag} s{s}", f"{P}{rnd}/{inst}/{stem}_s{s}/ogreedy.json") for s in range(3)]
@@ -595,10 +608,29 @@ def headline_s0(cell, b):
     return _run(f"headline {cell} {b:g} s0", *head_key(cell, b, 0))
 
 
+def v14_runs(tag, keys):
+    runs = [_run(f"{tag} s{i}", f"{P}{r}/{i_}/{stem}/ogreedy.json") for i, (r, i_, stem) in enumerate(keys)]
+    return mean_run(runs) if len(runs) > 1 else runs[0]
+
+
+def v14_t(cell, t):
+    """T sweep cells from the v14 runs; None where the old source stays"""
+    inst = V14_INST.get(cell)
+    if cell in (TQ06, TQ099, MEDRAG) and t in (0.8, 0.85):
+        return [(U211, inst, f"{cell}_T{t:g}_s0")]
+    if cell == TQ06 and t == 0.95:
+        return [(U211, inst, f"{cell}_T0.95_s0"), (U247M, inst, f"{cell}_T0.95_s1"), (U247M, inst, f"{cell}_T0.95_s2")]
+    if cell == TQ099 and t == 0.95:
+        return [(U249M, inst, f"{cell}_T0.95_ruleb_s{s}") for s in range(3)]
+    return None
+
+
 def recal_t(ds, cell, t):
     b = SWEEP_B[cell]
     if abs(t - 0.9) < 1e-9:
         return headline_s0(cell, b)
+    if v14_t(cell, t):
+        return v14_runs(f"tsweep {cell} T{t:g}", v14_t(cell, t))
     if (cell, t) in STATE_T:
         r, i = STATE_T[(cell, t)]
         return _run(f"tsweep {cell} T{t:g}", f"{P}{r}/{i}/{cell}_T{t:g}_s0/ogreedy.json")
@@ -615,6 +647,8 @@ def recal_k(ds, cell, k):
     b = SWEEP_B[cell]
     if k == 10:
         return headline_s0(cell, b)
+    if cell in (TQ06, MEDRAG) and k in (1, 5):
+        return _run(f"vark {cell} k{k}", f"{P}{U211}/{V14_INST[cell]}/{cell}_k{k}_s0/ogreedy.json")
     if (cell, k) in STATE_K:
         r, i = STATE_K[(cell, k)]
         return _run(f"vark {cell} k{k}", f"{P}{r}/{i}/{cell}_k{k}_s0/ogreedy.json")
@@ -649,6 +683,11 @@ def ablation_run(ds, cell, arm):
     if cell == "medrag-ip-100k":
         r = U165 if arm == "bestball" else U164
         return _run(f"ablation {cell} {arm}", f"{P}{r}/medrag/{cell}_{arm}_s0/ogreedy.json")
+    if cell in (TQ06, TQ099) and arm in ("noshell", "exact"):
+        r = U245 if arm == "noshell" else U243
+        return _run(f"ablation {cell} {arm}", f"{P}{r}/triviaqa-medrag/{cell}_b{SWEEP_B[cell]:g}_{arm}_s0/ogreedy.json")
+    if cell in (TQ06, TQ099) and arm != "noshell_f1":
+        return _run(f"ablation {cell} {arm}", f"{P}{U211}/triviaqa-medrag/{cell}_{arm}_s0/ogreedy.json")
     if arm == "noshell" and cell in NOSHELL13:
         r, i = NOSHELL13[cell]
         return _run(f"ablation {cell} {arm}", f"{P}{r}/{i}/{cell}_b{SWEEP_B[cell]:g}_noshell_s0/ogreedy.json")
@@ -665,7 +704,21 @@ def ablation_run(ds, cell, arm):
     return _run(f"ablation {cell} {arm}", f"{P}{r}/{i}/{cell}_{arm}_s0/ogreedy.json")
 
 
+MEDRAG_RULEB = {("batch", "half"), ("centers", "double"), ("centers", "half"), ("freeball", "double"), ("freeball", "half"),
+                ("scoreballs", "double"), ("scoreballs", "half"), ("window", "half")}
+
+
 def sens_run(ds, cell, const, side):
+    if cell in (TQ06, TQ099, MEDRAG):
+        inst = V14_INST[cell]
+        name = f"sensitivity {cell} {const} {side}"
+        if cell == MEDRAG and (const, side) in MEDRAG_RULEB:
+            return _run(name, f"{P}{U249M}/{inst}/{cell}_{const}_{side}_ruleb_s0/ogreedy.json")
+        if (const, side) == ("batch", "double") and cell in (TQ06, MEDRAG):
+            extra = U247M if cell == TQ06 else U248M
+            return v14_runs(name, [(U211, inst, f"{cell}_batch_double_s0"), (extra, inst, f"{cell}_batch_double_s1"),
+                                   (extra, inst, f"{cell}_batch_double_s2")])
+        return _run(name, f"{P}{U211}/{inst}/{cell}_{const}_{side}_s0/ogreedy.json")
     r, i = SENS13[cell]
     return _run(f"sensitivity {cell} {const} {side}", f"{P}{r}/{i}/{cell}_{const}_{side}_s0/ogreedy.json")
 
@@ -697,7 +750,15 @@ UPD_ORIG[("spacev", "gradual")] = ("u022-updates-diskann-gradual", "spacev-on-tr
 UPD_SET = {"cur": UPD_STATE}
 
 
+UPD14 = {("burst", s, sd): (U240, "triviaqa-medrag") for s in ("debt", "frozen") for sd in (0, 1)}
+UPD14.update({("gradual", "debt", 0): (U241A, "triviaqa3"), ("gradual", "debt", 1): (U241B, "triviaqa3"),
+              ("gradual", "frozen", 0): (U241B, "triviaqa3"), ("gradual", "frozen", 1): (U241B, "triviaqa3")})
+
+
 def upd_recal(sub, cell, sched, stem, seed=0):
+    if sub == "triviaqa-medrag" and (sched, stem, seed) in UPD14:
+        r, i = UPD14[(sched, stem, seed)]
+        return _rj(f"updates {cell} {sched} {stem} s{seed}", f"{P}{r}/{i}/{cell}_upd_{sched}_{stem}_s{seed}/ogreedy.json")
     r, i, _ = UPD_SET["cur"][(sub, sched)]
     return _rj(f"updates {cell} {sched} {stem} s{seed}", f"{P}{r}/{i}/{cell}_upd_{sched}_{stem}_s{seed}/ogreedy.json")
 

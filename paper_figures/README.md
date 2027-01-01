@@ -31,11 +31,28 @@ rewrites `data/results_<figure>.json` from the bucket.
 
 ## Tables
 
+`python tables_tex.py {ablation,tk,lance,workloads,all}` prints the LaTeX rows of
+tab:eval-ablation, tab:eval-tk, tab:lance and tab:workloads. Ablation and tk read the
+`data/results_eval-*.json` snapshots; lance and workloads read `data/table_lance.json` and
+`data/table_workloads.json`, which hold every cell with its source run.
+`make_tables.py` rewrites those two files from the bucket
+(`RECAL_SOURCE=bucket`, `RECAL_BUCKET`, AWS credentials).
+
+`workloads --set` picks the run set: `final` (default, state-counted runs), `early_state`,
+`older`, or `pending` (final plus the rounds not yet final).
+
+The Repeats column is the share of scored requests (after the first 20,000) that exactly repeat an
+earlier request, warm-up included. It is stored in `data/table_workloads.json`. To recompute it,
+download each workload's `streams.npz` (key `trace`) from its prep folder, and for MedRAG
+`requests_100k.json`, into `DIR/<cell>/` and run
+`python tables_tex.py workloads --streams DIR` (see `repeats.py`).
+
 | table | command | needs |
 |---|---|---|
-| ablation | `python preview_c.py f7a` (printed shares) | data set |
-| recall target and K | `python preview_c.py tc` and `python preview_c.py f8b` | data set |
-| LanceDB | `python preview_c.py ta` | data set (`results_eval-lance.json`, `lance_baselines_final.csv`) |
-| workloads | `python guarantee_table_v2.py` | results bucket |
+| ablation | `python tables_tex.py ablation` | snapshots |
+| recall target and K | `python tables_tex.py tk` | snapshots |
+| LanceDB | `python tables_tex.py lance` | snapshots |
+| workloads | `python tables_tex.py workloads` | snapshots |
+| guarantee table (all runs) | `python guarantee_table_v2.py` | results bucket |
 
-Tables are written to `tables/`.
+`guarantee_table_v2.py` writes `tables/guarantee_table.md`.

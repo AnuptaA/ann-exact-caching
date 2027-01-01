@@ -12,7 +12,7 @@ CELLS = [
 ]
 RECAL = {
     "spacev-aker-0.6": ("p99zzs2-v6-spacev-drift-replay/spacev/spacev-aker-0.6_drift_{v}_timed_s0/ogreedy.json"),
-    "triviaqa-ip-0.6": ("p96-drift-v6/triviaqa-medrag/triviaqa-ip-0.6_drift_{v}_s0/ogreedy.json"),
+    "triviaqa-ip-0.6": ("u211-v14-untimed-medrag/triviaqa-medrag/triviaqa-ip-0.6_drift_{v}_s0/ogreedy.json"),
     "rc-diffusiondb": ("pb5-v6-drift/laion/rc-diffusiondb_drift_{v}_s0/ogreedy.json"),
     "medrag-ip-100k": ("p9zzm6-drift-v13/medrag/medrag-ip-100k_drift_{v}_s0/ogreedy.json"),
 }
@@ -29,7 +29,7 @@ QV = {
     "rc-diffusiondb": "p12-drift/laion/rc-diffusiondb_qvcache_drift/runs/qv.perq.npz",
     "medrag-ip-100k": "p12-drift/medrag/medrag-ip-100k_qvcache_timed/runs/qv.perq.npz",
 }
-ORACLE = {"triviaqa-ip-0.6": "p96-drift-v6/triviaqa-medrag/triviaqa-ip-0.6_oracle{k}_s0/ogreedy.json",
+ORACLE = {"triviaqa-ip-0.6": "u211-v14-untimed-medrag/triviaqa-medrag/triviaqa-ip-0.6_oracle{k}_s0/ogreedy.json",
           "rc-diffusiondb": "pb5-v6-drift/laion/rc-diffusiondb_oracle{k}_s0/ogreedy.json",
           "medrag-ip-100k": "p9zzm6-drift-v13/medrag/medrag-ip-100k_oracle{k}_s0/ogreedy.json"}
 # state-charged reruns (seed 0) for cells whose state is over 5% of the budget: SPACEV u144, MedRAG drift u103;
