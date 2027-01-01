@@ -29,6 +29,10 @@ To read the results bucket instead, set `RECAL_SOURCE=bucket`,
 cached under `cache/obj` (override with `RECAL_CACHE`). `make_data.py <figure>`
 rewrites `data/results_<figure>.json` from the bucket.
 
+`figures/` holds the PDFs drawn from the current snapshots (the command of each figure
+writes `out/<name>.pdf`). `figures_old/` holds the previous PDFs and the previous snapshots of the
+figures that changed, before the state-counted runs replaced the older ones.
+
 ## Tables
 
 `python tables_tex.py {ablation,tk,lance,workloads,all}` prints the LaTeX rows of

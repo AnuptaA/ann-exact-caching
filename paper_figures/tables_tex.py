@@ -2,9 +2,12 @@
 
 Usage: python tables_tex.py {ablation,tk,lance,workloads,all} [--set final|early_state|older|pending]
                                                               [--streams DIR]
+                                                              [--round twice|once]
 Ablation and tk read the figure snapshots (data/results_eval-*.json); lance and workloads read
 data/table_lance.json and data/table_workloads.json (recorded by make_tables.py). --streams
 recomputes the Repeats column from the workload streams (see repeats.py) instead of the recorded one.
+--round twice (default) rounds ratios and shares in two steps, as the published cells were;
+--round once rounds the unrounded value a single time.
 """
 import argparse
 import json
@@ -32,10 +35,13 @@ WORKLOAD_NAMES = {
     "triviaqa-ip-0.99": "TriviaQA 0.99", "rc-diffusiondb": "LAION", "medrag-ip-100k": "MedRAG",
 }
 DAGGER = "$\\dagger$"
+ROUND = {"mode": "twice"}
 
 
 def round_twice(x: float, first: int, second: int) -> str:
-    """Half-up rounding in two steps; the published cells were rounded this way"""
+    """Half-up rounding in two steps (the published cells) or, with --round once, in one"""
+    if ROUND["mode"] == "once":
+        return str(Decimal(repr(x)).quantize(Decimal(1).scaleb(-second), ROUND_HALF_UP))
     step = Decimal(repr(x)).quantize(Decimal(1).scaleb(-first), ROUND_HALF_UP)
     return str(step.quantize(Decimal(1).scaleb(-second), ROUND_HALF_UP))
 
@@ -153,7 +159,9 @@ def main() -> None:
     ap.add_argument("table", choices=["ablation", "tk", "lance", "workloads", "all"])
     ap.add_argument("--set", default="final", choices=["final", "early_state", "older", "pending"])
     ap.add_argument("--streams", type=Path)
+    ap.add_argument("--round", default="twice", choices=["twice", "once"])
     a = ap.parse_args()
+    ROUND["mode"] = a.round
     for name, fn in [("ablation", print_ablation), ("tk", print_tk), ("lance", print_lance),
                      ("workloads", lambda: print_workloads(a.set, a.streams))]:
         if a.table in (name, "all"):

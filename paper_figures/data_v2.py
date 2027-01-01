@@ -575,6 +575,9 @@ STATE_HEAD.update({(TQ06, b): (U246B, "triviaqa3") for b in (0.01, 0.03, 0.1)})
 STATE_HEAD.update({(TQ099, b): (U246B, "triviaqa3") for b in (0.003, 0.01, 0.03, 0.1)})
 STATE_HEAD[(MEDRAG, 0.003)] = (U211, "medrag")
 STATE_SCALE[(30_000_000, "0.1")] = (U237, "spacev-on-spacev")
+U207 = "u207-v14-untimed-spacev"
+STATE_HEAD.update({("spacev-aker-0.6", 0.1): (U207, "spacev"), ("spacev-aker-0.99", 0.03): (U207, "spacev"),
+                   ("spacev-aker-0.99", 0.1): (U207, "spacev")})
 
 
 def state_seeds(tag, rnd, inst, stem):

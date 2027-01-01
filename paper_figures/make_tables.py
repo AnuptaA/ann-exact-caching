@@ -24,10 +24,8 @@ TEX_WORKLOADS = {
 }
 LABELS = {cell: name for name, cell, _ in ORDER}
 EARLY_STATE = (D.U098, D.U100)
-U207, U217 = "u207-v14-untimed-spacev", "u217-v14-untimed-laion"
-PENDING = {(c, b): (U207, "spacev") for c, b in
-           [("spacev-aker-0.6", 0.1), ("spacev-aker-0.99", 0.03), ("spacev-aker-0.99", 0.1)]}
-PENDING.update({("rc-diffusiondb", b): (U217, "laion") for b in (0.01, 0.03, 0.1)})
+U217 = "u217-v14-untimed-laion"
+PENDING = {("rc-diffusiondb", b): (U217, "laion") for b in (0.01, 0.03, 0.1)}
 
 
 def run_row(key):
